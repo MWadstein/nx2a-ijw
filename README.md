@@ -94,7 +94,7 @@ The driver a game runs with is picked in the library's drawer (**Vulkan driver**
 
 ## The assistant is in the app
 
-The app carries an assistant. It runs on the phone itself, inside the same Linux environment the porting tools run in: it reads the game's log, the build's output and the library's state by itself, and it answers in the language the app is set to. It comes with the app — the only thing it needs from you is a model (the Settings tab takes a provider, a model and a key, and the key stays on the phone).
+The assistant is an optional install. Settings → Assistant downloads its engine (about 54 MB, once) and takes a model: a provider, a model and a key, and the key stays on the phone. It runs on the phone itself, inside the same Linux environment the porting tools run in: it reads the game's log, the build's output and the library's state by itself, and it answers in the language the app is set to. From the top bar, a game's page, or the handle on a game's screen; switch it off in Settings → Assistant and every entry goes away.
 
 Ask it why a game crashed, why a port would not build, or what is in the library. It goes and looks; it does not ask you for a screenshot.
 

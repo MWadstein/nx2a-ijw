@@ -12,8 +12,9 @@ driver's hooks add their own files to it afterwards (--finalize packs it again).
 build takes as the app's assets:
 
     <apk>/payload.tar.gz   the environment in one archive: rootfs/ and tool/ (the tool's tree, the compiler, the
-                           .NET runtime) and agent/ (the assistant's engine). The permissions travel with the
-                           files: the APK's assets carry none.
+                           .NET runtime). The permissions travel with the files: the APK's assets carry none.
+    <apk>/agent.json       the assistant's engine as a release asset: its name, digest and size. The engine
+                           is not in the app; the settings page downloads it when the player asks.
     <apk>/payload-stamp    the archive's SHA-256: the app compares it with the one the environment was built with
     <apk>/drivers/         the Vulkan driver the app ships (Mesa's Turnip), unpacked by the app itself
     <apk>/manifest.json    what is in there and what it is for
@@ -333,13 +334,16 @@ def app_version() -> str:
     return m.group(1) if m else ''
 
 
-def stage_engine(package: Path, out: Path) -> dict:
-    """The engine out of its package: checked against the package's own manifest, then unpacked where the
-    environment's archive takes it (agent/runtime).
+def engine_descriptor(package: Path) -> dict:
+    """The engine package, checked against its manifest, and the descriptor the app carries.
 
-    The checks are the build's own: the manifest says which binary the package carries and which app it
-    needs. A package that does not hold up to its manifest, or that needs a newer app than this build is,
-    stops the build here - not on the player's phone."""
+    The checks are the build's own: the manifest says which binary the package carries and which app
+    it needs. A package that does not hold up to its manifest, or that needs a newer app than this build
+    is, stops the build here - not on the player's phone.
+
+    The engine itself is not in the APK: the descriptor names the release asset and its digest, and the
+    settings page downloads it when the player asks. A build whose release does not carry the package
+    has no way in yet, which is why the descriptor is written only when the package is here."""
     import zipfile
     with zipfile.ZipFile(package) as z:
         try:
@@ -363,27 +367,11 @@ def stage_engine(package: Path, out: Path) -> dict:
         if need_v and mine_v and need_v > mine_v:
             raise SystemExit(
                 f'android-apk: the engine {version} needs the app {need} or newer (this build is {mine})')
-        target = out / 'agent' / 'runtime'
-        if target.exists(): shutil.rmtree(target)
-        target.mkdir(parents=True)
-        for member in z.infolist():
-            if member.is_dir(): continue
-            parts = Path(member.filename).parts
-            if not member.filename or member.filename.startswith('/') or '..' in parts: continue
-            path = target / member.filename
-            path.parent.mkdir(parents=True, exist_ok=True)
-            with z.open(member) as src, path.open('wb') as dst:
-                shutil.copyfileobj(src, dst, 1 << 20)
-    binary = target / 'pi'
-    if not binary.is_file():
-        raise SystemExit('android-apk: the engine package carries no pi binary')
-    # the archive carries the permissions, the package does not: the engine is a program
-    binary.chmod(0o755)
-    if not os.access(binary, os.X_OK):
-        raise SystemExit('android-apk: the engine binary is not executable')
-    print(f'   the engine {version} ({package.stat().st_size / 2**20:.1f} MB packed, '
-          f'{sum(m.file_size for m in zipfile.ZipFile(package).infolist()) / 2**20:.0f} MB unpacked)')
-    return manifest
+    package_sha = hashlib.sha256(package.read_bytes()).hexdigest()
+    print(f'   the engine {version} ({package.stat().st_size / 2**20:.1f} MB packed), '
+          f'asset {package.name}, sha256 {package_sha[:16]}')
+    return {'name': package.name, 'version': version, 'sha256': package_sha,
+            'size': package.stat().st_size}
 
 
 def dotnet_runtime(cache):
@@ -473,8 +461,11 @@ def add_tarball(out: tarfile.TarFile, source: Path, prefix: str) -> int:
 def payload_archive(assets: Path, apk: Path) -> int:
     """Packs the environment into one archive and stamps it. The bytes it holds unpacked are returned.
 
-    The archive's first path segment says where a file goes (rootfs/, tool/ or agent/), so the app puts the
-    trees where they belong in one pass. The permissions travel with the files: the APK's assets carry none, a tar does."""
+    The archive's first path segment says where a file goes (rootfs/ or tool/), so the app puts the
+    trees where they belong in one pass. The permissions travel with the files: the APK's assets carry none, a tar does.
+
+    The assistant's engine is not part of it: it is a separate release asset, and a player who had one
+    installed keeps it across an environment rebuild."""
     apk.mkdir(parents=True, exist_ok=True)
     # The name is not .gz on purpose: the build's asset pipeline takes a .gz asset for a compressed one, takes it
     # apart and stores it again. The .pkg name leaves the archive alone (the app reads the gzip stream itself).
@@ -486,9 +477,6 @@ def payload_archive(assets: Path, apk: Path) -> int:
         # the toolchain: the compiler and the .NET runtime, the one folder the porter's own tools live in
         size += add_tree(out, assets / 'toolchain', 'tool/toolchain')
         size += add_tarball(out, assets / 'dotnet.pkg', 'tool/toolchain/dotnet')
-        # the assistant's engine: it lives in the assistant's own folder (agent/runtime), and the environment's
-        # rebuild puts it there - the player never installs it
-        size += add_tree(out, assets / 'agent', 'agent')
     digest = hashlib.sha256()
     with archive.open('rb') as f:
         for chunk in iter(lambda: f.read(1 << 20), b''):
@@ -605,10 +593,11 @@ def main():
     # it in its own place and the player picks it there.
     driver_archive(cache, apk / 'drivers')
 
-    # The assistant's engine: it travels in the environment, so the player has the assistant without downloading
-    # anything. The newest package the engine repository carries goes in; a package that does not hold up to its
-    # own manifest stops the build here.
-    stage_engine(engine_package(cache), out)
+    # The assistant's engine: it is not in the APK. The build writes the descriptor the app reads
+    # (`agent.json`: which release asset, its digest and its size) and the package becomes an asset of the
+    # app's own release. A package that does not hold up to its own manifest stops the build here.
+    descriptor = engine_descriptor(engine_package(cache))
+    (apk / 'agent.json').write_text(json.dumps(descriptor, indent=2) + '\n')
 
     # The game profiles: the app does not carry them (half a gigabyte of shader tables), the player imports a
     # package into their own folder. The package is cut here, beside the app that does not carry it, and the

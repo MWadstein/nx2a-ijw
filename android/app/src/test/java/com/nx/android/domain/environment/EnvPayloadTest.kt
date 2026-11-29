@@ -43,65 +43,66 @@ class EnvPayloadTest {
     }
 
     /**
-     * A rebuild replaces the environment and the engine that came with it. The player's data is not in that
-     * list: the assistant's models and its conversations stay.
+     * A rebuild replaces the environment only. The engine is installed by the player, in the assistant's
+     * folder, so it is not in the list — the player's data and an installed engine stay.
      */
     @Test
-    fun aRebuildTakesTheEnvironmentAndTheEngine() {
+    fun aRebuildTakesOnlyTheEnvironment() {
         val dir = Files.createTempDirectory("nx2a-env").toFile()
         val rootfs = File(dir, "rootfs")
         val tool = File(dir, "tool")
         val agent = File(dir, "agent")
         val agentRuntime = File(agent, "runtime")
 
-        val replaced = EnvPayload.replaced(rootfs, tool, agentRuntime)
+        val replaced = EnvPayload.replaced(rootfs, tool)
 
         assertTrue("the rootfs goes", replaced.contains(rootfs))
         assertTrue("the tool tree goes", replaced.contains(tool))
-        assertTrue("the engine goes with the environment", replaced.contains(agentRuntime))
+        assertFalse("an installed engine stays", replaced.contains(agentRuntime))
         assertFalse("the assistant's own folder stays", replaced.contains(agent))
     }
 
     /**
-     * The archive's trees land where they belong: the engine in the assistant's folder, the environment in
-     * its own.
+     * The archive's trees land where they belong: the environment in its own folders, and nothing for the
+     * assistant (the engine is not shipped with it).
      */
     @Test
-    fun theEngineLandsInTheAssistantsFolder() {
+    fun theArchiveCarriesTheEnvironmentOnly() {
         val dir = Files.createTempDirectory("nx2a-env").toFile()
         val rootfs = File(dir, "rootfs")
         val tool = File(dir, "tool")
-        val agent = File(dir, "agent")
 
-        val roots = EnvPayload.roots(rootfs, tool, agent)
+        val roots = EnvPayload.roots(rootfs, tool)
 
         assertEquals(rootfs, roots["rootfs"])
         assertEquals(tool, roots["tool"])
-        assertEquals(agent, roots["agent"])
+        assertFalse("the archive no longer carries the assistant", roots.containsKey("agent"))
     }
 
     /**
-     * The rebuild as it happens: the engine is the new one, the assistant's own data is still there.
+     * The rebuild as it happens: the environment is written again, and an engine the player installed is
+     * still there, with the assistant's own data beside it.
      */
     @Test
-    fun aRebuildReplacesTheEngineAndKeepsTheAssistantsData() {
+    fun aRebuildLeavesTheInstalledEngineAndTheAssistantsData() {
         val dir = Files.createTempDirectory("nx2a-env").toFile()
         val rootfs = File(dir, "rootfs")
         val tool = File(dir, "tool")
         val agent = File(dir, "agent")
         val agentRuntime = File(agent, "runtime")
-        // the phone's state: an old engine, and the player's data beside it
+        // the phone's state: the engine the player installed, and the player's data beside it
         agentRuntime.mkdirs()
-        File(agentRuntime, "pi").writeText("the old engine\n")
+        File(agentRuntime, "pi").writeText("the installed engine\n")
         File(agent, "models.json").writeText("{}\n")
         File(agent, "workspace/memory.md").let { it.parentFile.mkdirs(); it.writeText("notes\n") }
 
         // the archive the app brings
-        val tar = archive("agent/runtime/pi" to "the new engine\n")
-        for (f in EnvPayload.replaced(rootfs, tool, agentRuntime)) f.deleteRecursively()
-        Tar.unpack(tar.inputStream(), EnvPayload.roots(rootfs, tool, agent))
+        val tar = archive("rootfs/usr/bin/python3.13" to "the runtime\n", "tool/porter/x.py" to "x\n")
+        for (f in EnvPayload.replaced(rootfs, tool)) f.deleteRecursively()
+        Tar.unpack(tar.inputStream(), EnvPayload.roots(rootfs, tool))
 
-        assertEquals("the new engine\n", File(agentRuntime, "pi").readText())
+        assertEquals("the runtime\n", File(rootfs, "usr/bin/python3.13").readText())
+        assertEquals("the installed engine\n", File(agentRuntime, "pi").readText())
         assertEquals("{}\n", File(agent, "models.json").readText())
         assertEquals("notes\n", File(agent, "workspace/memory.md").readText())
     }

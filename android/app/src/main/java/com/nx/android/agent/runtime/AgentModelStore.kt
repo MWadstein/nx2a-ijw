@@ -24,6 +24,18 @@ class AgentModelStore @Inject constructor(
     /** The profiles, in the order they were added. */
     fun list(): List<AgentModelProfile> = read().profiles
 
+    /**
+     * The profiles and the one that answers, in one read: the keys are opened once for both.
+     *
+     * `activeId` is the effective one (the marked profile, or the first when none is marked), which is
+     * what the settings page and the conversation state show.
+     */
+    fun current(): AgentModelFile.Content {
+        val content = read()
+        val active = content.profiles.firstOrNull { it.id == content.activeId } ?: content.profiles.firstOrNull()
+        return content.copy(activeId = active?.id.orEmpty())
+    }
+
     /** How many profiles there are (the keys are not opened to count them). */
     fun count(): Int {
         val text = file.takeIf { it.isFile }?.readText().orEmpty()
@@ -32,12 +44,12 @@ class AgentModelStore @Inject constructor(
 
     /** Which profile answers now (the first one when none is marked). */
     fun active(): AgentModelProfile? {
-        val content = read()
+        val content = current()
         return content.profiles.firstOrNull { it.id == content.activeId } ?: content.profiles.firstOrNull()
     }
 
     /** The id of the profile that answers now (empty when there is none). */
-    fun activeId(): String = active()?.id.orEmpty()
+    fun activeId(): String = current().activeId
 
     /** Adds a profile, or replaces the one that carries the same id. */
     fun save(profile: AgentModelProfile): Result<AgentModelProfile> = runCatching {

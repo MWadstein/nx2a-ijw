@@ -90,6 +90,10 @@ class PrefsStore private constructor(
         const val FILE_PROVIDER = "file.provider"
         // the assistant's in-game entry: the slim handle on the game screen's right edge (on by default)
         const val AGENT_BADGE = "agent.badge"
+        // the assistant's entry on the app's own pages: the top bar and the game panel (on by default)
+        const val AGENT_APP = "agent.app"
+        // the assistant itself: off hides every entry and stops its engine (on by default, once installed)
+        const val AGENT_ON = "agent.enabled"
         // the single save root: blank means the app's own files/save, otherwise a chosen folder
         const val SAVE_ROOT = "save.root"
     }

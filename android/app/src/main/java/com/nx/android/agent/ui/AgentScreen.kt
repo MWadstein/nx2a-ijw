@@ -291,7 +291,7 @@ internal fun HistoryStatus(
 
             engineMissing -> {
                 Text(
-                    stringResource(R.string.agent_engine_missing_hint),
+                    stringResource(R.string.agent_engine_install_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = AgentPalette.Ink2,
                 )

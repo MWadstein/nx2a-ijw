@@ -86,8 +86,16 @@
         "a": "Turn on Settings → About → \"File manager access\". The system then mounts the app's directory (the runtime, the saves, the logs) as one root: the file manager can go into it, and you can copy things out of it. Switch it off and that root is gone."
       },
       {
+        "q": "Where is the assistant?",
+        "a": "The assistant icon in the top bar (it is only there when the assistant is installed and switched on). On a game's page, the \"Ask about this game\" button under its title. Inside a game, the slim handle on the right edge. The assistant is optional: install it in Settings → Assistant, and it runs on the phone with your own model."
+      },
+      {
+        "q": "Can I turn the assistant off completely?",
+        "a": "Yes. Settings → Assistant: \"Assistant\" off hides every entry and stops it without taking the files away. \"Uninstall\" removes the engine, the models and the conversations from the phone; the install offer stays in Settings → Assistant, so turning it back on is one tap."
+      },
+      {
         "q": "Can I remove the assistant's handle on the game screen?",
-        "a": "Yes. Settings → Assistant → \"In-game entry\", turn it off, and the next game starts without the handle on the right edge. The assistant is still around: the ball at the bottom right of the library and builds pages, and the full chat page."
+        "a": "Yes. Settings → Assistant → \"In-game handle\", turn it off, and the next game starts without the handle on the right edge. The assistant is still around: the top bar's icon and a game's \"Ask about this game\" button."
       },
       {
         "q": "How do I connect and set up a gamepad?",

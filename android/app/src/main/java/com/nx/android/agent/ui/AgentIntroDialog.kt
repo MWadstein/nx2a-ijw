@@ -13,14 +13,14 @@ import androidx.compose.ui.unit.dp
 import com.nx.android.R
 
 /**
- * The introduction the player gets once per version while the assistant is not set up.
+ * The introduction the player gets once in the app's life, while the assistant is not installed.
  *
- * It is modal: it does not close by itself. The player picks one of the two buttons — "set it up"
- * takes them to the settings, "later" puts it aside until the next version.
+ * It is modal: it does not close by itself. "Install" starts the engine's download and opens the
+ * settings where its progress is; "later" puts the offer away for good - it is not asked again.
  */
 @Composable
 fun AgentIntroDialog(
-    onOpenSettings: () -> Unit,
+    onInstall: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     AlertDialog(
@@ -41,8 +41,8 @@ fun AgentIntroDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onOpenSettings) {
-                Text(stringResource(R.string.agent_intro_open_settings))
+            TextButton(onClick = onInstall) {
+                Text(stringResource(R.string.agent_install_button))
             }
         },
         dismissButton = {

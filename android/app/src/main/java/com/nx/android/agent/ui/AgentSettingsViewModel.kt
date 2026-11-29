@@ -9,6 +9,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nx.android.R
 import com.nx.android.agent.runtime.AgentEngineStore
+import com.nx.android.agent.runtime.AgentGate
+import com.nx.android.agent.runtime.AgentInstaller
 import com.nx.android.agent.runtime.AgentModelProfile
 import com.nx.android.agent.runtime.AgentModelStore
 import com.nx.android.agent.runtime.AgentSetup
@@ -34,6 +36,9 @@ class AgentSettingsViewModel @Inject constructor(
     private val models: AgentModelStore,
     private val modelList: PiModelList,
     private val prefs: PrefsStore,
+    private val gate: AgentGate,
+    private val conversation: AgentConversationState,
+    private val installer: AgentInstaller,
     @ApplicationContext private val ctx: Context,
 ) : ViewModel() {
 
@@ -47,23 +52,85 @@ class AgentSettingsViewModel @Inject constructor(
         /** The assistant's entry on the game screen: the slim handle on the right edge. */
         val badgeInGame: Boolean = true,
 
+        /** The master switch: off hides every entry and stops the engine. */
+        val enabled: Boolean = true,
+
+        /** The app's own entry: the top bar icon and the game panel button. */
+        val appVisible: Boolean = true,
+
+        /** The engine's download, when one is going on. */
+        val install: AgentInstaller.State = AgentInstaller.State.Idle,
+
+        /** What this build expects to download (0 when it carries no descriptor). */
+        val packageSize: Long = 0L,
+
+        /** What the installed engine takes on disk. */
+        val installedBytes: Long = 0L,
+
+        /** Whether the release carries the engine, checked before the install row is usable. */
+        val availability: AgentInstaller.Availability = AgentInstaller.Availability.Unknown,
+
+        /** Why the release check failed (empty when it has not). */
+        val availabilityReason: String = "",
+
         /** What went wrong with the model the player was editing (empty when nothing did). */
         val modelError: String = "",
     )
 
-    private var profiles by mutableStateOf(models.list())
-    private var activeProfileId by mutableStateOf(models.activeId())
+    private val initial = models.current()
+    private var profiles by mutableStateOf(initial.profiles)
+    private var activeProfileId by mutableStateOf(initial.activeId)
     private var modelError by mutableStateOf("")
     // the in-game entry: on unless the player turned it off (the game's screen is the game's)
     private var badgeShown by mutableStateOf(prefs.bool(PrefsStore.AGENT_BADGE, true))
 
     val uiState: StateFlow<UiState> = snapshotFlow {
         UiState(
-            // the engine comes with the environment: what is in it is read fresh
+            // the engine's presence is read fresh: an install or an uninstall moves it
             setup.engineInstalled, engine.installedVersion(), profiles, activeProfileId,
-            badgeShown, modelError,
+            badgeShown, gate.enabled, gate.appVisible, installer.state,
+            installer.packageInfo?.size ?: 0L, installer.installedSize,
+            installer.availability, installer.availabilityReason, modelError,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UiState())
+
+    /** Shows or hides the assistant everywhere; off stops the engine and leaves the files in place. */
+    fun setEnabled(on: Boolean) {
+        gate.set(on)
+        if (!on) conversation.shutdown()
+    }
+
+    /** Shows or hides the app's own entry (the top bar icon and the game panel button). */
+    fun setAppVisible(on: Boolean) {
+        gate.setInApp(on)
+    }
+
+    /** Downloads the engine this build expects; the row shows the progress. */
+    fun install() {
+        installer.install()
+    }
+
+    /** Asks the release whether it carries the engine, so the row can say so before an attempt. */
+    fun checkInstall() {
+        installer.checkAvailability()
+    }
+
+    /** Calls the download off; the row goes back to Install. */
+    fun cancelInstall() {
+        installer.cancel()
+    }
+
+    /**
+     * Removes the assistant completely: the engine, the models and their keys, the conversations,
+     * the memory and the planted material. The gate goes back to on, so a later install starts clean.
+     */
+    fun uninstall() {
+        conversation.shutdown(clear = true)
+        installer.remove()
+        gate.set(true)
+        gate.setInApp(true)
+        badgeShown = true
+    }
 
     /** Shows or hides the assistant's handle on the game screen. */
     fun setBadgeInGame(on: Boolean) {
@@ -104,8 +171,9 @@ class AgentSettingsViewModel @Inject constructor(
         modelList.list(providerId, apiKey)
 
     private fun refreshModels() {
-        profiles = models.list()
-        activeProfileId = models.activeId()
+        val content = models.current()
+        profiles = content.profiles
+        activeProfileId = content.activeId
         setup.refresh()
     }
 }

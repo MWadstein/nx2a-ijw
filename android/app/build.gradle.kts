@@ -70,7 +70,16 @@ val copyGameList by tasks.registering(Copy::class) {
     rename { "port_checklist.md" }
 }
 
-tasks.named("preBuild").configure { dependsOn(generatePlayerApiRevision, copyGameList) }
+// The engine's descriptor (which release asset the assistant installs) is a few hundred bytes and
+// belongs to every build, including -PnoPayload: a phone that already has the environment still
+// needs it. It is copied on its own so the payload's absence does not take it away.
+val agentAssets = layout.buildDirectory.dir("generated/agent")
+val copyAgentJson by tasks.registering(Copy::class) {
+    from(assetsDir.asFile.resolve("agent.json"))
+    into(agentAssets.get().asFile)
+}
+
+tasks.named("preBuild").configure { dependsOn(generatePlayerApiRevision, copyGameList, copyAgentJson) }
 
 android {
     namespace = "com.nx.android"
@@ -112,8 +121,14 @@ android {
             // The payload (the environment in one archive, the driver): built by packaging/android-apk/build_assets.py.
             // -PnoPayload leaves it out: a quick build of the app itself, for a phone that already has the
             // environment unpacked (the unpacked tree is in the app's own folder, so it survives the update).
-            if (!project.hasProperty("noPayload") && assetsDir.asFile.exists()) {
-                assets.directories.add(assetsDir.asFile.absolutePath)
+            if (assetsDir.asFile.exists()) {
+                if (project.hasProperty("noPayload")) {
+                    // the payload is left out, but the engine's descriptor (copyAgentJson) still ships:
+                    // without it the assistant would say the engine is not available in this build
+                    assets.srcDir(agentAssets.get().asFile)
+                } else {
+                    assets.directories.add(assetsDir.asFile.absolutePath)
+                }
             }
             // The Vulkan driver loader, in the app's own native library folder: the host dlopens it by name and
             // that folder is where the linker looks (jniLibs.useLegacyPackaging keeps it extracted there).

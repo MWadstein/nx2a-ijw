@@ -50,7 +50,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nx.android.R
-import com.nx.android.agent.ui.AgentEntry
 import com.nx.android.appstate.LibraryState
 import com.nx.android.appstate.PortState
 import com.nx.android.domain.ALIAS_AUTO
@@ -94,8 +93,7 @@ private fun sourceMatchesTarget(target: File, candidate: File): Boolean {
 @Composable
 fun BuildsRoute(viewModel: BuildsViewModel, keys: String, envReady: Boolean,
                 actions: AppActions, onRequest: (PickerRequest) -> Unit, onLog: (String) -> Unit,
-                onOpenProfiles: () -> Unit, onOpenGameList: () -> Unit, onOpenAgent: () -> Unit = {},
-                agentVisible: Boolean = true) {
+                onOpenProfiles: () -> Unit, onOpenGameList: () -> Unit) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val locale = LocalAppLocale.current
     LaunchedEffect(uiState.running) { if (uiState.running) viewModel.buildStarted() }
@@ -112,16 +110,14 @@ fun BuildsRoute(viewModel: BuildsViewModel, keys: String, envReady: Boolean,
         }
     }
     BuildsScreen(viewModel.library, viewModel, uiState, keys, envReady, actions, onRequest, onLog,
-        onImportProfiles = onOpenProfiles, onOpenGameList = onOpenGameList,
-        onOpenAgent = onOpenAgent, agentVisible = agentVisible)
+        onImportProfiles = onOpenProfiles, onOpenGameList = onOpenGameList)
 }
 
 @Composable
 private fun BuildsScreen(lib: LibraryState, viewModel: BuildsViewModel, uiState: BuildsUiState,
                          keys: String, envReady: Boolean, actions: AppActions,
                          onRequest: (PickerRequest) -> Unit, onLog: (String) -> Unit,
-                         onImportProfiles: () -> Unit, onOpenGameList: () -> Unit,
-                         onOpenAgent: () -> Unit, agentVisible: Boolean = true) {
+                         onImportProfiles: () -> Unit, onOpenGameList: () -> Unit) {
     val locale = LocalAppLocale.current
     val running = uiState.running
     val target = uiState.target?.let(::File) ?: uiState.gameFile.takeIf { running }?.let { File(it) }
@@ -187,12 +183,6 @@ private fun BuildsScreen(lib: LibraryState, viewModel: BuildsViewModel, uiState:
             }
         }
         Spacer(Modifier.height(12.dp))
-    }
-    // 助手的入口：贴在页面的右下角，不拖。它在滚动列外面，滚到哪儿都在那儿
-    Box(Modifier.align(Alignment.BottomEnd).padding(24.dp)) {
-        if (agentVisible) {
-            AgentEntry(onClick = onOpenAgent)
-        }
     }
     }
 }

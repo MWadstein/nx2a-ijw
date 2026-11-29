@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -44,7 +45,6 @@ import com.nx.android.appstate.OnboardingState
 import com.nx.android.feature.storage.StorageViewModel
 import com.nx.android.feature.storage.StorageSection
 import com.nx.android.agent.ui.AgentSettingsSection
-import com.nx.android.agent.ui.AgentSettingsViewModel
 import com.nx.android.feature.updates.UpdateViewModel
 import com.nx.android.data.AppLocale
 import com.nx.android.domain.drivers.Driver
@@ -109,11 +109,11 @@ enum class SettingsSection(@StringRes val title: Int) {
 
 @Composable
 fun SettingsScreen(ob: OnboardingState, build: EnvBuildState, drivers: List<Driver>, driverRepository: DriverRepository, update: UpdateViewModel,
-                   storageViewModel: StorageViewModel, agentViewModel: AgentSettingsViewModel,
+                   storageViewModel: StorageViewModel,
                    actions: AppActions, onRequest: (PickerRequest) -> Unit,
                    onDrivers: () -> Unit,
                    section: SettingsSection, onSelectSection: (SettingsSection) -> Unit,
-                   onClose: () -> Unit, navActive: Boolean = false) {
+                   onClose: () -> Unit, onFaq: () -> Unit = {}, navActive: Boolean = false) {
     val scroll = rememberPageScroll()
     LaunchedEffect(section) { scroll.scrollTo(0) }
     BackHandler { onClose() }
@@ -158,8 +158,9 @@ fun SettingsScreen(ob: OnboardingState, build: EnvBuildState, drivers: List<Driv
                         SettingsSection.STORAGE -> StorageSection(storageViewModel, actions, onRequest)
                         SettingsSection.DRIVERS -> DriversSection(drivers, driverRepository, actions, onRequest, onDrivers)
                         SettingsSection.DISPLAY -> DisplaySection(actions, onRequest)
-                        SettingsSection.AGENT -> AgentSettingsSection(agentViewModel)
-                        SettingsSection.ABOUT -> AboutSection(ob, update, actions)
+                        // the assistant's page owns its view model: before the player opens it, nothing of it is read
+                        SettingsSection.AGENT -> AgentSettingsSection(hiltViewModel())
+                        SettingsSection.ABOUT -> AboutSection(ob, update, actions, onFaq)
                     }
                 }
             }
@@ -347,7 +348,7 @@ private fun DisplaySection(actions: AppActions, onRequest: (PickerRequest) -> Un
  * 语言是 App 自己的语言，跟游戏自己的语言是两件事：游戏的语言在库页的抽屉里，一个游戏一个。
  */
 @Composable
-private fun AboutSection(ob: OnboardingState, update: UpdateViewModel, actions: AppActions) {
+private fun AboutSection(ob: OnboardingState, update: UpdateViewModel, actions: AppActions, onFaq: () -> Unit) {
     val ctx = LocalContext.current
     val locale = LocalAppLocale.current
     // 文件管理器能不能看见 App 的私有目录（运行时、存档、日志）。这一份跟着设置走。
@@ -358,6 +359,12 @@ private fun AboutSection(ob: OnboardingState, update: UpdateViewModel, actions: 
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
     // 有没有新版本：玩家自己查一次，结果当场摆出来
     UpdateCheckRow(update)
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+    // 常见问题：原来在顶栏，现在收进设置里，顶栏让给助手与环境状态
+    ActionRow(
+        title = stringResource(R.string.app_faq),
+        label = stringResource(R.string.set_open),
+    ) { onFaq() }
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
     // 界面语言：玩家选的那个，没选就是跟随系统。换了立刻生效（整棵树读的资源换一份）
     val modes = AppLocale.Mode.entries.toList()

@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SdCard
+import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material.icons.outlined.VideogameAsset
@@ -84,7 +85,6 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nx.android.R
-import com.nx.android.agent.ui.AgentEntry
 import com.nx.android.app.GameShortcuts
 import com.nx.android.appstate.LibraryState
 import com.nx.android.appstate.PortState
@@ -457,8 +457,7 @@ private fun GameDetailScreen(lib: LibraryState, port: PortState,
                 .fillMaxSize()
                 .clickable(enabled = false) {}
                 .verticalScroll(rememberScrollState())
-                // 底部多留一截：右下角那个入口占着的地方，滚到最后一项时不被它压住
-                .padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 76.dp),
+                .padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -552,6 +551,14 @@ private fun GameDetailScreen(lib: LibraryState, port: PortState,
                     }
                 }
             }
+            // 助手的入口在页面里，不浮在右下角：面板盖住了顶栏，所以它跟内容一起滚
+            if (agentVisible) {
+                TextButton(onClick = onOpenAgent) {
+                    Icon(Icons.Filled.SmartToy, null, Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(locale.str(R.string.agent_ask_game), style = MaterialTheme.typography.labelLarge)
+                }
+            }
             // 源文件在的时候告诉玩家它在哪；不在了（挪走腾空间去了）就说明它不在了
             e.sourcePath?.let {
                 Hint(it, size = 11.sp)
@@ -641,12 +648,6 @@ private fun GameDetailScreen(lib: LibraryState, port: PortState,
                         }
                     }
                 }
-            }
-        }
-        // 助手的入口：贴在面板自己的右下角，不拖（面板盖住了页面的那一角，入口得由面板带）
-        Box(Modifier.align(Alignment.BottomEnd).padding(24.dp)) {
-            if (agentVisible) {
-                AgentEntry(onClick = onOpenAgent)
             }
         }
         }

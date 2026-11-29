@@ -567,7 +567,8 @@ fun AgentPanel(
                     }
                     // quick asks: they follow the page context and stay while the agent works.
                     // 只有还没开聊的新会话才给它们——开了聊就不打扰了。
-                    if (state.messages.isEmpty()) {
+                    // 没有配置模型时也不显示：点了只会报错，先让玩家把模型设置好。
+                    if (state.messages.isEmpty() && state.configured) {
                         Column(
                             Modifier
                                 .weight(1f)

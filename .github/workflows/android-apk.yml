@@ -9,9 +9,11 @@
 # NX2A_KEYSTORE_B64), so it installs over an earlier one instead of beside it.
 #
 # The APK is the run's artifact (nx2android-android-apk), and a published release gets it as an asset named
-# after the version (nx2android-v0.3.0-alpha02.apk). The release carries a second asset: the package of the
+# after the version (nx2android-v0.3.0-alpha02.apk). The release carries three assets: the package of the
 # game profiles (nx2a-profiles-r<version>-<commit>.zip), which the app does not carry - the player imports it
-# into their own folder (the app's environment check has the button).
+# into their own folder (the app's environment check has the button) - the assistant's engine package
+# (pi-agent-r<version>.zip), which the app's settings page downloads (the APK carries only agent.json, naming
+# it), and the engine is never bundled in the app.
 #
 # Only a tag builds: a push of the branch builds nothing. The tag is pushed right before the release is made,
 # and the build waits for that release to appear before it attaches the APK to it.
@@ -101,6 +103,15 @@ jobs:
           name: nx2a-game-profiles
           path: packaging/android-apk/.cache/profiles/*.zip
           retention-days: 14
+      - name: the assistant's engine package
+        # The engine is not in the APK (the app's settings page downloads it): the build fetched the newest
+        # package and wrote agent.json beside the assets; the package itself goes in the run's artifact.
+        run: ls -la packaging/android-apk/.cache/pi-respack/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: nx2a-agent-engine
+          path: packaging/android-apk/.cache/pi-respack/pi-agent-r*.zip
+          retention-days: 14
       - name: the APK's name
         id: apk
         run: |
@@ -136,6 +147,10 @@ jobs:
           gh release upload "${{ github.ref_name }}" "android/app/build/outputs/apk/release/${{ steps.apk.outputs.name }}" --clobber
           # the profiles package goes with it: a player imports it into their own folder (the app's environment check)
           for zip in packaging/android-apk/.cache/profiles/*.zip; do
+            [ -f "$zip" ] && gh release upload "${{ github.ref_name }}" "$zip" --clobber
+          done
+          # the assistant's engine: the APK carries only agent.json, which names this asset
+          for zip in packaging/android-apk/.cache/pi-respack/pi-agent-r*.zip; do
             [ -f "$zip" ] && gh release upload "${{ github.ref_name }}" "$zip" --clobber
           done
         env:

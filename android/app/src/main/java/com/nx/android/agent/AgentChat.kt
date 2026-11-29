@@ -103,6 +103,12 @@ interface AgentChat {
      */
     val backgroundEvents: Flow<AgentEvent> get() = emptyFlow()
 
+    /**
+     * Stops the engine and the local proxy. The files stay; the next turn (or history read) starts it
+     * again. The master switch calls this when it is turned off.
+     */
+    fun stop() {}
+
     /** 中止当前这一轮：引擎停下手里的活，进程留着给下一轮。 */
     fun abort()
 

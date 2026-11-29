@@ -28,22 +28,22 @@ object EnvPayload {
     }
 
     /**
-     * The folders a rebuild replaces: the environment itself (the rootfs and the tool tree) and the
-     * assistant's engine, which comes with it.
+     * The folders a rebuild replaces: the environment itself (the rootfs and the tool tree).
      *
-     * The player's data is not among them: the porter's folder (the imported profiles, the build products)
-     * and the assistant's own folder (its models, its conversations) stay. The engine has its own folder
-     * inside the assistant's, so only that one goes.
+     * The assistant is not part of it any more: the engine is installed by the player, in the assistant's
+     * own folder, so a rebuild leaves it alone. The same goes for the player's data: the porter's folder
+     * (the imported profiles, the build products) and the assistant's folder (engine, models,
+     * conversations) are never in this list.
      */
-    fun replaced(rootfs: File, tool: File, agentRuntime: File): List<File> =
-        listOf(rootfs, tool, agentRuntime)
+    fun replaced(rootfs: File, tool: File): List<File> =
+        listOf(rootfs, tool)
 
     /**
      * Where the archive's trees land on the phone: the first segment of a path says which one it is.
      *
-     * The assistant's tree lands in the assistant's own folder, so the engine arrives with the environment
-     * and the assistant's data sits beside it.
+     * The archive carries the environment only. The assistant's engine does not arrive with it; it is
+     * installed into the assistant's own folder by the app.
      */
-    fun roots(rootfs: File, tool: File, agent: File): Map<String, File> =
-        mapOf("rootfs" to rootfs, "tool" to tool, "agent" to agent)
+    fun roots(rootfs: File, tool: File): Map<String, File> =
+        mapOf("rootfs" to rootfs, "tool" to tool)
 }

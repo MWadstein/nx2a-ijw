@@ -58,10 +58,7 @@ class Env @Inject constructor(@ApplicationContext private val ctx: Context, priv
     val nxHome = paths.nxHome
     val tmp = paths.tmp
 
-    /** The assistant's own folder: it holds the engine, the models and the conversations. */
-    val agent = paths.agent
-
-    /** The engine's folder inside it: the environment's rebuild puts the engine there. */
+    /** The engine's folder inside the assistant's: the player installs it there, the rebuild leaves it alone. */
     val agentRuntime = paths.agentRuntime
 
     /** 移植产出的数据包：移植器写在这里（NX2A_WORK 的旁边），游戏库也只在这里找包 */
@@ -201,16 +198,15 @@ class Env @Inject constructor(@ApplicationContext private val ctx: Context, priv
         // The tree has to GO, not just be written over: the port compiles every source it finds (build.py globs
         // dm/android/*.c), so a file the new archive no longer has - a renamed one - would be compiled next to
         // its replacement, and the link would die on duplicate symbols.
-        // These three folders and nothing else: the player's nx2android folder (nxHome) keeps what he has - the
+        // These two folders and nothing else: the player's nx2android folder (nxHome) keeps what he has - the
         // imported profiles, the build products, the assistant's own folder - so a rebuild never takes the
-        // assistant's data with it. The engine's own folder (agent/runtime) goes with the environment: it is
-        // the environment's part of the assistant.
-        for (dir in EnvPayload.replaced(rootfs, tool, agentRuntime)) dir.deleteRecursively()
+        // assistant's data or its installed engine with it.
+        for (dir in EnvPayload.replaced(rootfs, tool)) dir.deleteRecursively()
         val bytes = payloadBytes()
         val total = if (bytes > 0) bytes else 1L
         ctx.assets.open(PAYLOAD_ASSET).use { raw ->
             GZIPInputStream(raw).use { gz ->
-                Tar.unpack(gz, EnvPayload.roots(rootfs, tool, agent)) { written ->
+                Tar.unpack(gz, EnvPayload.roots(rootfs, tool)) { written ->
                     onProgress(((written * 100) / total).toInt().coerceIn(0, 99))
                 }
             }
@@ -284,37 +280,45 @@ class Env @Inject constructor(@ApplicationContext private val ctx: Context, priv
      * Rewrites the interpreter of the programs that are started directly (the compiler, the .NET runtime): Android
      * has no /lib, and the rootfs the payload carries was built for another app's path.
      *
-     * The assistant's engine is one of them: it comes out of the payload as it was built, so it needs the same
-     * rewrite. It goes through here too, so a rebuild that brought a new engine brings a patched one.
+     * The assistant's engine is one of them, but it no longer comes in the payload: it is downloaded into the
+     * assistant's folder after the environment is built, so [patchEngine] rewrites it when it lands (the list
+     * still carries it, so an environment rebuild patches an engine that is already installed).
      */
     override fun patchInterpreters() {
-        Log.i(TAG, "python3.13 before patching: ${python.length()} bytes")
-        val script = File(tool, "tools/patch_interp.py")
-        if (!script.exists()) throw IOException("The interpreter patch tool is missing")
         val targets = listOf(File(tool, "toolchain"), File(rootfs, "usr/bin"), File(rootfs, "usr/sbin"),
                               File(tool, "tools/nx_extract"), File(agentRuntime, "pi"))
             .filter { it.exists() }
+        for (t in targets) patchProgram(t)
+    }
+
+    /** The assistant's engine is downloaded after the environment is built: give it the app's interpreter. */
+    fun patchEngine(pi: File) {
+        if (pi.exists()) patchProgram(pi)
+    }
+
+    private fun patchProgram(t: File) {
+        Log.i(TAG, "python3.13 before patching: ${python.length()} bytes")
+        val script = File(tool, "tools/patch_interp.py")
+        if (!script.exists()) throw IOException("The interpreter patch tool is missing")
         nxHome.mkdirs()
-        for (t in targets) {
-            val log = File(nxHome, "patch-${t.name}.log")
-            try {
-                val pb = ProcessBuilder(loader.absolutePath, python.absolutePath,
-                    script.absolutePath, t.absolutePath, interpPath)
-                pb.directory(tool)
-                pb.redirectErrorStream(true)
-                pb.redirectOutput(log)
-                pb.environment().putAll(guestEnv())
-                val p = pb.start()
-                val code = p.waitFor()
-                val tail = log.readText().lines().lastOrNull { it.isNotBlank() } ?: ""
-                if (code != 0) throw IOException("Interpreter patch failed for ${t.name}: exit $code")
-                Log.i(TAG, "patch ${t.absolutePath}: exit $code $tail")
-            } catch (e: Exception) {
-                Log.e(TAG, "patch ${t.absolutePath}: ${e.message}")
-                throw IOException("The build tools could not be prepared", e)
-            }
-            Log.i(TAG, "python3.13 after patching: ${python.length()} bytes")
+        val log = File(nxHome, "patch-${t.name}.log")
+        try {
+            val pb = ProcessBuilder(loader.absolutePath, python.absolutePath,
+                script.absolutePath, t.absolutePath, interpPath)
+            pb.directory(tool)
+            pb.redirectErrorStream(true)
+            pb.redirectOutput(log)
+            pb.environment().putAll(guestEnv())
+            val p = pb.start()
+            val code = p.waitFor()
+            val tail = log.readText().lines().lastOrNull { it.isNotBlank() } ?: ""
+            if (code != 0) throw IOException("Interpreter patch failed for ${t.name}: exit $code")
+            Log.i(TAG, "patch ${t.absolutePath}: exit $code $tail")
+        } catch (e: Exception) {
+            Log.e(TAG, "patch ${t.absolutePath}: ${e.message}")
+            throw IOException("The build tools could not be prepared", e)
         }
+        Log.i(TAG, "python3.13 after patching: ${python.length()} bytes")
     }
 
     /**

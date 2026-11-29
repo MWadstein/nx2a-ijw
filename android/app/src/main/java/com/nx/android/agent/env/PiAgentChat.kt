@@ -177,10 +177,6 @@ class PiAgentChat @Inject constructor(
         val tokens: Long get() = if (output > 0L) output else endOutput
     }
 
-    init {
-        workspace.ensure()
-    }
-
     override val messages: List<AgentMessage> get() = loadedMessages
 
     override val backgroundEvents: Flow<AgentEvent> get() = background
@@ -794,6 +790,12 @@ class PiAgentChat @Inject constructor(
                 proc.outputStream.flush()
             }.onFailure { Log.d(TAG, "write failed: ${it.message}") }
         }
+    }
+
+    /** Stops the engine and the local proxy: the master switch is off, or the app is going away. */
+    override fun stop() {
+        kill()
+        proxy.stop()
     }
 
     @Synchronized

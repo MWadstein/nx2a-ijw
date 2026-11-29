@@ -42,6 +42,8 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.nx.android.R
 import com.nx.android.agent.runtime.AgentEngineStore
+import com.nx.android.agent.runtime.AgentGate
+import com.nx.android.agent.runtime.AgentInstaller
 import com.nx.android.agent.runtime.AgentSetup
 import com.nx.android.agent.ui.AgentConversationState
 import com.nx.android.appstate.LibraryState
@@ -134,6 +136,8 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var update: UpdateState
     @Inject lateinit var agentEngine: AgentEngineStore
     @Inject lateinit var agentSetup: AgentSetup
+    @Inject lateinit var agentGate: AgentGate
+    @Inject lateinit var agentInstaller: AgentInstaller
     /** 攻关档案的导出：打包器在环境里跑 */
     @Inject lateinit var exporter: GamespecExporter
     /** 助手的会话：整个 App 一份——首页的抽屉、竖屏的聊天页与游戏里的抽屉看的都是它 */
@@ -200,6 +204,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             AppRoot(prefs, locale, port, library, onboarding, drivers, environmentSetup, actions,
                 launchTab, launchBuildId, padController, agentSetup, agentConversation, pageState,
+                agentGate = agentGate,
+        onInstallAgent = { agentInstaller.install() },
                 padCenterOpen = padCenterOpen, onPadCenter = { padCenterOpen = it },
                 agentFullOpen = agentFullOpen, onAgentFull = { agentFullOpen = it },
                 crash = crash, onCrashHandled = { crash = null },

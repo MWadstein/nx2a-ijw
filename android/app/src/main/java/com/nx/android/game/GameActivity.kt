@@ -96,6 +96,8 @@ import com.nx.android.game.hud.HudOverlay
 import com.nx.android.game.hud.loaderPresent
 import com.nx.android.game.input.PadEditor
 import com.nx.android.game.input.PadView
+import com.nx.android.agent.runtime.AgentGate
+import com.nx.android.agent.runtime.AgentSetup
 import com.nx.android.agent.runtime.GamespecExporter
 import com.nx.android.agent.runtime.openGamespecIssue
 import com.nx.android.agent.ui.AgentConversationState
@@ -194,6 +196,8 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
     @Inject lateinit var paths: AppPaths
     /** 助手的会话：整个 App 一份——首页的抽屉与这里的抽屉看的都是它 */
     @Inject lateinit var agentConversation: AgentConversationState
+    @Inject lateinit var agentGate: AgentGate
+    @Inject lateinit var agentSetup: AgentSetup
     /** 页面状态快照：助手想知道玩家此刻在哪一局，就读它 */
     @Inject lateinit var pageState: PageStateStore
 
@@ -717,7 +721,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
             .ifEmpty { HudField.DEFAULT }
         hudFahrenheit = gamePrefs.bool(PrefsStore.HUD_TEMP_F, false)
         // 助手的游戏内入口：默认在画面上，玩家可以在设置里收走
-        agentBadge = prefs.bool(PrefsStore.AGENT_BADGE, true)
+        agentBadge = agentSetup.ready && agentGate.enabled && prefs.bool(PrefsStore.AGENT_BADGE, true)
         // The chosen save root: the host's setenv(..., 0) lets this row replace its internal default.
         // When no root is chosen, no row is sent and today's internal folder is used exactly.
         val saveRootPref = prefs.saveRoot
@@ -1185,7 +1189,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
             // 助手的侧抽屉：从右边滑出来的那张（与首页同一套），开着的时候游戏照常跑着
             // 第一次打开之前不组合它：徽标点开之后它才进组合，然后就一直留着
             LaunchedEffect(agentDrawerOpen) { if (agentDrawerOpen) agentEverOpened = true }
-            if (agentEverOpened) {
+            if (agentEverOpened && agentGate.enabled) {
                 AgentDrawerHost(
                     open = agentDrawerOpen,
                     conversation = agentConversation,

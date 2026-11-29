@@ -26,10 +26,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -128,9 +128,9 @@ import com.nx.android.feature.library.LibraryViewModel
 import com.nx.android.feature.logs.LogOverlay
 import com.nx.android.feature.onboarding.OnboardingScreen
 import com.nx.android.feature.onboarding.OnboardingViewModel
+import com.nx.android.agent.runtime.AgentGate
 import com.nx.android.agent.runtime.AgentSetup
 import com.nx.android.agent.ui.AgentIntroDialog
-import com.nx.android.agent.ui.AgentSettingsViewModel
 import com.nx.android.agent.ui.AgentSettingsSection
 import com.nx.android.feature.settings.SettingsScreen
 import com.nx.android.feature.settings.SettingsSection
@@ -234,12 +234,15 @@ fun AppRoot(
     agentSetup: AgentSetup,
     agentState: AgentConversationState,
     pageState: PageStateStore,
+    agentGate: AgentGate,
     padCenterOpen: Boolean,
     onPadCenter: (Boolean) -> Unit,
     // the assistant's full chat page: the portrait room (the activity turns the screen portrait for it);
-    // the quick surface — the ball and the side panel — lives inside MainScreen and needs no orientation
+    // the quick surface — the top bar's icon and the side panel — lives inside MainScreen and needs no orientation
     agentFullOpen: Boolean = false,
     onAgentFull: (Boolean) -> Unit = {},
+    /** Starts the assistant engine's download from the introduction; the settings page shows its progress. */
+    onInstallAgent: () -> Unit = {},
     crash: CrashReport? = null,
     onCrashHandled: () -> Unit = {},
     /** The last game ran on the device driver, not the one its pack names: warn on the Library, not just in the log */
@@ -294,10 +297,12 @@ fun AppRoot(
                         agentSetup = agentSetup,
                         agentState = agentState,
                         pageState = pageState,
+                        agentGate = agentGate,
                         padCenterOpen = padCenterOpen,
                         onPadCenter = onPadCenter,
                         agentFullOpen = agentFullOpen,
                         onAgentFull = onAgentFull,
+                        onInstallAgent = onInstallAgent,
                         outerOverlayOpen = outerOverlayOpen,
                         onRequest = { pickerReq = it },
                         onDrivers = { driversOpen = true },
@@ -513,10 +518,12 @@ fun MainScreen(
     agentSetup: AgentSetup,
     agentState: AgentConversationState,
     pageState: PageStateStore,
+    agentGate: AgentGate,
     padCenterOpen: Boolean,
     onPadCenter: (Boolean) -> Unit,
     agentFullOpen: Boolean = false,
     onAgentFull: (Boolean) -> Unit = {},
+    onInstallAgent: () -> Unit = {},
     outerOverlayOpen: Boolean = false,
     onRequest: (PickerRequest) -> Unit,
     onDrivers: () -> Unit,
@@ -539,7 +546,7 @@ fun MainScreen(
     val scope = rememberCoroutineScope()
     // 常见问题：也是一整页，从顶栏设置旁边的那个图标进来
     var faqOpen by remember { mutableStateOf(false) }
-    // 助手的侧面板：从悬浮球进来（悬浮球自己也是这层画的），盖在页面内容的右缘。
+    // 助手的侧面板：从顶栏的助手图标进来，盖在页面内容的右缘。
     // 面板是横屏原生的：它不转竖屏，只有面板里的「展开详聊」才进竖屏的全屏页
     var agentPanelOpen by remember { mutableStateOf(false) }
     // 抽屉第一次打开之后就一直留在组合里（滚动位置与排版缓存都在），冷启动时先不组合它——
@@ -561,8 +568,9 @@ fun MainScreen(
     val navHost = when {
         outerOverlayOpen || padCenterOpen || profilesOpen || gameListOpen -> NavHost.NONE
         agentFullOpen -> NavHost.AGENT
-        settingsOpen -> NavHost.SETTINGS
+        // the FAQ can open over the settings page, and it is the one on top then
         faqOpen -> NavHost.FAQ
+        settingsOpen -> NavHost.SETTINGS
         lib.selected != null -> NavHost.PANEL
         else -> NavHost.LIBRARY
     }
@@ -587,11 +595,20 @@ fun MainScreen(
     val updateViewModel: UpdateViewModel = hiltViewModel()
     val environmentCheckViewModel: EnvironmentCheckViewModel = hiltViewModel()
     val environmentCheckUiState by environmentCheckViewModel.uiState.collectAsStateWithLifecycle()
-    val agentSettingsViewModel: AgentSettingsViewModel = hiltViewModel()
     val installedDrivers by drivers.drivers.collectAsStateWithLifecycle()
-    // 助手准备好了才有入口：开关、引擎与模型都齐了才是
+    // 助手准备好了才有入口：引擎在、总开关开着
     val agentReady = agentSetup.ready
-    // 引擎随环境来：环境换过（新装的、覆盖安装的），助手的事实要重读一遍，入口才跟着出现
+    val agentOn = agentGate.enabled
+    val agentVisible = agentReady && agentOn && agentGate.appVisible
+    // 关掉的那一刻：抽屉与整页都收起来；抽屉之后不再组合，省下它留住的状态
+    LaunchedEffect(agentOn) {
+        if (!agentOn) {
+            agentPanelOpen = false
+            if (agentFullOpen) onAgentFull(false)
+        }
+    }
+    // 环境换过（覆盖安装）之后重读一次：引擎的装在助手自己的目录里，环境重建不会动它，
+    // 但安装/卸载走的也是这个状态，读一遍没有坏处
     LaunchedEffect(environmentCheckViewModel.checks.preparing) {
         if (!environmentCheckViewModel.checks.preparing) agentSetup.refresh()
     }
@@ -608,7 +625,8 @@ fun MainScreen(
                 onRefresh = { lib.rescan() },
                 onImportPack = { importPackHelp = true },
                 onSettings = { settingsOpen = true },
-                onFaq = { faqOpen = true },
+                onOpenAgent = { agentPanelOpen = true },
+                agentVisible = agentVisible,
                 padCount = padDevices.size,
                 onOpenPadCenter = { onPadCenter(true) },
                 chip = environmentCheckUiState.chip,
@@ -621,8 +639,9 @@ fun MainScreen(
             val updateShowing = updateState.phase == UpdatePhase.AVAILABLE && !updateState.later
             if (!updateShowing && agentSetup.shouldIntroduce && prefs.bool(PrefsStore.OB_COMPLETED)) {
                 AgentIntroDialog(
-                    onOpenSettings = {
+                    onInstall = {
                         agentSetup.markIntroduced()
+                        onInstallAgent()
                         settingsSection = SettingsSection.AGENT
                         settingsOpen = true
                     },
@@ -636,9 +655,6 @@ fun MainScreen(
                         onGoBuilds = {
                             buildsViewModel.setTarget(lib.buildsTarget); tab = Tab.BUILDS.ordinal
                         }, onRequest = onRequest,
-                        // 助手的入口由页面自己画（右下角，不拖）：这一层只报意图
-                        onOpenAgent = { agentPanelOpen = true },
-                        agentVisible = agentReady,
                         navActive = navHost == NavHost.LIBRARY
                     )
 
@@ -653,8 +669,6 @@ fun MainScreen(
                         onOpenProfiles = { profilesOpen = true },
                         // The list of the games covers the whole screen too: it is drawn here, not in the page
                         onOpenGameList = { gameListOpen = true },
-                        onOpenAgent = { agentPanelOpen = true },
-                        agentVisible = agentReady,
                     )
                 }
             }
@@ -679,9 +693,9 @@ fun MainScreen(
                     onGoBuilds = {
                         buildsViewModel.setTarget(lib.buildsTarget); tab = Tab.BUILDS.ordinal
                     }, onRequest = onRequest,
-                    // 面板盖住页面的右下角，所以入口由面板自己带
+                    // 面板盖住顶栏，所以入口由面板自己带（在页面里，不浮）
                     onOpenAgent = { agentPanelOpen = true },
-                    agentVisible = agentReady,
+                    agentVisible = agentVisible,
                     onClose = { lib.selected = null },
                     navActive = navHost == NavHost.PANEL
                 )
@@ -719,10 +733,11 @@ fun MainScreen(
         if (settingsOpen) {
             SettingsScreen(
                 onboarding, envBuild, installedDrivers, drivers, updateViewModel,
-                storageViewModel, agentSettingsViewModel, actions,
+                storageViewModel, actions,
                 onRequest, onDrivers,
                 section = settingsSection, onSelectSection = { settingsSection = it },
                         onClose = { settingsOpen = false },
+                onFaq = { faqOpen = true },
                 navActive = navHost == NavHost.SETTINGS
             )
         }
@@ -784,7 +799,7 @@ fun MainScreen(
         // Before the first open there is nothing to keep, so it is not composed at all — the cold
         // start does not pay for a 700dp sheet nobody has opened yet.
         LaunchedEffect(agentPanelOpen) { if (agentPanelOpen) agentEverOpened = true }
-        if (agentEverOpened) {
+        if (agentEverOpened && agentOn) {
             AgentDrawerHost(
                 open = agentPanelOpen && !agentFullOpen,
                 conversation = agentState,
@@ -911,7 +926,7 @@ private fun TopBar(
     selected: Int, onSelect: (Tab) -> Unit, onRefresh: () -> Unit,
     onImportPack: () -> Unit,
     onSettings: () -> Unit,
-    onFaq: () -> Unit,
+    onOpenAgent: () -> Unit, agentVisible: Boolean,
     padCount: Int, onOpenPadCenter: () -> Unit,
     chip: EnvCheck.Chip, onChip: () -> Unit
 ) {
@@ -965,11 +980,12 @@ private fun TopBar(
         PadIcon(padCount, onOpenPadCenter)
         // 设置：它是一整页，从这个图标进来
         TopIcon(Icons.Filled.Settings, stringResource(R.string.app_tab_settings), onSettings)
-        // 常见问题：也是一整页，紧挨着设置图标
-        TopIcon(Icons.Filled.HelpOutline, stringResource(R.string.app_faq), onFaq)
-        // The assistant: its chat page, also a full cover (the screen turns portrait for it)
-        // 按钮簇到这里结束：环境状态胶囊是状态不是按钮，隔开一点
-        Spacer(Modifier.width(6.dp))
+        // The assistant: the icon opens its side panel; the panel's "open the chat" takes the portrait room
+        if (agentVisible) {
+            TopIcon(Icons.Filled.SmartToy, stringResource(R.string.agent_entry), onOpenAgent)
+        }
+        // 按钮簇到这里结束：环境状态胶囊是状态不是按钮，但它和图标用同一节拍：
+        // 图标两侧各 10dp，胶囊的 42dp 目标里 18dp 的圆点两侧各 12dp，不再另加间隔
         EnvChip(chip, onChip)
         Text(
             time,

@@ -19,6 +19,7 @@ import com.nx.android.agent.env.PiSessionCatalog
 import com.nx.android.agent.env.SubagentStore
 import com.nx.android.agent.runtime.AgentModelProfile
 import com.nx.android.agent.runtime.AgentModelStore
+import com.nx.android.agent.runtime.AgentGate
 import com.nx.android.agent.runtime.AgentSessionStore
 import com.nx.android.agent.runtime.AgentSettingsStore
 import com.nx.android.core.di.ApplicationCoroutineScope
@@ -132,6 +133,7 @@ class AgentConversationState @Inject constructor(
     private val models: AgentModelStore,
     private val subagentStore: SubagentStore,
     private val paths: AppPaths,
+    private val gate: AgentGate,
     @ApplicationCoroutineScope private val scope: CoroutineScope,
 ) {
 
@@ -146,9 +148,9 @@ class AgentConversationState @Inject constructor(
     private val turnScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     // 这些数字与列表会被后台的那一轮改，也会被界面读：给它们 volatile，跨线程看得见
-    @Volatile private var config = settings.config
-    @Volatile private var profiles = models.list()
-    @Volatile private var activeProfileId = models.activeId()
+    @Volatile private var config = AgentModelConfig("", "", "", "")
+    @Volatile private var profiles: List<AgentModelProfile> = emptyList()
+    @Volatile private var activeProfileId = ""
     @Volatile private var sessions: List<PiSessionCatalog.Entry> = emptyList()
     @Volatile private var activePath: String? = null
     @Volatile private var activeTitle = ""
@@ -184,6 +186,18 @@ class AgentConversationState @Inject constructor(
     init {
         publish()
         watchBackground()
+        // the models are read off the main thread, and not at all while the assistant is off: the
+        // settings page reads them itself when it is opened
+        if (gate.enabled) {
+            scope.launch(Dispatchers.IO) {
+                val content = models.current()
+                config = content.profiles.firstOrNull { it.id == content.activeId }?.toConfig()
+                    ?: AgentModelConfig("", "", "", "")
+                profiles = content.profiles
+                activeProfileId = content.activeId
+                publish()
+            }
+        }
     }
 
     /**
@@ -280,9 +294,36 @@ class AgentConversationState @Inject constructor(
      * 盖住。引擎没装则挂出引导，不算失败。
      */
     fun ensureHistory() {
+        if (!gate.enabled) return
         if (historyLoaded || loading || conversation.running) return
         if (!config.configured) return   // 模型没配：芯片会把玩家送去过设置，先不劳驾引擎
         load(prefer = null)
+    }
+
+    /**
+     * The assistant is off, or uninstalled.
+     *
+     * A turn in flight is cancelled and the engine is stopped. With [clear], the rendered conversation
+     * goes too: uninstalling takes the messages the files held, so the screen must not keep them.
+     */
+    fun shutdown(clear: Boolean = false) {
+        turn?.cancel()
+        turn = null
+        piRunning = false
+        loading = false
+        historyLoaded = false
+        if (clear) {
+            conversation.load(emptyList())
+            activePath = null
+            activeTitle = ""
+            sessions = emptyList()
+            sessionUsage = AgentTokenUsage()
+            usageTokens = 0L
+            usageWindow = 0L
+            draft = ""
+        }
+        chat.stop()
+        publish()
     }
 
     /** Another conversation answers from here on: the engine loads its own session, the panel re-renders. */
@@ -510,9 +551,11 @@ class AgentConversationState @Inject constructor(
 
     /** Reads the models again: the settings page may have changed them while the panel was closed. */
     fun refreshModels() {
-        profiles = models.list()
-        activeProfileId = models.activeId()
-        config = settings.config
+        val content = models.current()
+        profiles = content.profiles
+        activeProfileId = content.activeId
+        config = content.profiles.firstOrNull { it.id == content.activeId }?.toConfig()
+            ?: AgentModelConfig("", "", "", "")
         publish()
     }
 

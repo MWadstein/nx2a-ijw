@@ -25,8 +25,14 @@ class AgentSecrets @Inject constructor(
         const val PROVIDER = "AndroidKeyStore"
     }
 
+    /** The key is loaded once: every decrypt would otherwise load the keystore again. */
+    private var cached: SecretKey? = null
+
     /** The keystore's key: made once, used for every key the player saves. */
-    private fun key(): SecretKey {
+    @Synchronized
+    private fun key(): SecretKey = cached ?: loadOrCreate().also { cached = it }
+
+    private fun loadOrCreate(): SecretKey {
         val store = KeyStore.getInstance(PROVIDER).apply { load(null) }
         (store.getEntry(ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, PROVIDER)
@@ -40,6 +46,12 @@ class AgentSecrets @Inject constructor(
                 .build(),
         )
         return generator.generateKey()
+    }
+
+    /** Drops the key from the keystore: uninstalling the assistant leaves nothing of it behind. */
+    fun forget() {
+        cached = null
+        runCatching { KeyStore.getInstance(PROVIDER).apply { load(null) }.deleteEntry(ALIAS) }
     }
 
     /** The text as a blob. */

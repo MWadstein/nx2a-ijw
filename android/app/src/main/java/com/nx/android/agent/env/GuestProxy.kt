@@ -61,6 +61,13 @@ class GuestProxy @Inject constructor() {
         throw IllegalStateException("the guest proxy found no free port", cause)
     }
 
+    /** Stops the listener: the assistant is off and nothing needs the proxy. */
+    @Synchronized
+    fun stop() {
+        runCatching { server?.close() }
+        server = null
+    }
+
     private fun acceptLoop(s: ServerSocket) {
         while (!s.isClosed) {
             val client = try {

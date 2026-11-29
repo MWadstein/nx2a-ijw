@@ -7,6 +7,9 @@
     <string name="app_storage_permission_picker">内置文件管理器需要「所有文件访问」权限才能列出游戏文件。</string>
     <string name="app_grant_permission">去授权</string>
     <string name="app_refresh_library">刷新游戏库</string>
+    <string name="clock_toggle_format">切换时间格式</string>
+    <string name="clock_format_24">24 小时制</string>
+    <string name="clock_format_12">12 小时制</string>
     <string name="app_stage_and_time">阶段 %1$s/%2$s %3$s 分 %4$s 秒</string>
     <string name="common_cancel">取消</string>
     <string name="common_ok">确定</string>

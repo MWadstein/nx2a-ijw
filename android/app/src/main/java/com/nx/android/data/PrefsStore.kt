@@ -53,6 +53,8 @@ class PrefsStore private constructor(
         const val LEGACY_EXPERIMENTAL = "experimental"
         // the app's own language: "" follows the phone, "zh" and "en" are the player's own choice
         const val LANG = "lang"
+        // the library top-bar clock: true keeps the original 24-hour display, false uses 12-hour AM/PM
+        const val TIME_24_HOUR = "time.24h"
         // the library's memory
         const val LIB_CONFIGS = "lib.configs"
         const val LIB_PORTS = "lib.ports"

@@ -10,6 +10,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -54,14 +55,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -148,9 +153,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /** The main screen's pages */
 enum class Tab(@StringRes val label: Int, val icon: ImageVector) {
@@ -621,6 +623,7 @@ fun MainScreen(
         Column(Modifier.fillMaxSize().hazeSource(agentHaze)) {
             TopBar(
                 selected = tab,
+                prefs = prefs,
                 onSelect = { tab = it.ordinal },
                 onRefresh = { lib.rescan() },
                 onImportPack = { importPackHelp = true },
@@ -923,20 +926,22 @@ private fun importFailureText(code: String?): Int = when (code) {
 
 @Composable
 private fun TopBar(
-    selected: Int, onSelect: (Tab) -> Unit, onRefresh: () -> Unit,
+    selected: Int, prefs: PrefsStore, onSelect: (Tab) -> Unit, onRefresh: () -> Unit,
     onImportPack: () -> Unit,
     onSettings: () -> Unit,
     onOpenAgent: () -> Unit, agentVisible: Boolean,
     padCount: Int, onOpenPadCenter: () -> Unit,
     chip: EnvCheck.Chip, onChip: () -> Unit
 ) {
-    val time by produceState(initialValue = "") {
-        val format = SimpleDateFormat("HH:mm", Locale.getDefault())
+    var hour24 by remember { mutableStateOf(prefs.bool(PrefsStore.TIME_24_HOUR, true)) }
+    val now by produceState(initialValue = System.currentTimeMillis()) {
         while (true) {
-            value = format.format(Date())
+            value = System.currentTimeMillis()
             delay(10_000)
         }
     }
+    val locale = LocalConfiguration.current.locales[0]
+    val time = remember(now, hour24, locale) { TopBarTime.format(now, hour24, locale) }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -987,11 +992,30 @@ private fun TopBar(
         // 按钮簇到这里结束：环境状态胶囊是状态不是按钮，但它和图标用同一节拍：
         // 图标两侧各 10dp，胶囊的 42dp 目标里 18dp 的圆点两侧各 12dp，不再另加间隔
         EnvChip(chip, onChip)
+        val clockAction = stringResource(R.string.clock_toggle_format)
+        val clockState = stringResource(
+            if (hour24) R.string.clock_format_24 else R.string.clock_format_12,
+        )
+        val toggleClock = {
+            hour24 = !hour24
+            prefs.put(PrefsStore.TIME_24_HOUR, hour24)
+        }
         Text(
             time,
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 6.dp)
+            modifier = Modifier
+                .padding(start = 6.dp)
+                .pointerInput(Unit) { detectTapGestures { toggleClock() } }
+                .semantics {
+                    contentDescription = clockAction
+                    stateDescription = clockState
+                    role = Role.Button
+                    onClick(label = clockAction) {
+                        toggleClock()
+                        true
+                    }
+                },
         )
     }
 }

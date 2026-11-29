@@ -8,6 +8,9 @@
     <string name="app_storage_permission_picker">The built-in file manager needs the \"All files access\" permission to list game files.</string>
     <string name="app_grant_permission">Grant access</string>
     <string name="app_refresh_library">Refresh the library</string>
+    <string name="clock_toggle_format">Change time format</string>
+    <string name="clock_format_24">24-hour time</string>
+    <string name="clock_format_12">12-hour time</string>
     <string name="app_stage_and_time">Stage %1$s/%2$s %3$s min %4$s s</string>
     <string name="common_cancel">Cancel</string>
     <string name="common_ok">OK</string>

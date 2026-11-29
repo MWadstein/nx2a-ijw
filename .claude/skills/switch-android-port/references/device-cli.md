@@ -63,7 +63,7 @@ a line is a key press ("A", "Down+Right", "T0.5x0.5" a touch, "B~0.15" a longer 
 <n>", "env KEY=VALUE" and more (the host's own list: `nxnative/dm/host/hle_hid.c`). The file outlives the run:
 only the lines appended from now on are read, so a walkthrough can drive the game step by step.
 
-`adb shell screencap -p` is the picture (the app's window with the game in it); a frame of the game alone is the section below.
+`adb shell screencap -p` is the picture (the app's window with the game in it). `device_cli shot` streams it (`exec-out`) and writes nothing on the device; a raw shell `screencap` writes a file there, so delete it after the pull.
 
 ## A frame of the game alone
 

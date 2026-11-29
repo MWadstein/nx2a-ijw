@@ -8,6 +8,7 @@ eval "$(python "$ROOT/devtools/device.py" --sh)"
 [ -f "$1" ] || { echo "usage: boot_to_gameplay.sh DETECTOR.py" >&2; exit 2; }
 DET="$(cd "$(dirname "$1")" && { pwd -W 2>/dev/null || pwd; })/$(basename "$1")"   # pwd -W: a Windows path for Windows Python
 SHOT="$(python -c 'import os, tempfile; print(os.path.join(tempfile.gettempdir(), "boot_shot.png").replace(os.sep, "/"))')"   # a path both the shell and Python read
+trap 'rm -f "$SHOT"' EXIT   # nothing left in the temp folder when the script ends
 MSYS_NO_PATHCONV=1 $ADB shell "am force-stop $PKG; am start -n $PKG/android.app.NativeActivity" >/dev/null 2>&1
 sleep 30
 ok=0

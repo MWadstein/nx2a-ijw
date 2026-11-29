@@ -7,8 +7,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from device import ADB   # noqa: E402  (devtools/device.json: the device)
 out = sys.argv[1]; secs = int(sys.argv[2]) if len(sys.argv) > 2 else 4
 os.makedirs(out, exist_ok=True); env = dict(os.environ, MSYS_NO_PATHCONV='1'); mp4 = os.path.join(out, 'rec.mp4')
-subprocess.run(ADB + ['shell', f'screenrecord --size 1520x952 --bit-rate 40000000 --time-limit {secs} /data/local/tmp/rec.mp4'], env=env, timeout=secs + 60, check=True)
-subprocess.run(ADB + ['pull', '/data/local/tmp/rec.mp4', mp4], env=env, timeout=120, check=True, capture_output=True)
+remote = f'/data/local/tmp/nx2a_rec_{os.getpid()}.mp4'   # unique: a parallel recording cannot collide
+try:
+    subprocess.run(ADB + ['shell', f'screenrecord --size 1520x952 --bit-rate 40000000 --time-limit {secs} {remote}'], env=env, timeout=secs + 60, check=True)
+    subprocess.run(ADB + ['pull', remote, mp4], env=env, timeout=120, check=True, capture_output=True)
+finally:
+    subprocess.run(ADB + ['shell', 'rm', '-f', remote], env=env, timeout=60, capture_output=True)   # nothing stays on the device
 fr, ts = [], []
 with av.open(mp4) as c:
     for f in c.decode(video=0): fr.append(f.to_ndarray(format='rgb24')[::2, ::2].astype(np.int16)); ts.append(float(f.time or 0))

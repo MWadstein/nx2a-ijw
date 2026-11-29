@@ -9,13 +9,17 @@ out = sys.argv[1]; n = int(sys.argv[2]) if len(sys.argv) > 2 else 12
 reg = [float(v) for v in sys.argv[3:7]] if len(sys.argv) > 6 else [.5, .55, .95, .95]
 os.makedirs(out, exist_ok=True)
 env = dict(os.environ, MSYS_NO_PATHCONV='1')
-subprocess.run(ADB + ['shell', ' '.join(f'screencap -p /data/local/tmp/b{i}.png;' for i in range(n))], env=env, timeout=300, check=True)
+remote = [f'/data/local/tmp/nx2a_burst_{os.getpid()}_{i}.png' for i in range(n)]   # unique: a parallel burst cannot collide
 rs = []
-for i in range(n):
-    p = os.path.join(out, f'b{i}.png')
-    subprocess.run(ADB + ['pull', f'/data/local/tmp/b{i}.png', p], env=env, timeout=60, check=True, capture_output=True)
-    a = np.asarray(Image.open(p).convert('RGB'), dtype=np.float32); h, w, _ = a.shape
-    rs.append(a[int(h * reg[1]):int(h * reg[3]), int(w * reg[0]):int(w * reg[2])][::4, ::4])
+try:
+    subprocess.run(ADB + ['shell', ' '.join(f'screencap -p {r};' for r in remote)], env=env, timeout=300, check=True)
+    for i, r in enumerate(remote):
+        p = os.path.join(out, f'b{i}.png')
+        subprocess.run(ADB + ['pull', r, p], env=env, timeout=60, check=True, capture_output=True)
+        a = np.asarray(Image.open(p).convert('RGB'), dtype=np.float32); h, w, _ = a.shape
+        rs.append(a[int(h * reg[1]):int(h * reg[3]), int(w * reg[0]):int(w * reg[2])][::4, ::4])
+finally:
+    subprocess.run(ADB + ['shell', 'rm', '-f', *remote], env=env, timeout=60, capture_output=True)   # nothing stays on the device
 med = np.median(np.stack(rs), axis=0)
 bad = 0
 for i, r in enumerate(rs):

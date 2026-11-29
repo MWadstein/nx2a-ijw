@@ -122,11 +122,10 @@ def launch(title_id):
 
 
 def shot(path):
-    """The phone's screen into a local PNG file (the app's window, the game in it)."""
-    remote = '/data/local/tmp/nx2a_shot.png'
-    subprocess.run(ADB + ['shell', 'screencap', '-p', remote], capture_output=True, check=True)
-    subprocess.run(ADB + ['pull', remote, path], capture_output=True, check=True)
-    subprocess.run(ADB + ['shell', 'rm', '-f', remote], capture_output=True)
+    """The phone's screen into a local PNG file (the app's window, the game in it). The picture is streamed with
+    exec-out, so no file is written on the device (a raw `screencap -p <remote>` + `pull` leaves one behind)."""
+    with open(path, 'wb') as f:
+        subprocess.run(ADB + ['exec-out', 'screencap', '-p'], stdout=f, check=True)
     print(path)
 
 

@@ -21,7 +21,7 @@ $ADB shell "am force-stop $PKG; echo DM_CTL=$F/ctl.txt >> $F/env.txt; : > $F/ctl
 ## Read what happened
 
 - Log: `$F/log.txt` (stderr of the host; the previous run is `log.prev.txt`). Start with `grep -a '\[RED\]' log.txt` and the last lines before a crash; `[perf]` lines give the frame rate.
-- Screenshot: `$ADB shell screencap -p /data/local/tmp/s.png` then `$ADB pull` it (and delete it on the device). Single screenshots miss flicker: record with `devtools/rec_flicker.py`, or use `devtools/burst.py` for per-frame stats.
+- Screenshot: `python devtools/device_cli.py shot <local.png>` streams the screen (`exec-out`), so nothing is written on the device. A raw `$ADB shell screencap -p <remote>` + `$ADB pull` leaves `<remote>` on the device: delete it straight afterwards (`$ADB shell rm -f <remote>`). Keep shots under `.gamedump/<App>/shots/` and delete them with the other debug artifacts; do not leave them in the OS temp folder (AGENTS.md, hard constraints). Single screenshots miss flicker: record with `devtools/rec_flicker.py`, or use `devtools/burst.py` for per-frame stats (it removes its device files itself).
 - `adb logcat` for Android-side problems (input routing, activity lifecycle).
 
 ## The phone's command line

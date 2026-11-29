@@ -1,8 +1,5 @@
 package com.nx.android.feature.library
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -23,7 +20,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -34,8 +30,6 @@ import com.nx.android.appstate.LibraryState
 import com.nx.android.appstate.PortState
 import com.nx.android.core.ui.LocalAppLocale
 import com.nx.android.core.ui.PreviewSurface
-import com.nx.android.core.ui.nav.NavHint
-import com.nx.android.core.ui.nav.NavHintBar
 import com.nx.android.core.ui.nav.NavKey
 import com.nx.android.core.ui.nav.OnNavKey
 import com.nx.android.data.library.GameProfile
@@ -45,7 +39,6 @@ import com.nx.android.domain.GameStatus
 import com.nx.android.domain.LibraryLogic
 import com.nx.android.feature.filepicker.PickerMode
 import com.nx.android.feature.filepicker.PickerRequest
-import com.nx.android.input.GamepadScan
 import kotlinx.coroutines.delay
 import java.io.File
 
@@ -79,10 +72,6 @@ fun LibraryScreen(lib: LibraryState, port: PortState, actions: AppActions,
     LaunchedEffect(visible.size) { viewModel?.selectHero(heroIndex, visible.size) ?: lib.selectHero(heroIndex, visible.size) }
 
     val locale = LocalAppLocale.current
-
-    // Controller connected? Show key hints at the bottom only when connected (fade in on connection, fade out on disconnection).
-    val padDevices by GamepadScan.devices.collectAsStateWithLifecycle()
-    val padConnected = padDevices.isNotEmpty()
 
     /**
      * Start a build: pass the source file directly if it still exists; if not (the player moved it
@@ -173,8 +162,6 @@ fun LibraryScreen(lib: LibraryState, port: PortState, actions: AppActions,
         profileOf = { lib.profileOf(it) },
         portProgress = port.progress,
         actions = libraryActions,
-        navActive = navActive,
-        padConnected = padConnected,
     )
 
     // The configuration panel is not drawn here: it must cover the top bar, so the page root (MainScreen) draws it on the top layer (see ui/App.kt).
@@ -214,12 +201,8 @@ internal fun LibraryContent(
     profileOf: (String) -> GameProfile? = { null },
     portProgress: Float,
     actions: LibraryActions,
-    navActive: Boolean = false,
-    padConnected: Boolean = false,
 ) {
     val sel = entries.getOrNull(heroIndex)
-    // The Confirm item's hint text is exactly the same as the lower-left primary button (the same mainActionOf).
-    val mainLabel = sel?.let { e -> mainActionLabel(mainActionOf(statusOf(e))) }
 
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().padding(horizontal = 24.dp)) {
@@ -268,23 +251,6 @@ internal fun LibraryContent(
             )
         }
         Spacer(Modifier.height(18.dp))
-    }
-    // Key hints: appear only with a controller connected, at the bottom right (no layout shift: connecting a controller does not move anything else).
-    // This corner contains only the hints: the assistant entry is in the top bar, so the hints sit at the very bottom without colliding with the game title on the left.
-    AnimatedVisibility(
-        visible = navActive && padConnected && entries.isNotEmpty(),
-        modifier = Modifier.align(Alignment.BottomEnd).padding(24.dp),
-        enter = fadeIn(), exit = fadeOut(),
-    ) {
-        NavHintBar(
-            listOfNotNull(
-                NavHint("←→", stringResource(R.string.ui_nav_move)),
-                // The Confirm item reads the same as the primary button: run / build / view build / update runtime.
-                mainLabel?.let { NavHint("A", it) },
-                NavHint("Start", stringResource(R.string.ui_nav_details)),
-                NavHint("L/R", stringResource(R.string.ui_nav_tabs)),
-            )
-        )
     }
     }
 }

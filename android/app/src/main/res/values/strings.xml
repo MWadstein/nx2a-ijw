@@ -690,10 +690,6 @@
     <string name="pad_center_recovered">The saved profiles were broken; the ones that could be recovered are in use.</string>
     <string name="pad_center_temporary_profile">This controller cannot be identified on its own; the changes last for this connection only.</string>
     <string name="app_pad_center_connected">Controllers, %1$d connected</string>
-    <!-- Hint bar for gamepad navigation -->
-    <string name="ui_nav_move">Move</string>
-    <string name="ui_nav_details">Details</string>
-    <string name="ui_nav_tabs">Tabs</string>
     <string name="drawer_tab_players">Players</string>
     <string name="drawer_group_players">Players</string>
     <string name="drawer_tab_cheats">Cheats</string>

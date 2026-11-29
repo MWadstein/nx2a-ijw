@@ -689,10 +689,6 @@
     <string name="pad_center_recovered">存的档案坏了，能救回来的已经用上了。</string>
     <string name="pad_center_temporary_profile">这只手柄没法单独认出来，改动只对这一次连接有效。</string>
     <string name="app_pad_center_connected">手柄，接了 %1$d 只</string>
-    <!-- 手柄导航的提示条 -->
-    <string name="ui_nav_move">移动</string>
-    <string name="ui_nav_details">详情</string>
-    <string name="ui_nav_tabs">切页</string>
     <string name="drawer_tab_players">玩家</string>
     <string name="drawer_group_players">玩家</string>
     <string name="drawer_tab_cheats">金手指</string>

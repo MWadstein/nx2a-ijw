@@ -30,6 +30,16 @@ class PortEventsTest {
     fun `a progress event without a fraction reads as minus one`() {
         val ev = PortEvents.parse("""{"ev":"progress","name":"extract"}""")
         assertEquals(-1f, ev!!.frac, 0.001f)
+        assertEquals(-1L, ev.done)
+        assertEquals(-1L, ev.total)
+    }
+
+    @Test
+    fun `a progress event carries the count and its unit`() {
+        val ev = PortEvents.parse("""{"ev":"progress","step":"translating","done":12000,"total":73512,"unit":"shaders","frac":0.16}""")
+        assertEquals(12000L, ev!!.done)
+        assertEquals(73512L, ev.total)
+        assertEquals("shaders", ev.unit)
     }
 
     @Test

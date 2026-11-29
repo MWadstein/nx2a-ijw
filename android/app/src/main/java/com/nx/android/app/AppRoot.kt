@@ -1125,12 +1125,19 @@ private fun ActivityBar(port: PortState, reading: Boolean, openBuilds: () -> Uni
                     )
                 }
             }
-            if (port.running && port.stageStep.isNotEmpty()) {
-                Text(
-                    "${port.stageName} · ${port.stageStep}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
-                )
+            if (port.running) {
+                val detail = listOfNotNull(
+                    port.stageTitle.takeIf { it.isNotEmpty() },
+                    port.stageCount,
+                    port.stageStep.takeIf { port.stageTitle == port.stageName && it.isNotEmpty() },
+                ).joinToString(" · ")
+                if (detail.isNotEmpty()) {
+                    Text(
+                        detail,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                    )
+                }
             }
             if (port.running) {
                 LinearProgressIndicator(

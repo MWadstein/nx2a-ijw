@@ -54,6 +54,12 @@
     <string name="port_notification_channel">Port progress</string>
     <string name="port_notification_running">Porting…</string>
     <string name="port_stage_of">Stage %1$s/%2$s: %3$s</string>
+    <string name="port_stage_count">%1$s / %2$s %3$s</string>
+    <string name="port_unit_shaders">shaders</string>
+    <string name="port_step_translating">Translating</string>
+    <string name="port_step_finishing">Finishing</string>
+    <string name="port_step_compressing">Compressing</string>
+    <string name="port_step_verifying">Verifying</string>
     <string name="port_done_file">Done: %1$s</string>
     <string name="port_interrupted_short">Interrupted by the system; it can be started again</string>
     <string name="port_failed_no_pack">The port ended without a data pack: see the log</string>

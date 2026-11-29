@@ -53,6 +53,12 @@
     <string name="port_notification_channel">移植进度</string>
     <string name="port_notification_running">正在移植…</string>
     <string name="port_stage_of">阶段 %1$s/%2$s：%3$s</string>
+    <string name="port_stage_count">%1$s / %2$s %3$s</string>
+    <string name="port_unit_shaders">着色器</string>
+    <string name="port_step_translating">正在翻译</string>
+    <string name="port_step_finishing">正在收尾</string>
+    <string name="port_step_compressing">正在压缩</string>
+    <string name="port_step_verifying">正在校验</string>
     <string name="port_done_file">完成：%1$s</string>
     <string name="port_interrupted_short">被系统中断，可重新发起</string>
     <string name="port_failed_no_pack">移植结束（没有产出数据包）：看看日志</string>

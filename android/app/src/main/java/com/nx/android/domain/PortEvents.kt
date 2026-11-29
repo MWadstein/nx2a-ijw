@@ -15,6 +15,9 @@ data class PortEvent(
     val step: String,        // progress: what within the stage
     val note: String,        // progress: a line of the stage's own work (the rewriter's progress)
     val frac: Float,         // progress: 0..1, or -1 when absent
+    val done: Long,          // progress: the current count, or -1 when absent
+    val total: Long,         // progress: the count's total, or -1 when absent
+    val unit: String,        // progress: the count's unit (shaders)
     val apk: String,         // result: the APK the port made
     val data: String,        // result: the data pack
     val pkg: String,         // result: the game's package name
@@ -28,6 +31,8 @@ object PortEvents {
         if (!t.startsWith("{")) return null
         return try {
             val o = JSONObject(t)
+            fun count(key: String): Long =
+                if (o.has(key) && !o.isNull(key)) o.optLong(key, -1L) else -1L
             PortEvent(
                 kind = o.optString("ev"),
                 message = o.optString("msg"),
@@ -37,6 +42,9 @@ object PortEvents {
                 step = o.optString("step"),
                 note = o.optString("note"),
                 frac = if (o.has("frac")) o.optDouble("frac", -1.0).toFloat() else -1f,
+                done = count("done"),
+                total = count("total"),
+                unit = o.optString("unit"),
                 apk = o.optString("apk"),
                 data = o.optString("data"),
                 pkg = o.optString("package"),

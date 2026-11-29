@@ -257,13 +257,16 @@ class PortService : Service() {
         )
         val what = when {
             port.running ->
-                if (port.stageName.isEmpty()) locale.str(R.string.port_notification_running) else locale.str(
-                    R.string.port_stage_of,
-                    port.stageOf,
-                    port.stages,
-                    port.stageName
-                ) +
-                        (if (port.stageStep.isEmpty()) "" else " · ${port.stageStep}")
+                if (port.stageName.isEmpty()) locale.str(R.string.port_notification_running) else {
+                    val stage = if (port.stageTitle != port.stageName) port.stageTitle
+                                else listOfNotNull(port.stageName, port.stageStep.takeIf { it.isNotEmpty() }).joinToString(" · ")
+                    locale.str(
+                        R.string.port_stage_of,
+                        port.stageOf,
+                        port.stages,
+                        stage
+                    ) + (port.stageCount?.let { " · $it" } ?: "")
+                }
 
             port.phase == PortPhase.DONE -> locale.str(
                 R.string.port_done_path,

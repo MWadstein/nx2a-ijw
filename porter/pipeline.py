@@ -388,6 +388,26 @@ def oodle_result(tmp, recs, why='', where=''):
     return dec
 
 
+def shader_progress(line):
+    """The shader translator's step and count: (step, done, total), or None for another line.
+    The first line gives the total; the batches then count jobs attempted (failures included)."""
+    if m := re.match(r'shader progress ([\d,]+)/([\d,]+)', line):
+        return 'translating', int(m.group(1).replace(',', '')), int(m.group(2).replace(',', ''))
+    if m := re.match(r'shader compress progress ([\d,]+)/([\d,]+)', line):
+        return 'compressing', int(m.group(1).replace(',', '')), int(m.group(2).replace(',', ''))
+    if m := re.match(r'shader verify progress ([\d,]+)/([\d,]+)', line):
+        return 'verifying', int(m.group(1).replace(',', '')), int(m.group(2).replace(',', ''))
+    if m := re.match(r'shader finish \w+ progress ([\d,]+)/([\d,]+)', line):
+        return 'finishing', int(m.group(1).replace(',', '')), int(m.group(2).replace(',', ''))
+    if m := re.match(r'translating ([\d,]+) shaders', line):
+        return 'translating', 0, int(m.group(1).replace(',', ''))
+    if line.startswith('translating '):
+        return 'finishing', None, None
+    if re.match(r'compressing [\d,]+ shaders', line):
+        return 'compressing', None, None
+    return None
+
+
 class Port:
     def __init__(self, opts):
         self.o = opts
@@ -1198,7 +1218,10 @@ class Port:
         tmp = self.dmsv.with_name('shaders.dmsv.partial'); nsp.rmtree(tmp)
         report = Path(str(tmp) + '.report.json'); nsp.rmtree(report)
         def line(s):
-            if m := re.match(r'(translating|compressing) (\d+) shaders', s): PROG.set(step=f'{m.group(1)} {int(m.group(2)):,} shaders')   # compressing: the bundle's SPIR-V (dmsv.py)
+            if p := shader_progress(s):
+                step, done, total = p
+                if done is not None: PROG.set(step=step, done=done, total=total, unit='shaders')
+                else: PROG.set(step=step)
             elif s.startswith('[RED] '): say(s)
         workers, avail = self.translation_workers()   # read again: the split in front may have taken some memory
         free = 'the device reports no memory' if avail is None else f'{avail:.0f} MB free'

@@ -30,7 +30,7 @@ def zstd_mod():   # compression.zstd from Python 3.14, its backport before (pip 
     return zstd
 
 
-def write(path, entries, level=LEVEL, jobs=None):
+def write(path, entries, level=LEVEL, jobs=None, report_progress=False):
     """entries [(key, stage, spv, refl)] → a bundle at path: version 2 with each module's SPIR-V zstd-compressed at level, in jobs threads (zstd lets go of the GIL: 7x faster
     on 12 threads), or version 1 with level 0 or in a Python without zstd. Written as it goes (the old writer joined the whole bundle in memory, twice its size).
     Verified in a private sibling directory, then atomically replaces path. A write,
@@ -44,7 +44,13 @@ def write(path, entries, level=LEVEL, jobs=None):
         def pack(spv):
             c = z.compress(spv, options=opt)
             return (c, len(spv)) if len(c) < len(spv) else (spv, 0)
-        with cf.ThreadPoolExecutor(jobs or os.cpu_count() or 4) as ex: stored = list(ex.map(pack, [e[2] for e in entries], chunksize=8))
+        with cf.ThreadPoolExecutor(jobs or os.cpu_count() or 4) as ex:
+            if report_progress: print(f'shader compress progress 0/{len(entries)}', flush=True)
+            stored = []
+            for i, packed in enumerate(ex.map(pack, [e[2] for e in entries], chunksize=8), 1):
+                stored.append(packed)
+                if report_progress and (i % 1024 == 0 or i == len(entries)):
+                    print(f'shader compress progress {i}/{len(entries)}', flush=True)
     else: stored = [(e[2], 0) for e in entries]
     ver, off, table = 2 if z else 1, HDR.size + ENT.size * len(entries), []
     for (key, st, spv, refl), (s, n) in zip(entries, stored):
@@ -61,9 +67,12 @@ def write(path, entries, level=LEVEL, jobs=None):
         with Bundle(tmp) as check:
             if check.version != ver or len(check.entries) != len(entries):
                 raise ValueError('shader bundle header did not read back correctly; previous bundle retained')
-            for expected, actual in zip(entries, check.entries):
+            if report_progress: print(f'shader verify progress 0/{len(entries)}', flush=True)
+            for i, (expected, actual) in enumerate(zip(entries, check.entries), 1):
                 if actual[:2] != expected[:2] or check.spv(actual) != expected[2] or check.refl(actual) != expected[3]:
                     raise ValueError(f'shader {expected[0]:016x} did not read back correctly; previous bundle retained')
+                if report_progress and (i % 1024 == 0 or i == len(entries)):
+                    print(f'shader verify progress {i}/{len(entries)}', flush=True)
         # Close the verifier's mapping before replace, including on Windows.
         try: mode = stat.S_IMODE(os.stat(path).st_mode)
         except FileNotFoundError: pass

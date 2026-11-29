@@ -209,7 +209,10 @@ private fun TaskDetail(lib: LibraryState, record: PortState.Record, viewModel: B
         if (active) {
             // 阶段名与进度条要等移植器报出阶段才有；取消按钮不能等它——开局那一段也得能中止
             if (viewModel.port.stageName.isNotEmpty()) {
-                Text(viewModel.port.stageName, style = MaterialTheme.typography.bodySmall)
+                Text(viewModel.port.stageTitle, style = MaterialTheme.typography.bodySmall)
+                viewModel.port.stageCount?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = NxPalette.Building)
+                }
                 LinearProgressIndicator(progress = { viewModel.port.progress }, modifier = Modifier.fillMaxWidth().height(6.dp))
             }
             QuietButton(stringResource(R.string.builds_cancel_port), { confirmCancel = true }, modifier = Modifier.fillMaxWidth())
@@ -552,12 +555,20 @@ private fun ProgressCard(port: BuildsUiState, actions: AppActions) {
                 color = NxPalette.Building,
             )
             if (port.stageName.isNotEmpty()) {
+                val stage = if (port.stageTitle != port.stageName) port.stageTitle
+                            else port.stageName + (if (port.stageStep.isEmpty()) "" else " · ${port.stageStep}")
                 Text(
-                    stringResource(R.string.port_stage_of, port.stageOf, port.stages, port.stageName) +
-                        (if (port.stageStep.isEmpty()) "" else " · ${port.stageStep}"),
+                    stringResource(R.string.port_stage_of, port.stageOf, port.stages, stage),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (port.stageCount.isNotEmpty()) {
+                    Text(
+                        port.stageCount,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NxPalette.Building,
+                    )
+                }
             }
         }
         if (port.phase == PortPhase.RUNNING) {

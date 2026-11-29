@@ -16,6 +16,8 @@ import com.nx.android.domain.porting.PortProgress
 import com.nx.android.domain.GameConfig
 import com.nx.android.domain.porting.BuildSession
 import com.nx.android.data.porting.BuildSessionRepository
+import java.text.NumberFormat
+import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -52,6 +54,9 @@ class PortState @Inject constructor(
     var stageName by mutableStateOf(""); private set
     var stageStep by mutableStateOf(""); private set
     var stageNote by mutableStateOf(""); private set
+    var stageDone by mutableStateOf<Long?>(null); private set
+    var stageTotal by mutableStateOf<Long?>(null); private set
+    var stageUnit by mutableStateOf(""); private set
     var progress by mutableStateOf(0f); private set
     var apkPath by mutableStateOf(""); private set   // the PC flow's APK ('' in the app's mode: the pack is the only artifact)
     var dataPath by mutableStateOf(""); private set  // the data pack, both modes' artifact
@@ -68,6 +73,34 @@ class PortState @Inject constructor(
     /** The port's artifact (the pack in the app's mode, the APK on the PC flow); '' while it runs */
     val outPath: String get() = apkPath.ifEmpty { dataPath }
 
+    /** The current step's count, e.g. "12,000 / 73,512 shaders"; null when the step has none */
+    val stageCount: String?
+        get() {
+            val done = stageDone ?: return null
+            val total = stageTotal ?: return null
+            if (stageUnit != "shaders" || done < 0 || total <= 0) return null
+            val n = NumberFormat.getIntegerInstance(locale.locale ?: Locale.getDefault())
+            val unit = locale.str(R.string.port_unit_shaders)
+            return locale.str(R.string.port_stage_count, n.format(done), n.format(total), unit)
+        }
+
+    /** The step and stage as one title, e.g. "Translating Vulkan shaders"; the bare stage otherwise */
+    val stageTitle: String
+        get() {
+            val label = when (stageStep) {
+                "translating" -> locale.str(R.string.port_step_translating)
+                "finishing" -> locale.str(R.string.port_step_finishing)
+                "compressing" -> locale.str(R.string.port_step_compressing)
+                "verifying" -> locale.str(R.string.port_step_verifying)
+                else -> ""
+            }
+            return when {
+                label.isEmpty() -> stageName
+                stageName.isEmpty() -> label
+                else -> "$label $stageName"
+            }
+        }
+
     /** Loads the history and answers the question "was a port interrupted?": the marker is still set */
     fun attach() {
         history = sessions.load().map(::toRecord)
@@ -83,6 +116,7 @@ class PortState @Inject constructor(
         buildId = session.id
         gameFile = game
         stageOf = 0; stages = 0; stageName = ""; stageStep = ""; stageNote = ""
+        stageDone = null; stageTotal = null; stageUnit = ""
         stageFrac = 0f
         progress = 0f
         apkPath = ""
@@ -104,6 +138,7 @@ class PortState @Inject constructor(
             "stage" -> {
                 stageOf = ev.stage; stages = ev.stages
                 stageName = ev.name; stageStep = ""; stageNote = ""
+                stageDone = null; stageTotal = null; stageUnit = ""
                 stageFrac = 0f
                 progress = PortProgress.overall(stageOf, stages, 0f)
                 sessions.update(buildId) { it.copy(stage = stageName) }
@@ -115,15 +150,29 @@ class PortState @Inject constructor(
                 progress = PortProgress.overall(stageOf, stages, 1f)
             }
             "progress" -> {
+                val beforeDone = stageDone
+                val beforeTotal = stageTotal
                 if (ev.frac >= 0) {
                     // 阶段内不倒退：一个计数步骤结束时移植器会把比例归零、从下一步重新数，条不该往回跳
                     stageFrac = maxOf(stageFrac, ev.frac)
                     progress = PortProgress.overall(stageOf, stages, stageFrac)
                 }
+                if (ev.done >= 0 && ev.total > 0) {
+                    stageDone = ev.done
+                    stageTotal = ev.total
+                    stageUnit = ev.unit
+                }
                 if (ev.name.isNotEmpty()) stageName = ev.name
                 if (ev.step.isNotEmpty() && ev.step != stageStep) {
                     stageStep = ev.step
+                    if (ev.done < 0 && ev.total <= 0) {
+                        stageDone = null; stageTotal = null; stageUnit = ""
+                    }
                     say("  · $stageName $stageStep")
+                }
+                // The count belongs in the log too: a long translation is not silent there while the bar moves.
+                stageCount?.let { count ->
+                    if (stageDone != beforeDone || stageTotal != beforeTotal) say("  · $stageName $count")
                 }
                 // the stage's own work (the rewriter's progress): a long stage is not a silence
                 if (ev.note.isNotEmpty() && ev.note != stageNote) {

@@ -494,52 +494,69 @@ def main():
     if not keys: raise ValueError('no shaders selected for export')
     if a.report and os.path.abspath(a.report) == os.path.abspath(a.out): raise ValueError('shader report must not overwrite the bundle')
     batch_errors, failures, rs = {}, {}, []
-    def xl(ch):
+    def xl(ch, n):
         result = None
         try:
-            jp = os.path.join(w, f'job_{abs(hash(ch[0]))}.json'); Path(jp).write_text(json.dumps([jobs[k] for k in ch]), encoding='utf-8')
+            jp = os.path.join(w, f'job_{n}_{abs(hash(ch[0]))}.json'); Path(jp).write_text(json.dumps([jobs[k] for k in ch]), encoding='utf-8')
             result = subprocess.run([a.dotnet, XLATE_DLL, jp, w], capture_output=True, text=True, errors='replace')
             shader_products.check_batch(result, len(ch))
             return result, None
         except Exception as e:
             return result, str(e)
-    def translate(selected):
-        chunks = [selected[i::a.jobs] for i in range(a.jobs) if selected[i::a.jobs]]
-        with cf.ThreadPoolExecutor(len(chunks)) as ex:
-            for ch, (result, error) in zip(chunks, ex.map(xl, chunks)):
+    def translate(selected, report_progress=False, progress_prefix='shader'):
+        # A batch is small enough that every worker reports while it runs, not only after a
+        # multi-minute chunk; 1,024 shaders amortizes the translator process startup.
+        batches = [selected[i:i + 1024] for i in range(0, len(selected), 1024)]
+        done = 0
+        with cf.ThreadPoolExecutor(max(1, min(a.jobs, len(batches)))) as ex:
+            pending = {ex.submit(xl, ch, n): ch for n, ch in enumerate(batches)}
+            for fut in cf.as_completed(pending):
+                ch = pending[fut]
+                result, error = fut.result()
                 if result is not None: rs.append(result)
                 # A failed process may have written valid products before it stopped.
                 # Keep its diagnostic for keys with no output, and validate each product.
                 batch_errors.update(dict.fromkeys(ch, error))
-    print(f'translating {len(keys)} shaders in {min(a.jobs, len(keys))} batches ...', flush=True)
-    translate(keys)
+                if report_progress:
+                    done += len(ch)
+                    print(f'{progress_prefix} progress {done}/{len(selected)}', flush=True)
+    print(f'translating {len(keys)} shaders in {(len(keys) + 1023) // 1024} batches ...', flush=True)
+    translate(keys, report_progress=True)
     # second pass (as the Mac chain's dmsh_build.py finish): vertex shaders with inputs used only as integers, translated again with those inputs reported as uint (int_inputs)
+    vertex = [k for k in keys if stages[k] == 'vs' and k not in failures]
+    print(f'shader finish vertex progress 0/{len(vertex)}', flush=True)
     again = []
-    for k in keys:
-        if stages[k] != 'vs' or k in failures: continue
+    for i, k in enumerate(vertex, 1):
         try:
-            product = shader_products.output(w, k, STAGES[stages[k]])
-            if product is None: continue
-            extra = {l: t for l, t in int_inputs(product[0]).items() if l not in jobs[k]['attr']}
-            if extra:
-                jobs[k]['attr'].update(extra)
-                # A failed retry must not retain the first pass's incompatible input interface.
-                for suffix in ('.spv', '.res.json'): os.unlink(os.path.join(w, k + suffix))
-                again.append(k)
+            spv_path = Path(w) / f'{k}.spv'
+            spv = spv_path.read_bytes() if spv_path.is_file() else None
+            if spv is not None:
+                extra = {l: t for l, t in int_inputs(spv).items() if l not in jobs[k]['attr']}
+                if extra:
+                    jobs[k]['attr'].update(extra)
+                    # A failed retry must not retain the first pass's incompatible input interface.
+                    for suffix in ('.spv', '.res.json'): os.unlink(os.path.join(w, k + suffix))
+                    again.append(k)
         except Exception as e: failures[k] = str(e)
+        if i % 256 == 0 or i == len(vertex):
+            print(f'shader finish vertex progress {i}/{len(vertex)}', flush=True)
     if again:
         print(f'translating {len(again)} vertex shaders again with their integer inputs ...', flush=True)
-        translate(again)
+        translate(again, report_progress=True, progress_prefix='shader finish retry')
     # Standalone software GS passthrough needs only locations consumed by the bundle's fragment
     # shaders. Forwarding 16 vec4s plus built-ins exceeds a 64-component geometry input limit.
     # Guest reads used for culling remain tracked independently. XFB keeps the conservative path.
+    fragment = [k for k in keys if stages[k] == 'ps' and k not in failures]
+    print(f'shader finish fragment progress 0/{len(fragment)}', flush=True)
     fragment_inputs = 0
-    for k in keys:
-        if stages[k] != 'ps' or k in failures: continue
+    for i, k in enumerate(fragment, 1):
         try:
-            product = shader_products.output(w, k, STAGES[stages[k]])
-            if product is not None: fragment_inputs |= spirv_bindings(product[0])[2][1][0]
+            spv_path = Path(w) / f'{k}.spv'
+            spv = spv_path.read_bytes() if spv_path.is_file() else None
+            if spv is not None: fragment_inputs |= spirv_bindings(spv)[2][1][0]
         except Exception as e: failures[k] = str(e)
+        if i % 256 == 0 or i == len(fragment):
+            print(f'shader finish fragment progress {i}/{len(fragment)}', flush=True)
     geometry = [k for k in keys if stages[k] == 'gs' and not jobs[k].get('xfb') and k not in failures]
     for k in geometry:
         jobs[k]['gs_passthrough_mask'] = fragment_inputs & 0xffff
@@ -547,7 +564,7 @@ def main():
             if os.path.exists(os.path.join(w, k + suffix)): os.unlink(os.path.join(w, k + suffix))
     if geometry:
         print(f'translating {len(geometry)} geometry shaders with fragment input mask {fragment_inputs:#x} ...', flush=True)
-        translate(geometry)
+        translate(geometry, report_progress=True, progress_prefix='shader finish retry')
     errs = collections.Counter()
     for r in rs:
         for ln in r.stderr.splitlines():
@@ -555,7 +572,8 @@ def main():
     entries, fails, failed = [], collections.Counter(), []
     expected = [[f'{gs_var[k] if k in gs_var else int(k, 16):016x}', STAGES[stages[k]]] for k in keys]
     if len({k for k, _ in expected}) != len(expected): raise ValueError('shader keys collide with geometry variants')
-    for k in keys:
+    print(f'shader finish bundle progress 0/{len(keys)}', flush=True)
+    for i, k in enumerate(keys, 1):
         try:
             if k in failures: raise ValueError(failures[k])
             product = shader_products.output(w, k, STAGES[stages[k]])
@@ -581,8 +599,10 @@ def main():
             failed.append([f'{gs_var[k] if k in gs_var else int(k, 16):016x}', reason])
             fails[reason] += 1
             print(f'[RED] {failed[-1][0]}: {reason}', flush=True)
+        if i % 1024 == 0 or i == len(keys):
+            print(f'shader finish bundle progress {i}/{len(keys)}', flush=True)
     if a.zstd: print(f'compressing {len(entries)} shaders (zstd level {a.zstd}, {a.jobs} threads) ...', flush=True)
-    ver, raw, stored = dmsv.write(a.out, entries, level=a.zstd, jobs=a.jobs)
+    ver, raw, stored = dmsv.write(a.out, entries, level=a.zstd, jobs=a.jobs, report_progress=True)
     if a.report:
         with open(a.report, 'w', encoding='utf-8') as f: json.dump(dict(schema=1, expected=expected, failed=failed), f)
     print(f'{len(entries)} of {len(keys)} shaders → {a.out} ({os.path.getsize(a.out) / 2**20:.1f} MB, version {ver}: SPIR-V {raw / 2**20:.1f} MB'

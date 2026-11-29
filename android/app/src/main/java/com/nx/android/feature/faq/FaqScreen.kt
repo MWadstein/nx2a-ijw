@@ -43,6 +43,7 @@ import com.nx.android.R
 import com.nx.android.core.ui.LocalAppLocale
 import com.nx.android.core.ui.components.CloseIcon
 import com.nx.android.core.ui.components.Hint
+import com.nx.android.core.ui.components.PageScrim
 import com.nx.android.core.ui.components.rememberPageScroll
 import com.nx.android.core.ui.nav.NavKey
 import com.nx.android.core.ui.nav.OnNavKey
@@ -81,6 +82,8 @@ fun FaqScreen(onClose: () -> Unit, navActive: Boolean = false) {
 
     // 它是一页，不是一个浮在上面的东西：整块盖住，连边框圆角都不留
     Box(Modifier.fillMaxSize().background(NxPalette.Surface)) {
+        // A tap that misses the page's own controls stops here, not on the page underneath.
+        PageScrim()
         Column(
             Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),

@@ -63,6 +63,7 @@ import com.nx.android.core.ui.components.FirmwareRow
 import com.nx.android.core.ui.components.Hint
 import com.nx.android.core.ui.components.InfoRow
 import com.nx.android.core.ui.components.NoteRow
+import com.nx.android.core.ui.components.PageScrim
 import com.nx.android.feature.filepicker.PickerMode
 import com.nx.android.feature.filepicker.PickerRequest
 import com.nx.android.core.ui.components.QuietButton
@@ -124,6 +125,8 @@ fun SettingsScreen(ob: OnboardingState, build: EnvBuildState, drivers: List<Driv
 
     // 它是一页，不是一个浮在上面的东西：整块盖住，连边框圆角都不留
     Box(Modifier.fillMaxSize().background(NxPalette.Surface)) {
+        // A tap that misses the page's own controls stops here, not on the library's Run button.
+        PageScrim()
         Column(
             Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),

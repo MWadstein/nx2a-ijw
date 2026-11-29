@@ -26,6 +26,7 @@ import com.mikepenz.markdown.m3.markdownTypography
 import com.nx.android.R
 import com.nx.android.core.ui.components.CloseIcon
 import com.nx.android.core.ui.components.Hint
+import com.nx.android.core.ui.components.PageScrim
 import com.nx.android.core.ui.nav.NavKey
 import com.nx.android.core.ui.nav.OnNavKey
 import com.nx.android.core.ui.theme.NxPalette
@@ -53,6 +54,8 @@ fun SupportedGamesOverlay(onClose: () -> Unit) {
     val scroll = rememberScrollState()
 
     Box(Modifier.fillMaxSize().background(NxPalette.Surface)) {
+        // A tap that misses the list stops here, not on the builds page underneath.
+        PageScrim()
         Column(
             Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),

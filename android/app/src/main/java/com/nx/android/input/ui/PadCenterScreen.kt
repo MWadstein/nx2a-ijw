@@ -3,6 +3,7 @@ package com.nx.android.input.ui
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -188,8 +189,7 @@ private fun ColumnScope.PhysicalControllerPage(
         return
     }
 
-    // 面键的四格：游戏的那四颗（NS 的 X 上、Y 左、A 右、B 下）——菱形不随布局转，
-    // 亮的是游戏此刻收到的那一颗，面板才是「游戏眼里的真相」。
+    // The face diamond keeps its physical places, redraws the chosen labels and lights the game's target.
     Row(Modifier.weight(1f).fillMaxWidth(), verticalAlignment = Alignment.Top) {
         // 左：手柄的列表，下面是「改键」
         Column(
@@ -294,17 +294,16 @@ private fun ColumnScope.PhysicalControllerPage(
                 Spacer(Modifier.height(16.dp))
                 LayoutChoice(
                     byLabel = controller.profile(selected).labels,
-                    onChange = { byLabel -> controller.setLayout(selected, byLabel) },
+                    onChange = { byLabel ->
+                        if (!controller.setLayout(selected, byLabel)) {
+                            Toast.makeText(context, R.string.pad_layout_save_failed, Toast.LENGTH_SHORT).show()
+                        }
+                    },
                 )
                 Spacer(Modifier.height(12.dp))
-                ReportChoice(
-                    printCoded = controller.profile(selected).printCoded,
-                    probing = controller.probing,
-                    onDetect = { controller.startProbe() },
-                    onCancel = { controller.cancelProbe() },
-                )
             }
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(16.dp))
+            // Keep the layout preview directly below its choice; lower diagnostics can scroll.
             // 示波面板是固定 dp 的（按键、菱形、摇杆盘）：窄屏放不下就整块等比缩小 ——
             // 不缩的话行尾的键（面键右边的 A）被顶出屏幕，看不见
             BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -320,8 +319,18 @@ private fun ColumnScope.PhysicalControllerPage(
                     ControllerDiagram(
                         state, compact,
                         fitScale(available, diagramWidth(compact)),
+                        selected?.let { controller.profile(it).labels } ?: false,
                     )
                 }
+            }
+            if (selected != null) {
+                Spacer(Modifier.height(24.dp))
+                ReportChoice(
+                    printCoded = controller.profile(selected).printCoded,
+                    probing = controller.probing,
+                    onDetect = { controller.startProbe() },
+                    onCancel = { controller.cancelProbe() },
+                )
             }
             Spacer(Modifier.height(20.dp))
             Text(
@@ -370,7 +379,7 @@ private fun ColumnScope.PhysicalControllerPage(
  * 选完示波面板立刻按新布局显示：玩家按一按就知道对不对。
  */
 @Composable
-private fun LayoutChoice(byLabel: Boolean, onChange: (Boolean) -> Unit) {
+internal fun LayoutChoice(byLabel: Boolean, onChange: (Boolean) -> Unit) {
     Column(Modifier.fillMaxWidth()) {
         Text(
             stringResource(R.string.pad_layout_title),
@@ -382,6 +391,12 @@ private fun LayoutChoice(byLabel: Boolean, onChange: (Boolean) -> Unit) {
             LayoutOption(stringResource(R.string.pad_layout_position), !byLabel) { onChange(false) }
             LayoutOption(stringResource(R.string.pad_layout_label), byLabel) { onChange(true) }
         }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            stringResource(R.string.pad_layout_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = NxPalette.Unbuilt,
+        )
     }
 }
 
@@ -461,26 +476,28 @@ private val STICK_SIZE = 112.dp
 /** 一颗按键占多宽（含边距）。 */
 private fun buttonWidth(): Dp = BUTTON_SIZE + BUTTON_PAD * 2
 
+internal fun faceButtonSize(): Dp = BUTTON_SIZE
+
 /** 一个菱形占多宽（左键 + 中缝 + 右键）。 */
 private fun diamondWidth(): Dp = buttonWidth() * 2 + DIAMOND_GAP
 
 /** 扳机那一行（ZL…ZR）占多宽：窄屏一行 4 颗，宽屏一行 8 颗。 */
-private fun utilityWidth(compact: Boolean): Dp = buttonWidth() * if (compact) 4 else 8
+internal fun utilityWidth(compact: Boolean): Dp = buttonWidth() * if (compact) 4 else 8
 
 /** 示波图占多宽：窄屏两行（十字键+菱形 / 两根摇杆），宽屏一行排开。 */
-private fun diagramWidth(compact: Boolean): Dp = if (compact) {
+internal fun diagramWidth(compact: Boolean): Dp = if (compact) {
     maxOf(diamondWidth() * 2, STICK_SIZE * 2)
 } else {
     diamondWidth() * 2 + STICK_SIZE * 2
 }
 
 /** 放不下就按可用宽度等比缩小（缩放只在示波面板里用，改了排版不用重来）。 */
-private fun fitScale(available: Dp, need: Dp): Float =
+internal fun fitScale(available: Dp, need: Dp): Float =
     if (need <= 0.dp) 1f else min(1f, available.value / need.value)
 
 /** 肩键与摇杆：ZL、L、L3、SELECT、OPTION、R3、R、ZR。 */
 @Composable
-private fun UtilityButtons(pressed: Set<String>, compact: Boolean, scale: Float) {
+internal fun UtilityButtons(pressed: Set<String>, compact: Boolean, scale: Float) {
     val items = listOf(
         "ZL" to "zl",
         "L" to "l",
@@ -517,16 +534,17 @@ private fun UtilityButtons(pressed: Set<String>, compact: Boolean, scale: Float)
 
 /** 十字键、两根摇杆与面键（面键是手柄上的那个菱形：上、左、右、下）。 */
 @Composable
-private fun ControllerDiagram(
+internal fun ControllerDiagram(
     state: PadTestState?,
     compact: Boolean,
     scale: Float,
+    labels: Boolean,
 ) {
     if (compact) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy((20 * scale).dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                 Dpad(state?.pressed.orEmpty(), scale)
-                FaceButtons(state?.pressed.orEmpty(), scale)
+                FaceButtons(state?.pressed.orEmpty(), scale, labels)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                 StickIndicator("L", state?.leftX ?: 0f, state?.leftY ?: 0f, scale)
@@ -542,7 +560,7 @@ private fun ControllerDiagram(
             Dpad(state?.pressed.orEmpty(), scale)
             StickIndicator("L", state?.leftX ?: 0f, state?.leftY ?: 0f, scale)
             StickIndicator("R", state?.rightX ?: 0f, state?.rightY ?: 0f, scale)
-            FaceButtons(state?.pressed.orEmpty(), scale)
+            FaceButtons(state?.pressed.orEmpty(), scale, labels)
         }
     }
 }
@@ -561,40 +579,48 @@ private fun Dpad(pressed: Set<String>, scale: Float) {
 }
 
 /**
- * 面键：游戏的那四颗，画成 NS 手柄的菱形（X 上、Y 左、A 右、B 下）。
+ * The physical face diamond, relabelled for the chosen layout.
  *
- * 菱形是**游戏**的样子，不随手柄的布局转：游戏是 Switch 游戏，它认的就是这四个位置。
- * 亮起来的是游戏此刻收到的那一颗——玩家按一下自己手柄上印着 Y 的那颗，
- * 亮的就是 Y（它在菱形的左边，因为游戏把 Y 放在左边）。面板因此是「游戏眼里的真相」。
+ * Position is Switch X/Y/A/B; label is Xbox Y/X/B/A. The lit cell is the target the game received, so the labels
+ * and highlight change together instead of showing a Nintendo diamond beside an Xbox choice.
  */
 @Composable
-private fun FaceButtons(pressed: Set<String>, scale: Float) {
+internal fun FaceButtons(pressed: Set<String>, scale: Float, labels: Boolean) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        FaceButton("x", pressed, scale)
+        FaceButton(PadMapping.Face.TOP, pressed, scale, labels)
         Row {
-            FaceButton("y", pressed, scale)
+            FaceButton(PadMapping.Face.LEFT, pressed, scale, labels)
             Spacer(Modifier.width(DIAMOND_GAP * scale))
-            FaceButton("a", pressed, scale)
+            FaceButton(PadMapping.Face.RIGHT, pressed, scale, labels)
         }
-        FaceButton("b", pressed, scale)
+        FaceButton(PadMapping.Face.BOTTOM, pressed, scale, labels)
     }
 }
 
-/** 面键的一格：字是游戏的那颗键，亮不亮是玩家按着没有。 */
+/** One face cell: the physical key's chosen label, lit when the game receives its target. */
 @Composable
-private fun FaceButton(target: String, pressed: Set<String>, scale: Float) {
-    TestButton(target.uppercase(), target in pressed, scale)
+private fun FaceButton(position: Int, pressed: Set<String>, scale: Float, labels: Boolean) {
+    val target = PadMapping.Face.labelForPosition(position, labels)
+    TestButton(target?.uppercase().orEmpty(), target != null && target in pressed, scale)
 }
 
 @Composable
-private fun TestButton(label: String, pressed: Boolean, scale: Float) {
+internal fun TestButton(
+    label: String,
+    pressed: Boolean,
+    scale: Float,
+    description: String? = null,
+    idleColor: Color = NxPalette.Surface,
+) {
     val state = stringResource(
         if (pressed) R.string.pad_center_pressed else R.string.pad_center_released,
     )
+    val contentDescription = description?.let { "$it, $state" }
+        ?: if (label.isBlank()) state else "$label, $state"
     Box(
         Modifier.padding(BUTTON_PAD * scale).size(BUTTON_SIZE * scale).clip(CircleShape)
-            .background(if (pressed) NxPalette.Brand else NxPalette.Surface)
-            .semantics { contentDescription = "$label, $state" },
+            .background(if (pressed) NxPalette.Brand else idleColor)
+            .semantics { this.contentDescription = contentDescription },
         contentAlignment = Alignment.Center,
     ) {
         Text(

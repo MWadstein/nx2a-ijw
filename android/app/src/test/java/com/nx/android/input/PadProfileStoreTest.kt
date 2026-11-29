@@ -35,6 +35,7 @@ class PadProfileStoreTest {
             assertNotNull(profile)
             assertEquals("Xbox Controller", profile!!.name)
             assertTrue(profile.labels)
+            assertTrue(profile.layoutConfirmed)
             assertTrue(profile.printCoded)
             assertEquals(0.2f, profile.calibration.deadzone, 0.0001f)
             assertEquals(0.6f, profile.calibration.trigger, 0.0001f)
@@ -74,6 +75,40 @@ class PadProfileStoreTest {
     }
 
     @Test
+    fun `an explicit positional confirmation is stored`() {
+        val dir = Files.createTempDirectory("nx2a-pad").toFile()
+        try {
+            val profile = PadProfileStore.Profile(key = "device:x", labels = false, layoutConfirmed = true)
+            store(dir).save(mapOf(profile.key to profile))
+            val loaded = store(dir).load().profiles[profile.key]!!
+            assertFalse(loaded.labels)
+            assertTrue(loaded.layoutConfirmed)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `an old positional profile still asks once`() {
+        val raw = """{"schemaVersion":1,"pads":{"device:x":{"labels":false}}}"""
+        val profile = store(Files.createTempDirectory("nx2a-pad").toFile()).decode(raw)["device:x"]!!
+        assertFalse(profile.layoutConfirmed)
+    }
+
+    @Test
+    fun `a failed write reports failure instead of pretending the profile was saved`() {
+        val dir = Files.createTempDirectory("nx2a-pad").toFile()
+        try {
+            val file = File(dir, PadProfileStore.FILE_NAME)
+            assertTrue(file.mkdirs())   // a directory where the JSON file belongs makes writeText fail
+            val profiles = mapOf("device:x" to PadProfileStore.Profile(key = "device:x", labels = true))
+            assertFalse(store(dir).save(profiles))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `an old profile with bindings still reads`() {
         val dir = Files.createTempDirectory("nx2a-pad").toFile()
         try {
@@ -85,6 +120,7 @@ class PadProfileStoreTest {
             val profiles = store.decode(raw)
             val profile = profiles["device:x"]!!
             assertTrue(profile.labels)
+            assertTrue(profile.layoutConfirmed)   // 老档案选了按印字，视为已经确认过
             assertFalse(profile.printCoded)   // 老档案没有这一位：按位置上报（那是绝大多数手柄）
             assertEquals("", profile.name)   // 档案里没写名字就是空的
         } finally {

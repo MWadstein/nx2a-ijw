@@ -21,8 +21,8 @@ import java.io.File
 /**
  * 手柄中心的状态：档案、当前看哪只手柄。
  *
- * 中心在两处开（首页的顶栏入口、游戏里的抽屉），状态放在这里，两处共用一份：
- * 档案写的是同一个文件（每只手柄一份，存在 App 自己的目录里），游戏读到的也是它。
+ * 中心从首页顶栏打开；游戏进程也读同一份档案（每只手柄一份，存在 App 自己的目录里）。
+ * 没有持久身份的临时档案只留在当前 App 会话里，首页启动游戏时随 intent 交给游戏进程。
  *
  * 手柄的键怎么认，**只有布局这一个选择**：按位置（NS 的四个位置：上 X、左 Y、右 A、下 B）
  * 或按印字（手柄上印的 A/B/X/Y）。这与上游的做法一致（那边是一个 `labels` 位，
@@ -38,7 +38,13 @@ class PadCenterController(
     private val devices: () -> List<GamepadScan.Info> = { GamepadScan.devices.value },
 ) {
 
-    private val loaded = store.load()
+    // Ambiguous controllers have no durable identity. Old temporary profiles on disk must not become
+    // another controller's answer after a restart; the current app session carries those in memory.
+    private val loaded = store.load().let { result ->
+        result.copy(profiles = result.profiles.filterValues {
+            it.persistent && !PadProfileKey.isTemporaryKey(it.key)
+        })
+    }
 
     /** 每只手柄一份档案（键 → 档案）。 */
     var profiles by mutableStateOf(loaded.profiles)
@@ -53,8 +59,12 @@ class PadCenterController(
         private set
 
     /** 这只手柄的档案（没有就是空的那一份）。 */
-    fun profile(info: GamepadScan.Info): PadProfileStore.Profile =
-        profiles[info.profileKey] ?: PadProfileStore.Profile(info.profileKey)
+    fun profile(info: GamepadScan.Info): PadProfileStore.Profile {
+        // A prompt can outlive a peer change; resolve the same physical device's current identity.
+        val current = devices().firstOrNull { it.id == info.id } ?: info
+        return profiles[current.profileKey]
+            ?: PadProfileStore.Profile(current.profileKey, persistent = current.profilePersistent)
+    }
 
     /** 面板上看哪一只。 */
     fun select(id: Int?) {
@@ -68,11 +78,46 @@ class PadCenterController(
      * 存的是档案里的那一个位（`labels`），宿主那边按它选字典（`pad_default_bit` 的两套：
      * 位置与印字）。即存即生效——游戏里推新表，首页存下。
      */
-    fun setLayout(info: GamepadScan.Info, byLabel: Boolean) {
+    fun setLayout(info: GamepadScan.Info, byLabel: Boolean): Boolean {
         val profile = profile(info)
-        if (profile.labels == byLabel) return
-        save(profile.copy(labels = byLabel))
-        PadTestInput.clearPressed()   // 按着的键算出来的目标键变了：面板上的亮格重来
+        if (profile.labels == byLabel && profile.layoutConfirmed) return true
+        val saved = save(profile.copy(labels = byLabel, layoutConfirmed = true))
+        if (saved) PadTestInput.clearPressed()   // 按着的键算出来的目标键变了：面板上的亮格重来
+        return saved
+    }
+
+    /** Save the first-play answer and the auto-detected report mode together, only after confirmation. */
+    fun confirmLayout(info: GamepadScan.Info, byLabel: Boolean, printCoded: Boolean): Boolean {
+        val profile = profile(info)
+        if (profile.labels == byLabel && profile.printCoded == printCoded && profile.layoutConfirmed) return true
+        val saved = save(profile.copy(labels = byLabel, printCoded = printCoded, layoutConfirmed = true))
+        if (saved) PadTestInput.clearPressed()
+        return saved
+    }
+
+    /** First play asks once per controller; a saved profile is the durable answer. */
+    fun needsLayoutConfirmation(info: GamepadScan.Info): Boolean =
+        !profile(info).layoutConfirmed
+
+    /** Temporary answers travel to :play by Android device id; profile keys can change when peers change. */
+    fun sessionProfiles(): Map<String, PadProfileStore.Profile> =
+        devices().mapNotNull { info ->
+            profiles[info.profileKey]?.takeIf { isSessionProfile(info.profileKey, it) }
+                ?.let { info.id.toString() to it }
+        }.toMap()
+
+    /** The game process remaps the library's session answers onto its freshly scanned controllers. */
+    fun restoreSessionProfiles(
+        incoming: Map<String, PadProfileStore.Profile>,
+        devices: List<GamepadScan.Info> = devices(),
+    ) {
+        val restored = devices.mapNotNull { info ->
+            val profile = incoming[info.id.toString()]?.takeIf { isSessionProfile(it.key, it) }
+                ?: return@mapNotNull null
+            // It was confirmed without a durable identity; keep it session-only even if peers changed.
+            info.profileKey to profile.copy(key = info.profileKey, persistent = false)
+        }.toMap()
+        if (restored.isNotEmpty()) profiles = profiles + restored
     }
 
     /**
@@ -91,6 +136,16 @@ class PadCenterController(
     /** 正在等玩家按「印着 Y 的那颗键」吗（面板上要显示这句话）。 */
     var probing by mutableStateOf(false)
         private set
+
+    /** Detect only; the first-play prompt saves the result when the player confirms. */
+    fun detectPrintCoded(scanCode: Int, keyCode: Int): Boolean? = when {
+        scanCode == PadMapping.Scan.WEST -> true
+        scanCode == PadMapping.Scan.NORTH -> false
+        // 没有扫描码时按 keyCode：通用键位表把 308 起名叫 BUTTON_Y
+        scanCode == 0 && keyCode == PadMapping.Key.BUTTON_Y -> true
+        scanCode == 0 && keyCode == PadMapping.Key.BUTTON_X -> false
+        else -> null
+    }
 
     /** 开始认这只手的上报方式。 */
     fun startProbe() {
@@ -119,16 +174,9 @@ class PadCenterController(
             return false
         }
         val info = device(deviceId) ?: return false
-        val coded = when {
-            scanCode == PadMapping.Scan.WEST -> true
-            scanCode == PadMapping.Scan.NORTH -> false
-            // 没有扫描码时按 keyCode：通用键位表把 308 起名叫 BUTTON_Y
-            scanCode == 0 && keyCode == PadMapping.Key.BUTTON_Y -> true
-            scanCode == 0 && keyCode == PadMapping.Key.BUTTON_X -> false
-            else -> {
-                AppLog.line("pad: the probe does not know that key (scan=$scanCode key=$keyCode)")
-                return false
-            }
+        val coded = detectPrintCoded(scanCode, keyCode) ?: run {
+            AppLog.line("pad: the probe does not know that key (scan=$scanCode key=$keyCode)")
+            return false
         }
         probing = false
         AppLog.line("pad: the probe says ${if (coded) "by label" else "by position"} (${info.profileKey})")
@@ -158,7 +206,13 @@ class PadCenterController(
      * 这个物理键（deviceId 的那只）现在是哪个游戏键：出厂字典（按这只手的布局与上报方式）。
      * 示波画的就是这一层——玩家按了手柄上印着 A 的那颗，按印字时亮的是 A，按位置时亮的是 B。
      */
-    fun resolveTarget(deviceId: Int, scanCode: Int, keyCode: Int): String? {
+    fun resolveTarget(
+        deviceId: Int,
+        scanCode: Int,
+        keyCode: Int,
+        labels: Boolean? = null,
+        printCoded: Boolean? = null,
+    ): String? {
         val info = device(deviceId)
         // 列表里没有这只设备（它刚重连，设备 id 变了）：按它自己算档案键
         val key = info?.profileKey
@@ -166,8 +220,8 @@ class PadCenterController(
             ?: return null
         val profile = profiles[key]
         return PadMapping.resolveButton(
-            labels = profile?.labels ?: false,
-            printCoded = profile?.printCoded ?: false,
+            labels = labels ?: profile?.labels ?: false,
+            printCoded = printCoded ?: profile?.printCoded ?: false,
             scanCode = scanCode,
             keyCode = keyCode,
         )
@@ -177,19 +231,32 @@ class PadCenterController(
     fun deadzoneOf(info: GamepadScan.Info): Float =
         profiles[info.profileKey]?.calibration?.deadzone ?: PadCalibration.DEFAULT_DEADZONE
 
-    /** 档案存下：写文件，再叫外面（游戏里要把新表推给宿主）。 */
-    private fun save(profile: PadProfileStore.Profile) {
-        profiles = profiles + (profile.key to profile)
-        store.save(profiles)
+    /** 档案存下：持久档案写文件，会话档案只留在内存；再叫外面（游戏里推新表）。 */
+    private fun save(profile: PadProfileStore.Profile): Boolean {
+        val next = profiles + (profile.key to profile)
+        if (profile.persistent && !PadProfileKey.isTemporaryKey(profile.key) &&
+            !store.save(next.filterValues { it.persistent && !PadProfileKey.isTemporaryKey(it.key) })
+        ) {
+            AppLog.line("[RED] pad: could not save profile ${profile.key}")
+            return false
+        }
+        profiles = next
         onChanged(profiles)
+        return true
     }
 
-    /** 从磁盘重读一遍档案（游戏回到前台时：玩家可能刚在首页改过）。 */
+    /** 从磁盘重读一遍档案；当前会话的临时档案不跨游戏丢掉。 */
     fun reload() {
         val fresh = store.load()
-        profiles = fresh.profiles
+        val session = profiles.filter { (key, profile) -> isSessionProfile(key, profile) }
+        profiles = fresh.profiles.filterValues {
+            it.persistent && !PadProfileKey.isTemporaryKey(it.key)
+        } + session
         recovered = fresh.recoveredFromCorruption
     }
+
+    private fun isSessionProfile(key: String, profile: PadProfileStore.Profile): Boolean =
+        !profile.persistent || PadProfileKey.isTemporaryKey(key)
 
     private fun device(deviceId: Int): GamepadScan.Info? =
         devices().firstOrNull { it.id == deviceId }

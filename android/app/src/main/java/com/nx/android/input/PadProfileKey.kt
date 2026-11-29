@@ -28,6 +28,11 @@ internal data class PadAxisCapability(
 
 object PadProfileKey {
 
+    const val TEMPORARY_PREFIX = "temporary:"
+
+    /** Temporary keys are session identities even if an older file marked them persistent. */
+    fun isTemporaryKey(key: String): Boolean = key.startsWith(TEMPORARY_PREFIX)
+
     /** 这只设备的指纹（peers 是同时接着的其它手柄：同型号的要把它们数进去）。 */
     fun forDevice(device: InputDevice, peers: Collection<InputDevice>? = null): PadProfileIdentity {
         val connected = peers ?: InputDevice.getDeviceIds().asSequence()
@@ -80,7 +85,7 @@ object PadProfileKey {
         val requiresConfirmation = descriptor.isNullOrBlank() || ambiguous
         if (descriptor.isNullOrBlank() || ambiguous) {
             return PadProfileIdentity(
-                key = "temporary:$deviceId",
+                key = PadProfileKey.TEMPORARY_PREFIX + deviceId,
                 persistent = false,
                 capabilitySignature = capabilitySignature,
                 modelTemplateKey = templateKey,

@@ -113,4 +113,29 @@ class PadMappingTest {
         assertTrue(PadMapping.Face.isFace(PadMapping.Scan.SOUTH))
         assertFalse(PadMapping.Face.isFace(PadMapping.Scan.L1))
     }
+
+    @Test
+    fun `physical positions resolve to the right reported codes`() {
+        assertEquals(PadMapping.Scan.NORTH, PadMapping.Face.scanCodeForPosition(PadMapping.Face.TOP, false))
+        assertEquals(PadMapping.Scan.WEST, PadMapping.Face.scanCodeForPosition(PadMapping.Face.LEFT, false))
+        assertEquals(PadMapping.Scan.WEST, PadMapping.Face.scanCodeForPosition(PadMapping.Face.TOP, true))
+        assertEquals(PadMapping.Scan.NORTH, PadMapping.Face.scanCodeForPosition(PadMapping.Face.LEFT, true))
+        assertEquals(PadMapping.Scan.EAST, PadMapping.Face.scanCodeForPosition(PadMapping.Face.RIGHT, false))
+        assertEquals(PadMapping.Scan.EAST, PadMapping.Face.scanCodeForPosition(PadMapping.Face.RIGHT, true))
+        assertEquals(PadMapping.Scan.SOUTH, PadMapping.Face.scanCodeForPosition(PadMapping.Face.BOTTOM, false))
+        assertEquals(PadMapping.Scan.SOUTH, PadMapping.Face.scanCodeForPosition(PadMapping.Face.BOTTOM, true))
+    }
+
+    @Test
+    fun `the preview follows the chosen face-button layout`() {
+        assertEquals("x", PadMapping.Face.labelForPosition(PadMapping.Face.TOP, labels = false))
+        assertEquals("y", PadMapping.Face.labelForPosition(PadMapping.Face.LEFT, labels = false))
+        assertEquals("a", PadMapping.Face.labelForPosition(PadMapping.Face.RIGHT, labels = false))
+        assertEquals("b", PadMapping.Face.labelForPosition(PadMapping.Face.BOTTOM, labels = false))
+
+        assertEquals("y", PadMapping.Face.labelForPosition(PadMapping.Face.TOP, labels = true))
+        assertEquals("x", PadMapping.Face.labelForPosition(PadMapping.Face.LEFT, labels = true))
+        assertEquals("b", PadMapping.Face.labelForPosition(PadMapping.Face.RIGHT, labels = true))
+        assertEquals("a", PadMapping.Face.labelForPosition(PadMapping.Face.BOTTOM, labels = true))
+    }
 }

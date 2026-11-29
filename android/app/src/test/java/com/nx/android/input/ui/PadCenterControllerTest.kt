@@ -123,6 +123,167 @@ class PadCenterControllerTest {
     }
 
     @Test
+    fun `report mode detection recognizes the two Y positions without saving`() {
+        val f = Fixture()
+        assertEquals(true, f.controller.detectPrintCoded(PadMapping.Scan.WEST, 0))
+        assertEquals(false, f.controller.detectPrintCoded(PadMapping.Scan.NORTH, 0))
+        assertEquals(true, f.controller.detectPrintCoded(0, PadMapping.Key.BUTTON_Y))
+        assertEquals(false, f.controller.detectPrintCoded(0, PadMapping.Key.BUTTON_X))
+        assertFalse(f.controller.profile(f.info()).printCoded)
+        assertTrue(f.controller.needsLayoutConfirmation(f.info()))
+    }
+
+    @Test
+    fun `first play saves detection and layout together only on confirmation`() {
+        val f = Fixture()
+        assertTrue(f.controller.confirmLayout(f.info(), byLabel = true, printCoded = true))
+        val saved = f.controller.profile(f.info())
+        assertTrue(saved.labels)
+        assertTrue(saved.printCoded)
+        assertTrue(saved.layoutConfirmed)
+        assertFalse(f.controller.needsLayoutConfirmation(f.info()))
+
+        val reloaded = PadCenterController(f.store, devices = { f.devices })
+        assertTrue(reloaded.profile(f.info()).labels)
+        assertTrue(reloaded.profile(f.info()).printCoded)
+    }
+
+    @Test
+    fun `the prompt test can resolve with its unsaved layout and detection`() {
+        val f = Fixture()
+        assertEquals("y", f.controller.resolveTarget(7, PadMapping.Scan.NORTH, 0, labels = true, printCoded = false))
+        assertEquals("x", f.controller.resolveTarget(7, PadMapping.Scan.WEST, 0, labels = false, printCoded = true))
+        assertFalse(f.controller.profile(f.info()).labels)
+        assertFalse(f.controller.profile(f.info()).printCoded)
+    }
+
+    @Test
+    fun `a new controller asks for its layout once`() {
+        val f = Fixture()
+        assertTrue(f.controller.needsLayoutConfirmation(f.info()))
+        f.controller.setLayout(f.info(), byLabel = false)
+        assertFalse(f.controller.needsLayoutConfirmation(f.info()))
+        val reloaded = PadCenterController(PadProfileStore(File(f.dir, PadProfileStore.FILE_NAME)), devices = { f.devices })
+        assertFalse(reloaded.needsLayoutConfirmation(f.info()))
+    }
+
+    @Test
+    fun `two connected controllers answer independently`() {
+        val f = Fixture()
+        val first = device(id = 7, key = "device:first")
+        val second = device(id = 8, key = "device:second")
+        f.devices = listOf(first, second)
+
+        assertTrue(f.controller.needsLayoutConfirmation(first))
+        assertTrue(f.controller.needsLayoutConfirmation(second))
+        assertTrue(f.controller.setLayout(first, byLabel = false))
+        assertFalse(f.controller.needsLayoutConfirmation(first))
+        assertTrue(f.controller.needsLayoutConfirmation(second))
+        assertTrue(f.controller.setLayout(second, byLabel = true))
+        assertFalse(f.controller.needsLayoutConfirmation(second))
+        assertFalse(f.controller.profile(first).labels)
+        assertTrue(f.controller.profile(second).labels)
+    }
+
+    @Test
+    fun `a temporary answer is handed to the game process but not reused after restart`() {
+        val f = Fixture()
+        val temporary = device(key = "temporary:7").copy(profilePersistent = false)
+        f.devices = listOf(temporary)
+
+        assertTrue(f.controller.setLayout(temporary, byLabel = true))
+        assertFalse(f.controller.needsLayoutConfirmation(temporary))
+        assertFalse(f.store.load().profiles.containsKey(temporary.profileKey))
+        f.controller.reload()   // another game in this app session keeps the in-memory answer
+        assertFalse(f.controller.needsLayoutConfirmation(temporary))
+
+        val restarted = PadCenterController(f.store, devices = { f.devices })
+        assertTrue(restarted.needsLayoutConfirmation(temporary))
+        restarted.restoreSessionProfiles(f.controller.sessionProfiles())
+        assertFalse(restarted.needsLayoutConfirmation(temporary))
+        assertTrue(restarted.profile(temporary).labels)
+
+        // A peer disappearing can turn an ambiguous id into a durable fingerprint before :play scans.
+        val durableNow = temporary.copy(profileKey = "device:new", profilePersistent = true)
+        val game = PadCenterController(f.store, devices = { listOf(durableNow) })
+        game.restoreSessionProfiles(f.controller.sessionProfiles(), listOf(durableNow))
+        assertTrue(game.profile(durableNow).labels)
+        assertEquals(durableNow.profileKey, game.profile(durableNow).key)
+        assertFalse(game.profile(durableNow).persistent)
+    }
+
+    @Test
+    fun `an old temporary profile on disk is not another controller's answer`() {
+        val f = Fixture()
+        val temporary = device(key = "temporary:7").copy(profilePersistent = false)
+        f.store.save(mapOf(temporary.profileKey to PadProfileStore.Profile(
+            key = temporary.profileKey,
+            persistent = false,
+            labels = true,
+            layoutConfirmed = true,
+        )))
+
+        val reloaded = PadCenterController(f.store, devices = { listOf(temporary) })
+        assertTrue(reloaded.needsLayoutConfirmation(temporary))
+        assertFalse(reloaded.profile(temporary).labels)
+    }
+
+    @Test
+    fun `a legacy temporary profile marked persistent is still ignored after restart`() {
+        val f = Fixture()
+        val temporary = device(key = "temporary:7").copy(profilePersistent = false)
+        f.store.save(mapOf(temporary.profileKey to PadProfileStore.Profile(
+            key = temporary.profileKey,
+            persistent = true,
+            labels = true,
+            layoutConfirmed = true,
+        )))
+
+        val reloaded = PadCenterController(f.store, devices = { listOf(temporary) })
+        assertTrue(reloaded.needsLayoutConfirmation(temporary))
+        assertFalse(reloaded.profile(temporary).labels)
+    }
+
+    @Test
+    fun `a prompt confirmation follows the same device when its identity changes`() {
+        val f = Fixture()
+        val temporary = device(id = 7, key = "temporary:7").copy(profilePersistent = false)
+        val peer = device(id = 8, key = "temporary:8").copy(profilePersistent = false)
+        f.devices = listOf(temporary, peer)
+        val durableNow = temporary.copy(profileKey = "device:new", profilePersistent = true)
+        f.store.save(mapOf(durableNow.profileKey to PadProfileStore.Profile(
+            key = durableNow.profileKey,
+            labels = false,
+            layoutConfirmed = true,
+        )))
+        f.controller.reload()
+
+        // The peer disconnects while the old prompt is open; the player's answer must win.
+        f.devices = listOf(durableNow)
+        assertTrue(f.controller.setLayout(temporary, byLabel = true))
+        assertFalse(f.controller.needsLayoutConfirmation(temporary))
+        assertTrue(f.controller.profile(durableNow).labels)
+        assertTrue(f.controller.profile(durableNow).layoutConfirmed)
+        assertEquals(durableNow.profileKey, f.controller.profile(durableNow).key)
+    }
+
+    @Test
+    fun `a failed durable save does not confirm the layout`() {
+        val dir = Files.createTempDirectory("nx2a-pad-center").toFile()
+        try {
+            val blocked = File(dir, PadProfileStore.FILE_NAME)
+            assertTrue(blocked.mkdirs())
+            val info = device()
+            val controller = PadCenterController(PadProfileStore(blocked), devices = { listOf(info) })
+            assertFalse(controller.setLayout(info, byLabel = true))
+            assertTrue(controller.needsLayoutConfirmation(info))
+            assertFalse(controller.profile(info).labels)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `the layout belongs to the controller and is stored`() {
         val f = Fixture()
         f.controller.setLayout(f.info(), byLabel = true)

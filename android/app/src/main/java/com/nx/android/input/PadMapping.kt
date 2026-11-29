@@ -194,6 +194,23 @@ object PadMapping {
         /** 这是不是一颗面键。 */
         fun isFace(scanCode: Int): Boolean = scanCode in CODES
 
+        /** The code a physical position reports under this controller's firmware convention. */
+        fun scanCodeForPosition(position: Int, printCoded: Boolean): Int = when (position) {
+            TOP -> if (printCoded) Scan.WEST else Scan.NORTH
+            LEFT -> if (printCoded) Scan.NORTH else Scan.WEST
+            else -> position
+        }
+
+        /**
+         * The preview label at a physical position: Switch X/Y/A/B or Xbox Y/X/B/A.
+         *
+         * The positional-report tables are used because the preview draws physical positions. A controller that
+         * reports by its print changes the code the app receives, not the button's place on the diamond. The label
+         * is also the game target at that position, so the lit cell still follows the pressed button.
+         */
+        fun labelForPosition(scanCode: Int, labels: Boolean): String? =
+            (if (labels) FACE_POSITIONAL_LABEL else FACE_POSITIONAL_POSITION)[scanCode]
+
         /**
          * 那颗键在 Android 那边通常叫什么 keyCode（通用键位表：扫描码与 keyCode 是一对）。
          *

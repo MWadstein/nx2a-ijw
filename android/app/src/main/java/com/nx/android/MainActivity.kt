@@ -76,16 +76,23 @@ import com.nx.android.app.AppRoot
 import com.nx.android.app.CrashReport
 import com.nx.android.input.GamepadScan
 import com.nx.android.input.PadCalibration
+import com.nx.android.input.PadMapping
 import com.nx.android.input.PadTestInput
 import com.nx.android.input.ui.PadCenterController
+import com.nx.android.input.ui.PadLayoutHold
+import com.nx.android.input.ui.PadLayoutPrompt
+import com.nx.android.core.ui.ProvideAppLocale
 import com.nx.android.core.ui.nav.NavEdge
 import com.nx.android.core.ui.nav.NavKey
 import com.nx.android.core.ui.nav.NavKeys
 import com.nx.android.core.ui.nav.UiInput
+import com.nx.android.core.ui.theme.NxTheme
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import java.io.File
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -110,6 +117,14 @@ class MainActivity : ComponentActivity() {
 
         /** 十字键帽推到底才算方向（帽子只有 -1/0/1，门槛比摇杆低）。 */
         const val HAT_THRESHOLD = 0.5f
+
+        private val LAYOUT_PROMPT_STEPS = intArrayOf(
+            PadMapping.Face.TOP,
+            PadMapping.Face.RIGHT,
+            PadMapping.Face.BOTTOM,
+            PadMapping.Face.LEFT,
+        )
+        private const val LAYOUT_PROMPT_HOLD_MS = 1_000L
 
         /** SIGKILL：App 收尾时自己杀的游戏进程（正常结束，不是闪退）。 */
         private const val SIGNALED_KILL = 9
@@ -159,6 +174,17 @@ class MainActivity : ComponentActivity() {
     /** 首页的手柄中心开着吗（开着的时候手柄的键不进库页，只进示波与抓键）。
      *  这一份是**唯一**的那份：分发层（dispatchKeyEvent）与页面读的都是它。 */
     var padCenterOpen by mutableStateOf(false)
+
+    private data class PendingLaunch(val ported: Ported, val name: String, val rebuild: Boolean)
+    private var pendingLaunch by mutableStateOf<PendingLaunch?>(null)
+    private var layoutPromptDevice by mutableStateOf<GamepadScan.Info?>(null)
+    private var layoutPromptStep by mutableStateOf(0)
+    private var layoutPromptPrintCoded by mutableStateOf<Boolean?>(null)
+    private var layoutPromptHoldAction: PadLayoutHold? = null
+    private var layoutPromptHoldJob: Job? = null
+    private var layoutPromptDismissDeviceId = -1
+    private var layoutPromptDismissKeyCode = 0
+    private var layoutPromptDismissScanCode = 0
 
     /** The assistant's full chat page is open (the portrait one)? The one copy: AppRoot's entry writes it,
      *  the orientation collector in onCreate reads it. The side panel does not count — it is landscape. */
@@ -211,6 +237,21 @@ class MainActivity : ComponentActivity() {
                 crash = crash, onCrashHandled = { crash = null },
                 driverFallback = driverFallback, onDriverFallbackHandled = { driverFallback = null },
                 onExportGamespec = { titleId -> exportGamespec(titleId) })
+            layoutPromptDevice?.let { device ->
+                NxTheme {
+                    ProvideAppLocale(locale) {
+                        PadLayoutPrompt(
+                            device = device,
+                            step = layoutPromptStep,
+                            isLast = GamepadScan.devices.value.none {
+                                it.id != device.id && padController.needsLayoutConfirmation(it)
+                            },
+                            onConfirm = { confirmPadLayout(device) },
+                            onCancel = ::cancelLayoutPrompt,
+                        )
+                    }
+                }
+            }
         }
         // The chat page is portrait: while it is open the screen turns; closed, the sensor landscape lock
         // returns. orientation sits in the manifest's configChanges, so this only re-lays the tree out —
@@ -437,8 +478,8 @@ class MainActivity : ComponentActivity() {
                     toast(if (player.currentName().isBlank()) locale.str(R.string.runtime_busy)
                           else locale.str(R.string.lib_game_still_running, player.currentName()))
                 }
-                // 没有游戏在跑：全新启动
-                LaunchDecision.START -> launchStart(ported, name, rebuild)
+                // Nothing is running: confirm each connected pad before the host gets its first mapping table.
+                LaunchDecision.START -> requestLaunch(ported, name, rebuild)
             }
         } ?: toast(locale.str(R.string.main_cannot_run_not_a_pack, pack.name))
     }
@@ -473,6 +514,108 @@ class MainActivity : ComponentActivity() {
         return true
     }
 
+    /** Every connected controller answers once before the first host mapping is pushed. */
+    private fun requestLaunch(ported: Ported, name: String, rebuild: Boolean) {
+        if (port.running) {
+            toast(locale.str(R.string.runtime_busy))
+            return
+        }
+        GamepadScan.refreshNow(this)
+        padController.reload()
+        val unconfirmed = GamepadScan.devices.value.filter { padController.needsLayoutConfirmation(it) }
+        if (unconfirmed.isEmpty()) {
+            launchStart(ported, name, rebuild)
+        } else {
+            pendingLaunch = PendingLaunch(ported, name, rebuild)
+            PadTestInput.start()
+            showLayoutPrompt(unconfirmed.first())
+        }
+    }
+
+    private fun showLayoutPrompt(device: GamepadScan.Info) {
+        layoutPromptDevice = device
+        layoutPromptStep = 0
+        layoutPromptPrintCoded = null
+        cancelLayoutPromptHold()
+        padController.select(device.id)
+        PadTestInput.clearPressed()
+    }
+
+    private fun advanceLayoutPromptStep(event: KeyEvent) {
+        layoutPromptStep += 1
+        if (layoutPromptStep == LAYOUT_PROMPT_STEPS.size) {
+            PadTestInput.clearPressed()
+            // Keep the final calibration press out of the live preview until it is released.
+            layoutPromptDismissDeviceId = event.deviceId
+            layoutPromptDismissKeyCode = event.keyCode
+            layoutPromptDismissScanCode = event.scanCode
+        }
+    }
+
+    private fun confirmPadLayout(device: GamepadScan.Info) {
+        if (layoutPromptStep != LAYOUT_PROMPT_STEPS.size) return
+        val printCoded = layoutPromptPrintCoded ?: return
+        // This setup teaches the Switch positions: top/right/bottom/left = X/A/B/Y.
+        if (!padController.confirmLayout(device, byLabel = false, printCoded = printCoded)) {
+            toast(locale.str(R.string.pad_layout_save_failed))
+            cancelLayoutPromptHold()
+            return
+        }
+        val next = GamepadScan.devices.value.firstOrNull {
+            it.id != device.id && padController.needsLayoutConfirmation(it)
+        }
+        if (next == null) {
+            val launch = pendingLaunch
+            pendingLaunch = null
+            clearLayoutPrompt()
+            if (launch != null) launchStart(launch.ported, launch.name, launch.rebuild)
+        } else {
+            showLayoutPrompt(next)
+        }
+    }
+
+    private fun cancelLayoutPrompt() {
+        pendingLaunch = null
+        clearLayoutPrompt()
+    }
+
+    private fun clearLayoutPrompt() {
+        cancelLayoutPromptHold()
+        layoutPromptDevice = null
+        layoutPromptStep = 0
+        layoutPromptPrintCoded = null
+        PadTestInput.stop()
+    }
+
+    private fun beginLayoutPromptHold(action: PadLayoutHold, event: KeyEvent) {
+        if (layoutPromptHoldAction == action) return
+        if (action == PadLayoutHold.PLAY && layoutPromptStep != LAYOUT_PROMPT_STEPS.size) return
+        cancelLayoutPromptHold()
+        layoutPromptHoldAction = action
+        val deviceId = event.deviceId
+        val keyCode = event.keyCode
+        val scanCode = event.scanCode
+        layoutPromptHoldJob = lifecycleScope.launch {
+            delay(LAYOUT_PROMPT_HOLD_MS)
+            if (layoutPromptHoldAction == action) {
+                layoutPromptDismissDeviceId = deviceId
+                layoutPromptDismissKeyCode = keyCode
+                layoutPromptDismissScanCode = scanCode
+                if (action == PadLayoutHold.PLAY) {
+                    layoutPromptDevice?.let(::confirmPadLayout)
+                } else {
+                    cancelLayoutPrompt()
+                }
+            }
+        }
+    }
+
+    private fun cancelLayoutPromptHold() {
+        layoutPromptHoldJob?.cancel()
+        layoutPromptHoldJob = null
+        layoutPromptHoldAction = null
+    }
+
     /**
      * 门放行的 START：占用检查（构建占用着流水线）→ 账本标记（fail-safe 断言住在这里）→ 把包交给
      * 游戏页。宿主的指纹检查与运行库重建都发生在游戏页自己的 prepare 里（旧版宿主在那儿就地重建）。
@@ -484,9 +627,14 @@ class MainActivity : ComponentActivity() {
         }
         prefs.put(PrefsStore.PLAYER_LAST_START, System.currentTimeMillis().toString())
         player.markLaunched(ported.titleId, name)   // 冷启动读回的身份（进程活着时它就是答案）
-        Player.run(this, ported, name, rebuild) { ok ->
+        Player.run(this, ported, name, rebuild, sessionPads = padController.sessionProfiles()) { ok ->
             if (!ok) toast(locale.str(R.string.main_cannot_run_no_host, ported.pack.name) + "\n" + locale.str(R.string.runtime_play_failed))
         }
+    }
+
+    override fun onDestroy() {
+        if (layoutPromptDevice != null) PadTestInput.stop()
+        super.onDestroy()
     }
 
     override fun onResume() {
@@ -562,6 +710,79 @@ class MainActivity : ComponentActivity() {
      * Back 不在这里管：面板自己收（Compose 的 BackHandler）。
      */
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        if (layoutPromptDismissDeviceId >= 0 &&
+            e.deviceId == layoutPromptDismissDeviceId && e.keyCode == layoutPromptDismissKeyCode &&
+            (layoutPromptDismissScanCode == 0 || e.scanCode == layoutPromptDismissScanCode)
+        ) {
+            if (e.action == KeyEvent.ACTION_UP) {
+                layoutPromptDismissDeviceId = -1
+                layoutPromptDismissKeyCode = 0
+                layoutPromptDismissScanCode = 0
+            }
+            return true
+        }
+        // The first-play prompt owns the pad: teach X/A/B/Y by position, then use holds to confirm.
+        if (layoutPromptDevice != null &&
+            (isGamepad(e.deviceId) || (BuildConfig.DEBUG && isVirtualDevice(e.deviceId)))
+        ) {
+            val prompt = layoutPromptDevice
+            if (prompt != null &&
+                (e.deviceId == prompt.id || (BuildConfig.DEBUG && isVirtualDevice(e.deviceId)))
+            ) {
+                if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) {
+                    AppLog.line(
+                        "pad: first-play input device=${e.deviceId} scan=${e.scanCode} key=${e.keyCode} " +
+                            "step=$layoutPromptStep coded=$layoutPromptPrintCoded",
+                    )
+                    if (layoutPromptStep < LAYOUT_PROMPT_STEPS.size) {
+                        val expected = LAYOUT_PROMPT_STEPS[layoutPromptStep]
+                        val coded = layoutPromptPrintCoded
+                        when {
+                            coded == null && matchesPromptFace(e, PadMapping.Face.TOP, printCoded = false) -> {
+                                layoutPromptPrintCoded = false
+                                advanceLayoutPromptStep(e)
+                            }
+                            coded == null && matchesPromptFace(e, PadMapping.Face.TOP, printCoded = true) -> {
+                                layoutPromptPrintCoded = true
+                                advanceLayoutPromptStep(e)
+                            }
+                            coded != null && matchesPromptFace(e, expected, coded) -> {
+                                cancelLayoutPromptHold()
+                                advanceLayoutPromptStep(e)
+                            }
+                            layoutPromptHoldAction == null &&
+                                matchesFacePosition(e, PadMapping.Face.BOTTOM) ->
+                                beginLayoutPromptHold(PadLayoutHold.CANCEL, e)
+                        }
+                    } else {
+                        when {
+                            matchesFacePosition(e, PadMapping.Face.RIGHT) ->
+                                beginLayoutPromptHold(PadLayoutHold.PLAY, e)
+                            matchesFacePosition(e, PadMapping.Face.BOTTOM) ->
+                                beginLayoutPromptHold(PadLayoutHold.CANCEL, e)
+                        }
+                    }
+                } else if (e.action == KeyEvent.ACTION_UP && layoutPromptHoldAction != null) {
+                    val action = layoutPromptHoldAction
+                    val held = if (action == PadLayoutHold.PLAY) PadMapping.Face.RIGHT else PadMapping.Face.BOTTOM
+                    if (matchesFacePosition(e, held)) cancelLayoutPromptHold()
+                }
+                if (layoutPromptDismissDeviceId >= 0 &&
+                    e.deviceId == layoutPromptDismissDeviceId && e.keyCode == layoutPromptDismissKeyCode &&
+                    (layoutPromptDismissScanCode == 0 || e.scanCode == layoutPromptDismissScanCode)
+                ) return true
+                PadTestInput.onKey(e) { _, scan, key ->
+                    padController.resolveTarget(
+                        prompt.id,
+                        scan,
+                        key,
+                        labels = false,
+                        printCoded = layoutPromptPrintCoded ?: false,
+                    )
+                }
+            }
+            return true
+        }
         // 手柄中心开着：手柄设备的键只进示波，不进库页。
         // 判据是「这个事件来自手柄设备」，不是「keyCode 是不是手柄键」：有的 ROM 会把
         // 手柄的 B 键再发一个 BACK（小米就是这样），漏下去就把中心关了。
@@ -589,6 +810,14 @@ class MainActivity : ComponentActivity() {
 
     /** 摇杆与扳机：中心开着的时候只进示波；中心关着的时候摇杆当方向键。 */
     override fun onGenericMotionEvent(e: MotionEvent): Boolean {
+        if (layoutPromptDevice != null && isGamepad(e.deviceId)) {
+            if (e.deviceId == layoutPromptDevice?.id) {
+                val info = GamepadScan.devices.value.firstOrNull { it.id == e.deviceId }
+                val deadzone = info?.let { padController.deadzoneOf(it) } ?: PadCalibration.DEFAULT_DEADZONE
+                PadTestInput.onMotion(e, deadzone)
+            }
+            return true
+        }
         if (padCenterOpen) {
             val info = GamepadScan.devices.value.firstOrNull { it.id == e.deviceId }
             val deadzone = info?.let { padController.deadzoneOf(it) } ?: PadCalibration.DEFAULT_DEADZONE
@@ -627,9 +856,17 @@ class MainActivity : ComponentActivity() {
         return null
     }
 
+    private fun matchesFacePosition(event: KeyEvent, scanCode: Int): Boolean =
+        event.scanCode == scanCode ||
+            (event.scanCode == 0 && event.keyCode == PadMapping.Face.keyCodeOf(scanCode))
+
+    /** The scan code for a physical face position under the controller's report convention. */
+    private fun matchesPromptFace(event: KeyEvent, position: Int, printCoded: Boolean): Boolean =
+        matchesFacePosition(event, PadMapping.Face.scanCodeForPosition(position, printCoded))
+
     /** 这只设备是虚拟设备吗（`adb shell input` 注进来的键都算）。 */
     private fun isVirtualDevice(deviceId: Int): Boolean =
-        InputDevice.getDevice(deviceId)?.isVirtual == true
+        deviceId < 0 || InputDevice.getDevice(deviceId)?.isVirtual == true
 
     /** 这只设备是手柄吗（虚拟设备不算：小米常驻一个 uinput-xiaomi，它说是手柄却从不发输入）。 */
     private fun isGamepad(deviceId: Int): Boolean {

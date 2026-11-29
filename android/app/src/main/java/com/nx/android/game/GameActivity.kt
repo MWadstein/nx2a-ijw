@@ -160,6 +160,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
         const val EXTRA_TITLE_ID = "title_id"  // keeps the saves, the temp and the log apart per game
         const val EXTRA_NAME = "name"
         const val EXTRA_REBUILD = "rebuild"    // the runtime is rebuilt first, whatever it looks like now
+        const val EXTRA_SESSION_PADS = "session_pads" // ambiguous controllers' answers for this app session
 
         /** a start already happened in this process: a recreated activity takes the running game's window over */
         @Volatile var hostRunning = false
@@ -335,10 +336,15 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
      * 中心在首页与游戏里共用一份状态：这里改的是同一个文件（游戏下次起来读它）。
      */
     private fun loadPadProfiles() {
+        val store = PadProfileStore(File(filesDir, "pads/${PadProfileStore.FILE_NAME}"))
         padController = PadCenterController(
-            PadProfileStore(File(filesDir, "pads/${PadProfileStore.FILE_NAME}")),
+            store,
             onChanged = { pushPadMapping() },   // 档案改了：新表推给宿主（改完即时生效，不用重启游戏）
         )
+        val handedOff = intent.getStringExtra(EXTRA_SESSION_PADS)?.let { raw ->
+            runCatching { store.decode(raw) }.getOrNull()
+        }.orEmpty()
+        padController.restoreSessionProfiles(handedOff, GamepadScan.devices.value)
     }
 
     /**
@@ -701,9 +707,9 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
         motionSettings = titleId?.let { MotionSettings(gamePrefs, it) }
         cheatSettings = titleId?.let { CheatSettings(gamePrefs, it) }
         padPlayers = PadPlayers(this, PadPlayers.GLOBAL)   // 谁玩谁是全局一份（手柄中心与这里读写同一份）
-        // 手柄的档案（每只手柄一份）与手柄的枚举：中心靠它
-        loadPadProfiles()
+        // 手柄的枚举先扫：会话档案要按游戏进程现在看到的设备 id 落到当前档案键上
         GamepadScan.start(this)
+        loadPadProfiles()
         // the default driver: a game whose driver was never picked runs on the app's built-in one (the row goes
         // into the pack's env.txt, which the host reads). A driver the player picked is left alone.
         applyDefaultDriver(File(pack))

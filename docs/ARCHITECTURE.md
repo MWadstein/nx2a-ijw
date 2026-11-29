@@ -421,26 +421,39 @@ takes effect at once, without restarting the game. One game has one pair (like t
 **The gamepad center** (`com.nx.android.input/`, the app's side; `nxnative/dm/android/pad_map.h`, the host's side):
 a physical controller is a controller, not a game, so what the player changes about it is kept **per controller**
 (`files/pads/profiles.json`, keyed by the controller's fingerprint: its descriptor, its vendor and model and its axes'
-capabilities, hashed; two controllers of the same model get a session of their own). The profile holds the bindings
-(which physical key is which game key), the disabled keys, the stick's dead zone, the trigger's threshold and
-whether the face buttons follow their **position** (the Switch's layout: the bottom button is B, the right one A —
-the default, and what the host did before) or their **label** (an Xbox controller's A is the game's A). The label
-belongs to the controller, not to the game, so the choice is per controller and not per game.
+capabilities, hashed; two controllers of the same model get a session of their own). The profile holds the stick's
+dead zone, the trigger's threshold, whether the face buttons follow their **position** (the Switch's layout: the
+bottom button is B, the right one A — the default, and what the host did before) or their **label** (an Xbox
+controller's A is the game's A), and whether the player explicitly confirmed that layout. The label belongs to the
+controller, not to the game, so the choice is per controller and not per game. Controllers without a durable
+fingerprint keep their answer only for the current app session: the library hands it to `:play` in the launch
+intent, and stale temporary profiles on disk are never reused after a restart (including legacy `temporary:*`
+entries whose old `persistent` flag was incorrectly left on).
 
 The app pushes the profile to the host as a line-based text (`Native.padMapping`, the host reads it in
 `pad_map.h`: the host has no JSON parser), keyed by the Android input device id, so two controllers of the same model
-keep their own tables. The host looks the event's device up, then the player's own binding (the physical scan code
-first, the key code as the fallback), and falls back to the default dictionary — unchanged for a controller nobody
-touched. The key events carry the scan code now (`dm_java_event`'s `key_scan`, from `KeyEvent.getScanCode()`), which
-is what makes a binding survive a change of phone. The calibration is per controller too: the dead zone is applied
-when the axis event comes in, the trigger's threshold when the button is derived from it.
+keep their own tables. The host looks the event's device up, applies that controller's layout and report-mode choice
+(the physical scan code first, the key code as the fallback), and falls back to the default dictionary — unchanged
+for a controller nobody touched. The key events carry the scan code (`dm_java_event`'s `key_scan`, from
+`KeyEvent.getScanCode()`), which lets one mapping table follow the same controller across phones. The calibration is
+per controller too: the dead zone is applied when the axis event comes in, the trigger's threshold when the button
+is derived from it.
 
 The face buttons are recognised by **one choice per controller**: by position (the Switch's four
 places: X on top, Y on the left, A on the right, B at the bottom) or by label (the A/B/X/Y the
 controller prints). It is the same model upstream uses (a `labels` bit, with `DM_PAD_LABEL` as the
-default), stored per controller in its profile; the scope in the gamepad center shows what the game
-actually receives, so the player can check it by pressing. There is no per-key remapping: the
-controller's own print and the four positions are what a player has to live with.
+default), stored per controller in its profile. The gamepad-center preview redraws its A/B/X/Y labels with the
+choice and lights the button the game receives, so the player can check it by pressing. Before a new controller's
+first game, the library asks the player to press the top, right, bottom and left face buttons in turn; those presses
+are confirmed as the Switch positions X/A/B/Y. The four unlabeled face positions stay visible and each taught
+position lights as its press completes. The first top press also identifies whether the controller reports
+by position or by its printed letters, so a controller that swaps the top and left codes still calibrates correctly.
+The final held press is cleared before the ready view, and the taught positions return to their idle color so live
+button presses remain visible. The prompt keeps the same narrow width and shows the same four-button style with
+represents the Switch layout. Holding the right-position button for one second
+plays or advances to the next controller automatically; holding the bottom-position button for one second
+cancels automatically. The positional layout and detected report mode are saved before the host starts.
+There is no per-key remapping: the controller's own print and the four positions are what a player has to live with.
 
 One controller family needs a second bit, though: some controllers report their face buttons **by
 their print** (the firmware puts the letter in the code: the button printed X is 307, the one printed
@@ -448,8 +461,8 @@ Y is 308) instead of by position. The same dictionary is then wrong on two of th
 the profile keeps a `printCoded` bit per controller and the gamepad center works it out with one
 press ("press the button printed Y": 307 means it reports by position, 308 by its print). The pushed
 table carries it as `coded=1` in the `dev` line, and the host picks the matching pair of
-dictionaries. The scope always draws the **game's** diamond (the Switch's four places) and lights
-what the game received, so it tells the truth whatever the controller's firmware does.
+dictionaries. The preview keeps the physical diamond's four places, redraws its labels for the chosen layout and
+lights what the game received, so it tells the truth whatever the controller's firmware does.
 
 The pushed table also carries the controller's **axis roles** (`ztrig=1`, `rxstick=1` in the `dev` line): where its
 triggers and its right stick live. Not every family agrees — the NS and the old Android convention put the right
@@ -459,11 +472,15 @@ ranges and works the roles out of them (a one-directional Z/RZ pair is a trigger
 axes by the roles: with no roles a controller plays exactly the way it always did. The motion event carries twelve
 axes now (RX/RY appended), which is what lets a role-swapped controller's right stick reach the game at all.
 
-The center itself is a Compose overlay over the game (`game/overlay/PadCenter.kt`, opened from the drawer's
-**Controls** tab): the controllers that are connected, what the selected one is doing (the scope), the bindings
-(one row per game key: rebind it by pressing the physical key, clear it), the calibration and the vibration test.
-While it is open the game keeps running but the controller's input is muted (the app swallows it), and every key is
-released when it opens and when it closes, so nothing stays pressed in the game.
+The center itself is a full-screen Compose screen over the library (`input/ui/PadCenterScreen.kt`, opened from
+the library's top bar): the connected controllers, what the selected one is doing (the scope), the face-button
+layout and report mode, the calibration and the vibration test. It is not an in-game overlay and has no per-key
+rebinding. While the center is open, controller input goes only to its scope; while the first-play prompt is open,
+controller input is consumed by the prompt for the four-position setup, the live mapping test and the hold-to-play
+or hold-to-cancel action, so it cannot drive the library behind the gate. When a hold dismisses the prompt, that
+key's repeats and release are also consumed so a still-held cancel button cannot immediately activate Run.
+The prompt is an in-activity overlay, not
+a dialog window, which is what lets the activity consume those keys.
 
 ## What the player installs
 

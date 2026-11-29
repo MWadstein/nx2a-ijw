@@ -22,6 +22,8 @@ class PadProfileStore(private val file: File) {
         val persistent: Boolean = true,
         /** 面键按位置（false，NS 的四个位置）还是按印字（true，手柄上印的 A/B/X/Y）。 */
         val labels: Boolean = false,
+        /** The player explicitly confirmed this layout; old label-mode profiles count as confirmed. */
+        val layoutConfirmed: Boolean = labels,
         /**
          * 这只手按印字上报（true）还是按位置上报（false）。
          *
@@ -43,6 +45,29 @@ class PadProfileStore(private val file: File) {
         const val SCHEMA_VERSION = 1
         const val FILE_NAME = "profiles.json"
         const val BAD_SUFFIX = ".bad"
+
+        /** 无文件版本的编码：首页把会话档案随启动 intent 交给 :play。 */
+        fun encodeProfiles(profiles: Map<String, Profile>): String {
+            val pads = JSONObject()
+            profiles.toSortedMap().forEach { (key, profile) ->
+                val entry = JSONObject()
+                    .put("name", profile.name)
+                    .put("persistent", profile.persistent)
+                    .put("labels", profile.labels)
+                    .put("layoutConfirmed", profile.layoutConfirmed)
+                    .put("printCoded", profile.printCoded)
+                if (profile.calibration.configured) {
+                    entry.put("calibration", JSONObject()
+                        .put("deadzone", profile.calibration.deadzone.toDouble())
+                        .put("trigger", profile.calibration.trigger.toDouble()))
+                }
+                pads.put(key, entry)
+            }
+            return JSONObject()
+                .put("schemaVersion", SCHEMA_VERSION)
+                .put("pads", pads)
+                .toString()
+        }
     }
 
     private val backup: File get() = File(file.parentFile, file.name + ".bak")
@@ -66,35 +91,18 @@ class PadProfileStore(private val file: File) {
         return LoadResult(emptyMap(), recoveredFromCorruption = true)
     }
 
-    /** 写全部档案（先写备份，再写本体）。 */
-    fun save(profiles: Map<String, Profile>) {
-        runCatching { file.parentFile?.mkdirs() }
+    /** 写全部档案（先写备份，再写本体）；本体写成功才算保存成功。 */
+    fun save(profiles: Map<String, Profile>): Boolean {
+        val parent = file.parentFile
+        if (parent != null && !parent.exists() && !parent.mkdirs()) return false
         val encoded = encode(profiles)
-        runCatching { file.writeText(encoded) }
-        runCatching { backup.writeText(encoded) }
+        if (!runCatching { file.writeText(encoded) }.isSuccess) return false
+        runCatching { backup.writeText(encoded) }   // 备份尽力写；本体已经能供另一个进程读取
+        return true
     }
 
     /** 档案的文本形式（单元测试直接过这一关，不碰磁盘）。 */
-    fun encode(profiles: Map<String, Profile>): String {
-        val pads = JSONObject()
-        profiles.toSortedMap().forEach { (key, profile) ->
-            val entry = JSONObject()
-                .put("name", profile.name)
-                .put("persistent", profile.persistent)
-                .put("labels", profile.labels)
-                .put("printCoded", profile.printCoded)
-            if (profile.calibration.configured) {
-                entry.put("calibration", JSONObject()
-                    .put("deadzone", profile.calibration.deadzone.toDouble())
-                    .put("trigger", profile.calibration.trigger.toDouble()))
-            }
-            pads.put(key, entry)
-        }
-        return JSONObject()
-            .put("schemaVersion", SCHEMA_VERSION)
-            .put("pads", pads)
-            .toString()
-    }
+    fun encode(profiles: Map<String, Profile>): String = encodeProfiles(profiles)
 
     /** 档案的文本形式读回来（脏数据丢，不抛）。 */
     fun decode(raw: String): Map<String, Profile> {
@@ -110,11 +118,13 @@ class PadProfileStore(private val file: File) {
                     trigger = it.optDouble("trigger", PadCalibration.DEFAULT_TRIGGER.toDouble()).toFloat(),
                 )
             } ?: PadCalibration()
+            val labels = entry.optBoolean("labels", false)
             out[key] = Profile(
                 key = key,
                 name = entry.optString("name", ""),
                 persistent = entry.optBoolean("persistent", true),
-                labels = entry.optBoolean("labels", false),
+                labels = labels,
+                layoutConfirmed = entry.optBoolean("layoutConfirmed", labels),
                 printCoded = entry.optBoolean("printCoded", false),
                 calibration = calibration,
             )

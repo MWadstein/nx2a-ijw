@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import com.nx.android.domain.Ported
 import com.nx.android.game.GameActivity
+import com.nx.android.input.PadProfileStore
 
 /**
  * The player's launcher: a game runs in the app's own ":play" process (the host is loaded there from the
@@ -34,12 +35,22 @@ object Player {
      *
      * @param rebuild 重建运行库再开（游戏闪退后玩家点的「重新构建」）：目录里那份对不上也不将就
      */
-    fun run(activity: Activity, port: Ported, name: String, rebuild: Boolean = false, onReady: (Boolean) -> Unit) {
+    fun run(
+        activity: Activity,
+        port: Ported,
+        name: String,
+        rebuild: Boolean = false,
+        sessionPads: Map<String, PadProfileStore.Profile> = emptyMap(),
+        onReady: (Boolean) -> Unit,
+    ) {
         val i = Intent(activity, GameActivity::class.java)
             .putExtra(GameActivity.EXTRA_PACK, port.pack.absolutePath)
             .putExtra(GameActivity.EXTRA_TITLE_ID, port.titleId)
             .putExtra(GameActivity.EXTRA_NAME, name)
         if (rebuild) i.putExtra(GameActivity.EXTRA_REBUILD, true)
+        if (sessionPads.isNotEmpty()) {
+            i.putExtra(GameActivity.EXTRA_SESSION_PADS, PadProfileStore.encodeProfiles(sessionPads))
+        }
         activity.startActivity(i)
         onReady(true)
     }

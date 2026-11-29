@@ -90,9 +90,9 @@ fun AgentModelDialog(
     // the provider comes first for a new model; an edited one goes straight to its parameters
     var choosingProvider by remember { mutableStateOf(existing == null) }
 
-    // 端点给的模型清单：拉过之后就在这里，也存进配置里
+    // Model list provided by the endpoint: stored here after fetching, and also saved in the configuration
     var modelIds by remember { mutableStateOf(existing?.modelIds.orEmpty()) }
-    // 拉清单时用的端点与密钥：改了它们，这份清单就不作数了
+    // Endpoint and key used to fetch the list: if either changes, this list is no longer valid
     var fetchedFor by remember {
         mutableStateOf(
             existing?.let {
@@ -107,14 +107,14 @@ fun AgentModelDialog(
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
 
-    // 引擎认识这家：端点与清单都归它管
+    // The engine knows this provider: it manages both the endpoint and the list
     val engineManaged = PiCatalog.engineManaged(providerId)
     val complete = modelName.isNotBlank() && apiKey.isNotBlank() &&
         (engineManaged || baseUrl.isNotBlank())
     val target = if (engineManaged) "" to apiKey.trim() else baseUrl.trim() to apiKey.trim()
     val stale = fetchedFor != null && fetchedFor != target
 
-    /** 问端点要模型清单：引擎管的那家问引擎，其余的问端点。 */
+    /** Request the model list from the endpoint: ask the engine for providers it manages, and the endpoint for all others */
     fun fetchModels() {
         if (probing) return
         val key = apiKey.trim()
@@ -166,7 +166,7 @@ fun AgentModelDialog(
         }
     }
 
-    /** 问端点要一次最小的对话：这个模型能不能真的跑（引擎管的供应商走引擎，这条用不上）。 */
+    /** Send a minimal chat request to the endpoint to test whether this model can actually run (not used for providers managed by the engine, which are tested through the engine). */
     fun testModel() {
         if (probing) return
         val url = baseUrl.trim()
@@ -190,7 +190,7 @@ fun AgentModelDialog(
         }
     }
 
-    // 挑模型的那一栏是另一个对话框：主对话框先让开
+    // Model selection is handled by another dialog: the main dialog gets out of the way first
     if (picking) {
         AgentModelPickerDialog(
             models = modelIds,
@@ -205,8 +205,8 @@ fun AgentModelDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        // 平台默认的弹框宽度太窄（手机上只有 ~280dp），这一屏是表单，挤在这个宽度里没法看。
-        // 关掉它，窗口才跟着下面的链走：边距在外、封顶在中间、铺满在内。
+        // The platform's default dialog width is too narrow (only ~280dp on phones); this screen is a form and is unreadable at that width.
+        // Disable it so the window follows the chain below: margins on the outside, a size cap in the middle, and full width on the inside.
         modifier = Modifier.padding(horizontal = 16.dp).widthIn(max = 520.dp).fillMaxWidth(),
         properties = DialogProperties(usePlatformDefaultWidth = false),
         title = {
@@ -237,9 +237,9 @@ fun AgentModelDialog(
                     Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    // 密钥在最上面（顶格第一）：玩家先有的是它，其余都从它出发
-                    // 接口地址与密钥并排：横屏上竖着排会把下面的按钮挤出屏幕
-                    // 引擎认识的供应商：端点由引擎管，玩家不填
+                    // The key goes first at the very top: it is what the player has first, and everything else derives from it
+                    // Put the endpoint and key side by side: stacking them vertically in landscape would push the buttons below off-screen
+                    // Providers recognized by the engine: the endpoint is managed by the engine and is not entered by the player
                     Row(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -271,7 +271,7 @@ fun AgentModelDialog(
                             )
                         }
                     }
-                    // 问模型清单：引擎管的问引擎，其余的问端点
+                    // Request the model list: ask the engine for providers it manages, and the endpoint for all others
                     Row(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -293,7 +293,7 @@ fun AgentModelDialog(
                             }
                         }
                     }
-                    // 刚才那一下的结果：通了多久，不通为什么（就贴在按钮下面，别让人找）
+                    // Result of the previous attempt: how long the connection took, or why it failed (displayed right below the button so it is easy to find)
                     note?.let {
                         Text(
                             it.text,
@@ -301,7 +301,7 @@ fun AgentModelDialog(
                             color = if (it.isError) MaterialTheme.colorScheme.error else NxPalette.Brand,
                         )
                     }
-                    // 名称与模型名并排：模型是清单挑出来的，名称只是给玩家自己看的
+                    // Name and model name side by side: the model is selected from the list; the name is only for the player
                     Row(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -333,7 +333,7 @@ fun AgentModelDialog(
                             },
                         )
                     }
-                    // 引擎目录里没有这个模型：手填的名字引擎未必认
+                    // This model is not in the engine's catalog: the engine may not recognize a manually entered name
                     if (engineManaged && modelIds.isNotEmpty() && modelName.isNotBlank() &&
                         modelName.trim() !in modelIds
                     ) {
@@ -343,7 +343,7 @@ fun AgentModelDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    // 端点或密钥改过了：刚才那份清单说的不是现在这个端点
+                    // The endpoint or key has changed: the previous list describes a different endpoint
                     if (stale) {
                         Text(
                             stringResource(R.string.agent_model_list_stale),
@@ -356,7 +356,7 @@ fun AgentModelDialog(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    // 存不上的时候：错在哪里写在这里，框子不关
+                    // If saving fails: show the error here and keep the dialog open
                     if (error.isNotBlank()) {
                         Text(
                             error,
@@ -388,7 +388,7 @@ fun AgentModelDialog(
                                 id = existing?.id ?: "p-${System.currentTimeMillis()}",
                                 providerId = providerId.ifBlank { "custom" },
                                 label = label.trim(),
-                                // 引擎管的供应商：端点不用存，它是引擎的事
+                                // Providers managed by the engine: the endpoint does not need to be saved; it is the engine's concern
                                 baseUrl = if (engineManaged) "" else baseUrl.trim(),
                                 modelName = modelName.trim(),
                                 apiKey = apiKey.trim(),

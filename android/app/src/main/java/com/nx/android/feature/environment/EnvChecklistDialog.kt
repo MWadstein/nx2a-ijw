@@ -61,7 +61,7 @@ import com.nx.android.core.ui.theme.NxPalette
  * when the player asks for them.
  */
 
-/** 弹窗最高占可用高度的比例：留一点边距，内容超出时由清单自己滚动 */
+/** Maximum fraction of available height the dialog may occupy: leave a little margin, and let the checklist scroll when content overflows. */
 private const val CARD_HEIGHT_RATIO = 0.92f
 
 @Composable
@@ -80,9 +80,9 @@ fun EnvChecklistDialog(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val onboardingState by onboarding.uiState.collectAsStateWithLifecycle()
-    // 子进程限制的修复弹窗：盖在清单上面
+    // Fix dialog for the subprocess limit: drawn over the checklist.
     var phantomOpen by remember { mutableStateOf(false) }
-    // 档案的处理弹窗：在线更新还是本地导入
+    // Game-profile handling dialog: online update or local import.
     var profilesOptions by remember { mutableStateOf(false) }
     BoxWithConstraints(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)).clickable { onDismiss() },
@@ -93,8 +93,8 @@ fun EnvChecklistDialog(
         // nothing - the scrim shows, the card does not.
         Box(
             Modifier.widthIn(max = 520.dp)
-                // 卡片不越过屏幕：手机横屏只有约 400dp 高，超出的部分由清单自己滚动，
-                // 而不是把底部的按钮顶出屏幕（居中的卡片上下两端一起被裁）。
+                // Keep the card within the screen: a phone in landscape is only about 400dp high, so let the checklist scroll overflowing content,
+                // rather than pushing the bottom buttons off-screen (the top and bottom of a centered card are clipped together).
                 .heightIn(max = maxHeight * CARD_HEIGHT_RATIO)
                 .clip(RoundedCornerShape(20.dp))
                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
@@ -110,8 +110,8 @@ fun EnvChecklistDialog(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                 Column(
-                    // 标题与底部按钮之间的那块地方：清单吃掉剩下的高度并自己滚动，
-                    // 所以底下的按钮永远在屏幕上（清单里有几行、跑没跑过自检都不影响）。
+                    // The area between the title and bottom buttons: the checklist consumes the remaining height and scrolls itself,
+                    // so the buttons below always stay on-screen, regardless of the number of checklist rows or whether a self-check has run.
                     Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -133,7 +133,7 @@ fun EnvChecklistDialog(
                         action = if (state.keysOk) null else stringResource(R.string.common_modify),
                         onAction = onPickKeys,
                     )
-                    // 固件：整机级的一份，可选项（只有读主机系统数据的游戏才需要）
+                    // Firmware: one device-wide copy, optional (only needed by games that read host system data).
                     CheckLine(
                         stringResource(R.string.fw_title),
                         if (firmware.isNotBlank()) EnvCheck.Level.OK else EnvCheck.Level.HINT,
@@ -141,9 +141,9 @@ fun EnvChecklistDialog(
                         action = if (firmware.isNotBlank()) null else stringResource(R.string.fw_import),
                         onAction = onImportFirmware,
                     )
-                    // 这一行下面说明它是干什么的：光写「没导入」，玩家不知道要不要管它
+                    // Explanation below this row: without it, "Not imported" alone does not tell the player whether they need to act.
                     if (firmware.isBlank()) FirmwareHint()
-                    // 游戏档案：App 不带档案（几百 MB 的着色器表），玩家自己导入一份
+                    // Game profiles: the App does not ship them (hundreds of MB of shader tables); the player imports a copy.
                     CheckLine(
                         stringResource(R.string.profiles_title),
                         when {
@@ -159,7 +159,7 @@ fun EnvChecklistDialog(
                         action = if (state.importingProfiles) null else stringResource(R.string.profiles_manage),
                         onAction = { profilesOptions = true },
                     )
-                    // 子进程限制：Android 会停掉本应用的子进程，移植器就是其中之一（它是活最久的那个）
+                    // Subprocess limit: Android will stop this app's subprocesses, one of which is the porter (the longest-running one).
                     PhantomLine(state, viewModel::refreshPhantom) { phantomOpen = true }
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -205,9 +205,9 @@ fun EnvChecklistDialog(
                 }
             }
         }
-        // 子进程限制的修复弹窗：盖在清单上面
+        // Fix dialog for the subprocess limit: drawn over the checklist.
         if (phantomOpen) PhantomFixDialog(onDismiss = { phantomOpen = false })
-        // 档案的处理弹窗：盖在清单上面
+        // Game-profile handling dialog: drawn over the checklist.
         if (profilesOptions) GameProfilesDialog(
             viewModel = viewModel,
             onLocalImport = { profilesOptions = false; onImportProfiles() },
@@ -321,7 +321,7 @@ private fun ProfilesOption(title: String, hint: String, enabled: Boolean, onClic
 @Composable
 private fun PhantomLine(state: EnvironmentCheckUiState, refresh: () -> Unit, onFix: () -> Unit) {
     val st = PhantomFix.state
-    // 修好了就再读一次：这一行跟着变绿
+    // Read again once fixed: this row turns green.
     LaunchedEffect(st) { if (st is PhantomFix.State.Done) refresh() }
     val row = PhantomCheck.row(state.phantom)
     val detail = when {

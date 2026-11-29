@@ -8,9 +8,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * 一只手柄此刻的样子（手柄中心的示波面板）：按着的键、摇杆的偏移。
+ * A controller's current state (the oscilloscope panel in Controller Center): pressed keys and stick offsets.
  *
- * 只看，不吃：这些事件照旧进游戏（除非手柄中心开着，那时中心自己吞掉）。
+ * Observe only, never consume: these events still reach the game (unless Controller Center is open,
+ * in which case it consumes them itself).
  */
 data class PadTestState(
     val deviceId: Int,
@@ -24,14 +25,14 @@ data class PadTestState(
 )
 
 /**
- * 手柄的输入遥测：被动喂数，永不消费事件。
+ * Controller input telemetry: passively receives data and never consumes events.
  *
- * 高亮的是**游戏**的键（映射之后的）：玩家按了手柄上印着 A 的那颗，映射是「按位置」时亮的是 B ——
- * 面板上看得见的正是这一层。
+ * Highlights the **game's** keys (after mapping): if the player presses the button printed A on the
+ * controller and the mapping is "by position", B lights up—this is the layer the panel shows.
  */
 object PadTestInput {
 
-    /** 每只设备一份状态。 */
+    /** One state per device. */
     private val mutableStates = MutableStateFlow<Map<Int, PadTestState>>(emptyMap())
     val states: StateFlow<Map<Int, PadTestState>> = mutableStates.asStateFlow()
 
@@ -39,7 +40,7 @@ object PadTestInput {
     private val keyPressed = HashMap<Int, MutableSet<String>>()
     private val axisDirections = HashMap<Int, Set<String>>()
 
-    /** 开始看（手柄中心打开时）。 */
+    /** Start watching (when Controller Center opens). */
     fun start() {
         observing = true
         keyPressed.clear()
@@ -47,7 +48,7 @@ object PadTestInput {
         mutableStates.value = emptyMap()
     }
 
-    /** 不看了。 */
+    /** Stop watching. */
     fun stop() {
         observing = false
         keyPressed.clear()
@@ -56,8 +57,9 @@ object PadTestInput {
     }
 
     /**
-     * 布局或上报方式改了：手里还按着的键算出来的目标键变了，面板上的亮格要重来一遍
-     * （否则旧的那个目标还亮着，看着像按了两颗键）。
+     * The layout or reporting method changed: the target keys derived from held buttons changed, so
+     * the panel's highlights must be redrawn (otherwise the old target stays lit, making it look as
+     * though two buttons are pressed).
      */
     fun clearPressed() {
         if (!observing) return
@@ -68,7 +70,7 @@ object PadTestInput {
         }
     }
 
-    /** 拔掉的手柄从面板上消失。 */
+    /** A disconnected controller disappears from the panel. */
     fun retainDevices(deviceIds: Set<Int>) {
         if (!observing) return
         mutableStates.value = mutableStates.value.filterKeys { it in deviceIds }
@@ -77,9 +79,9 @@ object PadTestInput {
     }
 
     /**
-     * 一个按键事件。
+     * One key event.
      *
-     * @param resolve 这个物理键对应哪个游戏键（null：这个键不进游戏）。由手柄中心按档案给出。
+     * @param resolve Which game key this physical key maps to (null: this key does not reach the game). Supplied by Controller Center from the profile.
      */
     fun onKey(event: KeyEvent, resolve: (deviceId: Int, scanCode: Int, keyCode: Int) -> String?) {
         if (!observing) return
@@ -96,9 +98,9 @@ object PadTestInput {
     }
 
     /**
-     * 一个摇杆/扳机的移动。
+     * Movement of one stick or trigger.
      *
-     * @param deadzone 这只手柄的死区（面板上画的是**游戏收到的那一份**：死区里的偏移算 0）。
+     * @param deadzone This controller's dead zone (the panel shows **what the game receives**: offsets inside the dead zone count as 0).
      */
     fun onMotion(event: MotionEvent, deadzone: Float = 0f) {
         if (!observing) return

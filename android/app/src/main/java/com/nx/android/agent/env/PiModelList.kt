@@ -13,10 +13,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * 引擎目录里的模型清单：跑一次 `pi --list-models <供应商>`，把表格读回来。
+ * Model list in the engine directory: run `pi --list-models <provider>` once and parse the returned table.
  *
- * 引擎认识哪家，端点与模型清单就是它的事——App 不再自己维护一份。清单是按凭证过滤的：
- * 注入哪家的密钥，就列哪家的模型。
+ * The engine decides which providers it knows, along with their endpoints and model lists—the App no longer maintains its own copy. The list is filtered by credentials:
+ * inject a provider's key and only that provider's models are listed.
  */
 @Singleton
 class PiModelList @Inject constructor(
@@ -26,20 +26,20 @@ class PiModelList @Inject constructor(
     private val workspace: AgentWorkspace,
 ) {
 
-    /** 一次拉到的清单。 */
+    /** The list fetched in one call. */
     data class Listing(
         val models: List<PiModel>,
         val millis: Long,
     )
 
-    /** 清单里的一行：名字，加上引擎顺带报的元数据。 */
+    /** One row in the list: its name, plus metadata reported by the engine. */
     data class PiModel(
         val id: String,
         val contextWindow: Long,
         val reasoning: Boolean,
     )
 
-    /** 问引擎要这家供应商的模型清单。 */
+    /** Ask the engine for this provider's model list. */
     suspend fun list(providerId: String, apiKey: String): Result<Listing> = withContext(Dispatchers.IO) {
         val started = System.currentTimeMillis()
         try {
@@ -54,7 +54,7 @@ class PiModelList @Inject constructor(
             val pb = ProcessBuilder(listOf(binary.absolutePath, "--list-models", pattern))
                 .directory(nx2a)
             pb.redirectErrorStream(true)
-            // stdin 是 /dev/null：不关的话 pi 会等一个永远不会来的 EOF
+            // stdin is /dev/null: otherwise pi waits for an EOF that will never come.
             pb.redirectInput(ProcessBuilder.Redirect.from(File("/dev/null")))
             pb.environment().putAll(base)
             pb.environment()["HOME"] = engine.home.absolutePath
@@ -68,7 +68,7 @@ class PiModelList @Inject constructor(
             val process = pb.start()
             val out = StringBuilder()
             val reader = Thread {
-                // 管道被拆的时候（超时结束进程）读会抛 IO 异常：正常收场，不能让它逃出去
+                // Reading throws an IO exception when the pipe is torn down (the process is killed on timeout): this is a normal exit, so do not let it escape.
                 try {
                     process.inputStream.use { stream ->
                         stream.reader(Charsets.UTF_8).use { r ->
@@ -115,9 +115,9 @@ class PiModelList @Inject constructor(
         private const val TIMEOUT_SECONDS = 60L
 
         /**
-         * 表格的读法：列与列之间隔着至少两个空格；第一行是表头；只留这一家的行。
+         * How to parse the table: columns are separated by at least two spaces; the first row is the header; keep only this provider's rows.
          *
-         * 读不出的行跳过——stderr 混进来的告警、目录刷新的提示，都不该让清单作废。
+         * Skip rows that cannot be parsed—warnings from stderr or directory-refresh notices should not invalidate the list.
          */
         fun parse(text: String, providerKey: String): List<PiModel> {
             val models = mutableListOf<PiModel>()
@@ -136,7 +136,7 @@ class PiModelList @Inject constructor(
             return models
         }
 
-        /** "200K" / "1.5M" / "131072" -> token 数；读不出算 0。 */
+        /** "200K" / "1.5M" / "131072" -> token count; unparseable values count as 0. */
         fun parseTokens(text: String): Long {
             val m = Regex("([0-9.]+)\\s*([KM])?").find(text.trim().uppercase()) ?: return 0
             val n = m.groupValues[1].toDoubleOrNull() ?: return 0

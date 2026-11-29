@@ -6,10 +6,10 @@ import java.io.File
 /** File-system execution for a previously reviewed cleanup plan. */
 object GameCleanupFiles {
     /**
-     * 删掉它们。
+     * Delete them.
      *
-     * 不量体积：一个工作区几个 GB、几十万文件，遍历文件树要好几秒，弹框会卡。空间是删掉就回来的，
-     * 玩家要的是「删干净」，不是「先报个数」。
+     * Do not measure their size: a workspace can be several GB with hundreds of thousands of files; walking the tree takes several seconds and freezes the dialog. The space is reclaimed as soon as they are deleted,
+     * and the player wants "delete everything," not "report a count first."
      */
     fun delete(plan: GameCleanup.Plan): GameCleanup.Deleted {
         val failed = ArrayList<File>()

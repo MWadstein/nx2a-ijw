@@ -5,16 +5,16 @@ import com.nx.android.domain.ObFacts
 import com.nx.android.domain.ObStep
 
 /**
- * 预览用的假状态：引导的每一步，各有几个样子。
+ * Fake state for previews: a few variants for each onboarding step.
  *
- * 这里没有 @Preview —— 预览在各自的组件文件里（IDE 的惯例：预览就写在它预览的那个组件旁边），
- * 这个文件只放它们共用的数据。
+ * There are no @Preview functions here — previews live in their own component files (the IDE convention: a preview next to the component it previews),
+ * and this file holds only the data they share.
  */
 
 /**
- * 一个假的状态：[step] 是走到哪一步，其余是这一步看到的东西。
+ * One fake state: [step] is which step it is at, and the rest is what that step sees.
  *
- * 事实（[OnboardingUiState.facts]）与这一步看到的字段是同一件事的两面，所以这里一起给。
+ * The facts ([OnboardingUiState.facts]) and the fields that step sees are two sides of the same thing, so they are given together here.
  */
 internal fun previewState(
     step: ObStep,
@@ -54,7 +54,7 @@ internal fun previewState(
     keysSkipped = keysSkipped,
 )
 
-/** 预览里的动作：点了什么都不做 */
+/** Actions in a preview: doing nothing when tapped */
 internal fun previewActions() = OnboardingActions(
     onNext = {},
     onBack = {},

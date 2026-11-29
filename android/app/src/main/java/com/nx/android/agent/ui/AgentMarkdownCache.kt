@@ -14,20 +14,20 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /**
- * Markdown 的预解析缓存：解析在后台先做完，条目出现时高度一次就对。
+ * Markdown preparse cache: parsing is completed in the background ahead of time so the height is correct as soon as an item appears.
  *
- * 渲染库自己是异步解析的——条目滚进视野才开始解析，解析完高度再变一次。长回答滚起来
- * 就是这样"一突一突、一下滚很远"：估的高度是猜的，真高度在解析落地后才出现。这里提前
- * 把 AST 备好，滚动时不再等它，高度也不用再改一次。
+ * The rendering library parses asynchronously itself—it starts only when an item scrolls into view, then the height changes again once parsing finishes. Scrolling a long answer
+ * therefore stutters and jumps: the estimated height is a guess, and the true height appears only after parsing completes. Preparing
+ * the AST ahead of time means scrolling no longer waits for it, and the height does not need to change again.
  *
- * 缓存有界（留最近的一批）：内存有界；往回翻很旧的消息时它可能已经被挤掉，那就退回
- * 库自己的异步解析（那条消息的高度还是会跳一次）。
+ * The cache is bounded (retaining the most recent batch): memory use stays bounded; when scrolling back to a very old message, it may already have been evicted, in which case fall back
+ * to the library's own asynchronous parsing (that message's height will still jump once).
  *
- * 换一段对话要清空：条目的钥匙是消息的 id，而新会话的消息 id 从头数（1、2、3……）——
- * 新对话的第 2 条会撞上旧对话第 2 条的钥匙，于是旧答案的 AST 顶了上来，屏幕上是上一段
- * 对话的回答。清空 + 代际计数（清空前起跑的那次解析，不让它回来）才是干净的。
+ * Switching conversations requires clearing the cache: an item's key is its message id, and ids restart from 1 in a new session (1, 2, 3……)—
+ * message 2 in the new conversation would collide with message 2 in the old one, causing the old answer's AST to be used and the previous
+ * conversation's answer to appear on screen. Clearing plus a generation counter (which rejects parses started before the clear) is what makes this safe.
  *
- * @param parse 解析一段文字（测试塞一个可控的进去）
+ * @param parse Parse a piece of text (tests can supply a controllable implementation)
  */
 class AgentMarkdownCache(
     private val scope: CoroutineScope,
@@ -37,46 +37,46 @@ class AgentMarkdownCache(
 ) {
 
     private companion object {
-        /** 留多少条：够玩家翻一段，又不至于把内存吃穿 */
+        /** How many entries to retain: enough for the player to browse a conversation without exhausting memory. */
         const val KEEP = 50
     }
 
     private val lock = Any()
     private val parsed = LinkedHashMap<Long, MarkdownState>(0, 0.75f, true)
-    /** 每条备好的 AST 是从哪段文字来的：文字变了就得重备 */
+    /** The source text for each prepared AST: if the text changes, it must be prepared again. */
     private val parsedText = LinkedHashMap<Long, String>(0, 0.75f, true)
     private val inFlight = mutableSetOf<Long>()
-    /** 解析不了的那几条（id → 那段文字）：同样的文字再试也是同样的结果，别一次次重试 */
+    /** Entries that could not be parsed (id → text): retrying the same text would produce the same result, so do not retry it repeatedly. */
     private val failed = LinkedHashMap<Long, String>()
-    /** 清空了几次：清空前起跑的那次解析，落地时不认 */
+    /** Number of clears: reject a parse that finishes if it was started before a clear. */
     private var generation = 0L
     private val _ready = MutableStateFlow<Map<Long, MarkdownState>>(emptyMap())
 
-    /** 解析好的那些：条目按 id 取。 */
+    /** Successfully parsed entries: items are retrieved by id. */
     val ready: StateFlow<Map<Long, MarkdownState>> = _ready.asStateFlow()
 
     /**
-     * 这些消息的 AST 备好：助手的消息备上，正在生成的那条等它写完再说。
+     * Prepare the ASTs for these messages: prepare assistant messages, but wait for the one currently being generated to finish.
      *
-     * 这一步放在状态层（不是面板里）——面板冷启动时根本不组合，预热放在那儿就等于没有：
-     * 首开那刻才开始解析，落底会停在半路。这里从启动就开工，首开时高度已经定了。
+     * This step belongs in the state layer (not the panel)—on a cold panel start, nothing is composed at all, so prewarming there would accomplish nothing:
+     * parsing would begin only at first open, and scrolling to the bottom would stop halfway. Starting here at app launch means the height is already set at first open.
      */
     fun ensureAll(messages: List<AgentMessage>, streamingId: Long?) {
         for (m in messages) {
             if (m.role != AgentRole.ASSISTANT) continue
-            if (m.id == streamingId) continue   // 正在生成的那条：这一轮结束后再排版
+            if (m.id == streamingId) continue   // The message currently being generated: lay it out after this round finishes.
             ensure(m.id, m.text)
         }
     }
 
-    /** 这条消息的 AST 备好了吗？没备好就在后台备一份。 */
+    /** Is this message's AST ready? If not, prepare a copy in the background. */
     fun ensure(id: Long, text: String) {
         if (text.isBlank()) return
         val gen = synchronized(lock) {
-            // 备过的：那段文字还是这一段，才算数。文字变了（助手发的案例状态块被剥掉）
-            // 就重备一份——否则屏幕上留着一个旧的 AST。
+            // Already prepared: it counts only if the text is still the same. If the text changes (the assistant's case-status block is stripped),
+            // prepare it again—otherwise the screen keeps an old AST.
             if (parsed.containsKey(id) && parsedText[id] == text) return
-            if (failed[id] == text) return   // 这段文字解析不了：换个文字再来
+            if (failed[id] == text) return   // This text could not be parsed: retry after the text changes.
             if (!inFlight.add(id)) return
             generation
         }
@@ -88,7 +88,7 @@ class AgentMarkdownCache(
             }
             synchronized(lock) {
                 inFlight.remove(id)
-                // 清空过：这次解析属于旧的那一段对话，不回来
+                // The cache was cleared: this parse belongs to the old conversation, so do not let it return.
                 if (gen != generation) return@synchronized
                 if (ready != null) {
                     parsed[id] = ready
@@ -99,7 +99,7 @@ class AgentMarkdownCache(
                         parsedText.remove(oldest)
                     }
                 } else {
-                    // 解析不了：记下这段文字，别在每次刷新时都重试一遍
+                    // Parsing failed: remember this text instead of retrying it on every refresh.
                     failed[id] = text
                     while (failed.size > KEEP) {
                         val oldest = failed.keys.firstOrNull() ?: break
@@ -112,11 +112,11 @@ class AgentMarkdownCache(
     }
 
     /**
-     * 换了一段对话：旧的 AST 一条都不留。
+     * Switching conversations: keep none of the old ASTs.
      *
-     * 消息的 id 是每一段对话自己从头数的——新对话的第 2 条消息会撞上旧对话第 2 条的
-     * 钥匙，屏幕就会把旧答案当成新答案渲染。清空之后缓存是空的，渲染库自己解析当前
-     * 那段文字（清空前起跑的那次解析也不让它回来）。
+     * Message ids restart independently for each conversation—message 2 in the new conversation would collide with the
+     * key for message 2 in the old one, and the screen would render the old answer as the new answer. After clearing, the cache is empty, and the rendering library parses the current
+     * text itself (a parse started before the clear is not allowed to return either).
      */
     fun clear() {
         synchronized(lock) {
@@ -130,7 +130,7 @@ class AgentMarkdownCache(
     }
 }
 
-/** 已经解析好的 markdown：直接交给渲染器，不用再等它解析一次。 */
+/** Already-parsed Markdown: hand it directly to the renderer without waiting for another parse. */
 class PreparsedMarkdownState(private val parsed: State.Success) : MarkdownState {
     private val flow = MutableStateFlow<State>(parsed)
     override val state: StateFlow<State> = flow.asStateFlow()

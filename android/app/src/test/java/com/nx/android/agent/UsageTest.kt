@@ -7,13 +7,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 用量：引擎写下的那些数，App 怎么读、怎么加。
+ * Usage: the figures written by the engine, and how the app reads and adds them.
  *
- * 数字全是引擎给的——App 只做加法，不自己估。
+ * All numbers come from the engine—the app only adds them and never estimates them.
  */
 class UsageTest {
 
-    /** 引擎给一条回答记的那份 usage。 */
+    /** The usage record the engine keeps for one response. */
     private fun usage(
         input: Long = 0L,
         output: Long = 0L,
@@ -31,7 +31,7 @@ class UsageTest {
         return json
     }
 
-    /** 一条回答：role 与它自己的 usage。 */
+    /** One response: its role and its own usage. */
     private fun assistant(usage: JSONObject?): JSONObject {
         val message = JSONObject().put("role", "assistant").put("content", "done")
         usage?.let { message.put("usage", it) }
@@ -60,7 +60,7 @@ class UsageTest {
 
     @Test
     fun `the session ledger gives the whole conversation`() {
-        // 引擎报的那本账：tokens 是四个分项，cost 是一个数
+        // The engine-reported ledger: tokens has four components, while cost is a single number
         val data = JSONObject()
             .put(
                 "tokens",
@@ -103,7 +103,7 @@ class UsageTest {
 
     @Test
     fun `the running run counts only what came after its last task`() {
-        // 尾巴里有两轮：上一轮跑完了，这一轮正在跑——只算后一轮
+        // The tail has two rounds: the previous one finished, this one is running — only the latter counts
         val usage = usageOfRunning(
             listOf(
                 user("first task"),

@@ -171,7 +171,7 @@ object CheatRepo {
                 val title = titleIdOf(path)
                 if (title == null) { unknown++; continue }
                 val text = z.getInputStream(e).use { it.readBytes().toString(Charsets.UTF_8) }
-                // 只有分辨率类的条目：这条不管用，不写
+                // Resolution-type entries only: this one has no effect, so don't write it
                 val kept = fileEntries(text).filterNot { isResolution(it.name) }
                 if (kept.isEmpty()) { skipped++; continue }
                 found["$title/${build.uppercase()}"] = kept.joinToString("") { it.text }

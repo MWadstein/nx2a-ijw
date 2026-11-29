@@ -9,17 +9,18 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * 接在手机上的手柄：枚举与热插拔。
+ * Gamepads attached to the phone: enumeration and hot-plug.
  *
- * 判据：不是虚拟设备，而且来源是手柄或摇杆（`SOURCE_GAMEPAD` / `SOURCE_JOYSTICK`）。
- * 虚拟设备要排掉 —— 小米手机上常驻一个 `uinput-xiaomi` 的虚拟输入设备，把它算成手柄，
- * 虚拟手柄就永远不出现。
+ * Criteria: not a virtual device, and the source is a gamepad or joystick (`SOURCE_GAMEPAD` / `SOURCE_JOYSTICK`).
+ * Virtual devices must be excluded — Xiaomi phones always have a `uinput-xiaomi` virtual input device, and counting
+ * it as a gamepad would mean the virtual gamepad never appears.
  *
- * 每一只还带一个档案键（PadProfileKey）：同一只手柄在换手机后还是这只。
+ * Each one also carries a profile key (PadProfileKey): the same physical gamepad is still the same one after
+ * switching phones.
  */
 object GamepadScan {
 
-    /** 一只手柄。 */
+    /** One gamepad. */
     data class Info(
         val id: Int,
         val name: String,
@@ -47,7 +48,7 @@ object GamepadScan {
         override fun onInputDeviceChanged(id: Int) = refresh()
     }
 
-    /** 开始盯着（游戏的进程里开一次）。 */
+    /** Start watching (started once in the game's process). */
     @Synchronized
     fun start(ctx: Context) {
         if (listener != null) return
@@ -77,8 +78,8 @@ object GamepadScan {
     }
 
     /**
-     * 列表可能落后于系统（手柄重连以后设备 id 变了，而热插拔的回调没赶上）：
-     * 有一个事件的设备不在列表里，就重扫一遍，把新列表发出去。
+     * The list can lag behind the system (after a gamepad reconnects its device id changes and the hot-plug callback
+     * misses it): if an event's device is not in the list, rescan and emit the new list.
      */
     @Synchronized
     fun refreshNow(ctx: Context) {
@@ -89,7 +90,7 @@ object GamepadScan {
         mutableDevices.value = scan(manager)
     }
 
-    /** 现在接着的手柄（直接扫一次，不靠监听）。 */
+    /** Gamepads attached now (a direct scan, not relying on listeners). */
     fun scan(ctx: Context): List<Info> {
         val im = ctx.getSystemService(InputManager::class.java) ?: return emptyList()
         return scan(im)
@@ -121,13 +122,13 @@ object GamepadScan {
         }
     }
 
-    /** 这只设备是手柄吗（不是虚拟设备，来源是手柄或摇杆）。 */
+    /** Whether this device is a gamepad (not virtual, source is gamepad or joystick). */
     fun isGamepad(device: InputDevice): Boolean =
         !device.isVirtual &&
             (device.sources and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD ||
                 device.sources and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK)
 
-    /** 系统给这只设备配了马达吗（蓝牙手柄常常没有，机身兜底）。 */
+    /** Whether the system has given this device a vibrator (Bluetooth gamepads often have none; the body is the fallback). */
     fun hasVibration(d: InputDevice): Boolean = try {
         if (Build.VERSION.SDK_INT >= 31) {
             d.vibratorManager.defaultVibrator.hasVibrator()

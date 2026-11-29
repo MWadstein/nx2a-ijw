@@ -17,12 +17,12 @@ import org.junit.Test
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 
-/** 占用统计的引擎：量一棵目录树、认内容变没变、决定要不要量、把结果存成 JSON */
+/** Engine for usage statistics: measure a directory tree, detect content changes, decide whether to measure, and save results as JSON */
 class StorageUsageTest {
 
     private fun tmpDir(): File = File.createTempFile("nx2a-usage", "").let { f -> f.delete(); f.mkdirs(); f }
 
-    /** 一棵假的目录树：几个文件、几个子目录 */
+    /** A fake directory tree: a few files and subdirectories */
     private class Tree {
         val root = File.createTempFile("nx2a-usage", "").let { f -> f.delete(); f.mkdirs(); f }
         fun file(name: String, bytes: Int): File = File(root, name).apply { writeBytes(ByteArray(bytes)) }
@@ -30,7 +30,7 @@ class StorageUsageTest {
         fun fileIn(dir: File, name: String, bytes: Int): File = File(dir, name).apply { writeBytes(ByteArray(bytes)) }
     }
 
-    // ---- 量一棵目录树 --------------------------------------------------------------------------------------
+    // ---- Measure a directory tree --------------------------------------------------------------------------------------
 
     @Test
     fun `the bytes and the file count add up`() = runBlocking<Unit> {
@@ -161,7 +161,7 @@ class StorageUsageTest {
         t.root.deleteRecursively()
     }
 
-    // ---- 内容变没变 ------------------------------------------------------------------------------------------
+    // ---- Whether content changed --------------------------------------------------------------------------------------
 
     @Test
     fun `the fingerprint follows the top of the tree`() {
@@ -194,9 +194,9 @@ class StorageUsageTest {
         t.root.deleteRecursively()
     }
 
-    // ---- 当天复用 -------------------------------------------------------------------------------------------
+    // ---- Reuse on the same day -----------------------------------------------------------------------------------------
 
-    /** 一个已经量过的清单：今天量的，指纹对得上 */
+    /** An already-measured manifest: measured today, with a matching fingerprint */
     private suspend fun measured(dir: File, bytes: Long): StorageUsage.Snapshot {
         val item = StorageUsage.Item(
             id = "0100000000010000",
@@ -388,7 +388,7 @@ class StorageUsageTest {
         t.root.deleteRecursively()
     }
 
-    // ---- 逐段发布：面板上的合计与各行必须永远对得上 ------------------------------------------------------
+    // ---- Incremental publication: panel totals and individual rows must always agree ------------------------------------
 
     @Test
     fun `the measurement is published step by step and every version is a new value`() = runBlocking<Unit> {
@@ -418,22 +418,22 @@ class StorageUsageTest {
             },
         )
 
-        // 两段始终都在清单上：没量的那段是「未统计」，不是从清单里消失
+        // Both segments always remain in the manifest: an unmeasured segment is "not counted", not removed from the manifest
         for (s in published) assertEquals(2, s.items[0].parts.size)
 
-        // 每一版都与上一版不同：界面才分得出「又进了一步」。曾经两版长得一模一样
-        // （发布出去的快照里挂着还在被改的列表），于是合计停在旧数上、各行却是新数。
+        // Every version differs from the previous one so the UI can tell "another step completed". They were once identical
+        // (the published snapshot still referenced a list being modified), leaving the total stale while individual rows were new.
         for (i in 1 until published.size) {
             assertNotEquals("version $i looks like the one before it", published[i - 1], published[i])
         }
 
-        // 合计随已量完的段累加：一段一段加上去，不是一次性跳到最终值
+        // The total accumulates completed segments: add them one by one rather than jumping straight to the final value
         val totals = published.map { s -> s.items.sumOf { item -> item.bytes } }
         assertEquals(0L, totals.first())
         assertEquals(300L, totals.last())
         for (i in 1 until totals.size) assertTrue("the total went down at $i", totals[i] >= totals[i - 1])
 
-        // 量完之后：两段都数到了
+        // After measurement: both segments have been counted
         val last = published.last()
         assertEquals(300L, last.items[0].bytes)
         assertEquals(StorageUsage.State.DONE, last.items[0].parts[0].state)
@@ -445,7 +445,7 @@ class StorageUsageTest {
     fun `a re-measure does not pass the old numbers off as the current ones`() = runBlocking<Unit> {
         val t = Tree()
         t.file("a.bin", 100)
-        val snapshot = measured(t.root, 100L)     // 上一轮量到的：100 字节
+        val snapshot = measured(t.root, 100L)     // Previous measurement: 100 bytes
         val published = mutableListOf<StorageUsage.Snapshot>()
 
         StorageUsage.scanAndSave(
@@ -459,7 +459,7 @@ class StorageUsageTest {
             },
         )
 
-        // 重新统计期间，旧数字不作数：合计从 0 起步，量出来多少是多少
+        // During a new scan, old figures do not count: the total starts at 0 and reflects only what has been measured
         assertEquals(0L, published.first().items[0].bytes)
         assertEquals(42L, published.last().items[0].bytes)
         t.root.deleteRecursively()
@@ -471,7 +471,7 @@ class StorageUsageTest {
         val work = File(t.root, "work").apply { mkdirs() }
         t.fileIn(work, "a.bin", 50)
         val cardPack = "/storage/FB9A-DC19/Android/data/x/files/ports/Game-data"
-        // 上一轮量过：那时卡在，两段都有数字
+        // Measured previously: the card was present then, and both segments had figures
         val item = StorageUsage.Item(
             id = "0100000000010000",
             name = "Game",
@@ -485,7 +485,7 @@ class StorageUsageTest {
             items = listOf(item.copy(fingerprint = fp)),
             scannedAt = System.currentTimeMillis(),
         )
-        // 现在卡不在了：卡上那段够不着（没有数字，也不是 0）
+        // The card is gone now: its segment is unreachable (no figure, not zero)
         val now = item.copy(
             fingerprint = fp,
             parts = listOf(
@@ -505,7 +505,7 @@ class StorageUsageTest {
             },
         )
 
-        // 够不着的那段无从比起：不该因此把工作区重量一遍（玩家每次进分区都要等它）
+        // An unreachable segment cannot be compared: do not remeasure the workspace because of it (the player would wait every time they open the storage section)
         assertEquals(0, calls.get())
         t.root.deleteRecursively()
     }
@@ -531,7 +531,7 @@ class StorageUsageTest {
         assertNotNull(kept)
         assertTrue("half a measurement is not 'measured today'", kept!!.interrupted)
 
-        // 下次进分区：重新量
+        // Next time the storage section is opened: measure again
         val calls = AtomicInteger()
         StorageUsage.scanAndSave(
             snapshot = kept!!,
@@ -546,7 +546,7 @@ class StorageUsageTest {
         t.root.deleteRecursively()
     }
 
-    // ---- 落盘与读回 -----------------------------------------------------------------------------------------
+    // ---- Persist and read back -----------------------------------------------------------------------------------------
 
     @Test
     fun `the snapshot survives the round trip`() {

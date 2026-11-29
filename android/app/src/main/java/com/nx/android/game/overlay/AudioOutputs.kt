@@ -5,24 +5,24 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 
 /**
- * 声音输出的设备：游戏的声音走哪一个（蓝牙耳机、USB 声卡……）。
+ * Audio output devices: which one the game's sound goes to (Bluetooth headphones, USB sound card…).
  *
- * 设备由系统给（AudioManager），宿主那边换过去即刻生效（Native.audioSet：共享的音频后端把在播的流停掉、
- * 在新设备上重启），不用重启游戏。这里的 0 是「跟随系统」——宿主那边也是 0（它不指定设备，让系统自己选）。
+ * Devices come from the system (AudioManager), and switching takes effect immediately on the host side (Native.audioSet: the shared audio backend stops the playing streams
+ * and restarts them on the new device), with no need to restart the game. 0 here is "follow the system" — 0 on the host side too (it specifies no device and lets the system choose).
  */
 
-/** 跟随系统：系统自己选声音走哪个设备。 */
+/** Follow the system: the system picks which device the sound goes to. */
 const val AUDIO_FOLLOW_SYSTEM = 0
 
-/** 一个输出设备：系统的 id（宿主认这个 id）、它是什么种类、系统给的名字。 */
+/** One output device: its system id (the host recognises this id), what kind it is, and the system-given name. */
 data class AudioOutput(val id: Int, val kind: AudioOutputKind, val productName: String?)
 
-/** 设备的种类：宿主只管换设备，词是 App 的事。 */
+/** The device's kind: the host only switches devices, the wording is the app's business. */
 enum class AudioOutputKind { SPEAKER, WIRED, BLUETOOTH, EXTERNAL }
 
 /**
- * 一个输出设备是什么种类：认不出来的不给（免得列一个说了也没用的设备）。
- * 上游的规则（AudioChoices.java）：扬声器、蓝牙（带产品名）、外接（HDMI / USB）。
+ * What kind an output device is: unrecognised ones are not offered (so a device that would say nothing useful is not listed).
+ * The upstream rule (AudioChoices.java): speaker, Bluetooth (with the product name), external (HDMI / USB).
  */
 fun audioOutputKind(type: Int): AudioOutputKind? = when (type) {
     AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> AudioOutputKind.SPEAKER
@@ -38,7 +38,7 @@ fun audioOutputKind(type: Int): AudioOutputKind? = when (type) {
     else -> null
 }
 
-/** 系统现在有的输出设备（插上耳机就多一个，所以每次打开抽屉都重读）。 */
+/** The output devices the system has right now (plugging in headphones adds one, so this is re-read every time the drawer opens). */
 fun audioOutputDevices(context: Context): List<AudioOutput> {
     val manager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return emptyList()
     return manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)

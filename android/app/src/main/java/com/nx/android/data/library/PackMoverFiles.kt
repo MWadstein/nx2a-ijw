@@ -6,45 +6,48 @@ import java.io.IOException
 import java.util.ArrayDeque
 
 /**
- * 把一个数据包搬到另一个卷（可移动卡上 App 自己的目录），或者搬回来。
+ * Move a data pack to another volume (the App's own directory on a removable card), or move it back.
  *
- * 搬移的规矩（和移植器建包时一样，datapack.build）：
- * - 先写半成品 `<名字>-data.partial`，写完再改名成正名——同卷改名是原子的，别人看不到半成品
- * - 写的时候逐个文件核对长度，累计文件数与字节数，跟源树对上了才算数（清单只数构建产物，
- *   玩过的包里还有日志、管线缓存这些运行时写的东西，所以核对的是源树本身）
- * - 落位成功之后才删源包；任何一步失败，源包原地不动
- * - 目标上已经有同名包时替换它，但把它里面的导出存档备份（saves/）留着
+ * Move rules (the same as when the porter builds a pack, datapack.build):
+ * - Write a partial file `<name>-data.partial` first, then rename it after completion—same-volume
+ *   renames are atomic, so nobody sees a half-written file.
+ * - Verify each file's length while copying, accumulate file and byte counts, and count the copy as
+ *   successful only when they match the source tree (the manifest counts build artifacts only;
+ *   played packs also contain runtime logs and pipeline caches, so the source tree itself is checked).
+ * - Delete the source pack only after the copy is in place; if any step fails, leave the source untouched.
+ * - Replace a same-named pack on the target, but preserve its exported save backups (saves/).
  *
- * 纯文件操作，不依赖 Android，测试跑在 JVM 上。
+ * Pure file operations with no Android dependency; tests run on the JVM.
  */
 object PackMoverFiles {
 
-    /** 进度多久报一次（每抄满这么多字节报一回）：太少界面刷不动，太多没意义 */
+    /** How often to report progress (after this many copied bytes): too small a value overloads the UI; too large adds no useful detail. */
     private const val CHUNK_REPORT = 4L * 1024 * 1024
 
-    /** 抄过去的文件数与字节数（两边各一份：副本与源树） */
+    /** Copied file count and byte count (one each for the copy and the source tree). */
     private data class Copied(val target: Count, val source: Count)
 
-    /** 文件数与字节数 */
+    /** File count and byte count. */
     private data class Count(val files: Int, val bytes: Long)
 
     /**
-     * 把 [pack] 搬到 [targetDir]（那个目录会新建）。
+     * Move [pack] to [targetDir] (which will be created).
      *
-     * 源包不在、目标卷不在、空间不够、复制中断，都不成：源包留着不动。
+     * A missing source pack, missing target volume, insufficient space, or interrupted copy all
+     * fail, leaving the source pack untouched.
      *
-     * @param onProgress 每抄完一个文件报一次进度（默认不报）
+     * @param onProgress Report progress after each copied file (no reports by default).
      */
     fun move(pack: File, targetDir: File, onProgress: (PackMover.Progress) -> Unit = {}): PackMover.Result {
         if (!pack.isDirectory) return PackMover.Result.fail("the pack is not there")
         val target = File(targetDir, pack.name)
         if (target.absolutePath == pack.absolutePath) return PackMover.Result.ok()
         val tmp = File(targetDir, pack.name + ".partial")
-        val keep = File(targetDir, pack.name + ".saves-keep")   // 旧包里的导出存档备份，替换时先挪出来
+        val keep = File(targetDir, pack.name + ".saves-keep")   // Exported save backup from the old pack, moved aside before replacement.
         try {
             targetDir.mkdirs()
             if (!targetDir.isDirectory) return PackMover.Result.fail("the target folder cannot be created")
-            // 旧包里的导出存档备份先挪出来（它不是构建的产物，是玩家的）
+            // Move the old pack's exported save backup aside first (it is not a build artifact; it belongs to the player).
             if (target.isDirectory) {
                 val exported = File(target, "saves")
                 if (exported.isDirectory) {
@@ -53,20 +56,20 @@ object PackMoverFiles {
                 }
             }
             tmp.deleteRecursively()
-            // 预扫：源树有多大（纯 stat，不读内容）——进度条要有分母
+            // Prescan: how large the source tree is (stat only, no content reads)—the progress bar needs a denominator.
             val total = measure(pack)
             onProgress(PackMover.Progress(0, total.files, 0L, total.bytes))
             val copied = copyTree(pack, tmp, total, onProgress)
             if (copied == null) {
-                tmp.deleteRecursively()          // 搬了一半：半成品不留
+                tmp.deleteRecursively()          // Halfway through the move: leave no partial file behind.
                 return PackMover.Result.fail("a file cannot be copied")
             }
-            // 核对：搬过去的树和源树一样（文件数与字节数）
+            // Verify that the copied tree matches the source tree (file and byte counts).
             if (copied.target.files != copied.source.files || copied.target.bytes != copied.source.bytes) {
                 tmp.deleteRecursively()
                 return PackMover.Result.fail("the copy does not match the pack")
             }
-            // 落位：旧的删掉，半成品改名成正名
+            // Finalize: delete the old pack and rename the partial file to its final name.
             target.deleteRecursively()
             if (!tmp.renameTo(target)) {
                 tmp.deleteRecursively()
@@ -88,7 +91,7 @@ object PackMoverFiles {
         }
     }
 
-    /** 一棵树有多大（纯 stat：只数文件与字节，不读内容） */
+    /** Size of a tree (stat only: count files and bytes without reading contents). */
     private fun measure(src: File): Count {
         var files = 0
         var bytes = 0L
@@ -108,14 +111,15 @@ object PackMoverFiles {
     }
 
     /**
-     * 把一棵树抄过去：逐个文件核对长度。
-     * 返回 null 是成功；一句话是失败的原因。
+     * Copy a tree, verifying each file's length.
+     * null means success; a string is the reason for failure.
      *
-     * 数的是两边：源树与副本。清单（nx2a-data.json）算在里面——它是包里的一份文件，
-     * 而玩过的包里还有宿主写的日志、Vulkan 管线缓存、玩家改过的设置（清单里没有它们）。
+     * Count both sides: the source tree and the copy. The manifest (nx2a-data.json) is included—it is
+     * a file in the pack, while played packs also contain host-written logs, Vulkan pipeline caches,
+     * and player-modified settings (none of which are in the manifest).
      *
-     * 进度按**块**报，不只按文件：一个包可能就是一个 6 GB 的单文件（data.cpk），
-     * 按文件报的话进度条会一直卡在 0%，看着像死了。
+     * Progress is reported per **chunk**, not just per file: a pack may be a single 6 GB file
+     * (data.cpk), and file-only reporting would leave the progress bar at 0%, looking frozen.
      */
     private fun copyTree(src: File, dst: File, total: Count, onProgress: (PackMover.Progress) -> Unit): Copied? {
         dst.mkdirs()
@@ -134,7 +138,7 @@ object PackMoverFiles {
                     stack.addLast(child)
                 } else {
                     out.parentFile?.mkdirs()
-                    // 这个文件已经抄了多少（每 4 MB 报一次，太多的话界面刷不动）
+                    // How many bytes of this file have been copied (report every 4 MB; more often and the UI cannot keep up).
                     var inFile = 0L
                     val ok = copyFile(child, out) { copied ->
                         inFile = copied
@@ -147,14 +151,14 @@ object PackMoverFiles {
                 }
             }
         }
-        // 源树是预扫时数的：副本要与它一样
+        // The source tree was counted during the prescan; the copy must match it.
         return Copied(Count(files, bytes), total)
     }
 
     /**
-     * 抄一个文件，抄完核对长度。
+     * Copy one file and verify its length afterward.
      *
-     * @param onChunk 每抄满一段就报这个文件已经抄了多少字节（用来显示进度）
+     * @param onChunk After each copied chunk, report how many bytes of this file have been copied (for progress display).
      */
     private fun copyFile(src: File, dst: File, onChunk: (Long) -> Unit = {}): Boolean {
         try {

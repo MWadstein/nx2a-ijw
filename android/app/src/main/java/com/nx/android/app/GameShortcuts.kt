@@ -12,9 +12,11 @@ import com.nx.android.R
 import com.nx.android.domain.Ported
 
 /**
- * 游戏的桌面快捷方式（pin shortcut）：id 稳定（game-<title ID 小写>），重复发送更新同一个图标而不产生
- * 重复；只带 title ID，点击时重新解析——包挪到存储卡、卡拔插、库重扫都不影响它（身份是 title ID 不是路径）。
- * 点击落在 MainActivity 的自定义 action 上，与库页卡片走同一扇门。
+ * Desktop shortcut for a game (pin shortcut): the ID is stable (game-<lowercase title ID>), so repeated requests
+ * update the same icon instead of creating duplicates; it carries only the title ID and resolves it again on click—moving
+ * the package to a storage card, removing and reinserting the card, or rescanning the library does not affect it
+ * (its identity is the title ID, not the path).
+ * Clicks go to MainActivity's custom action, through the same door as library-page cards.
  */
 object GameShortcuts {
 

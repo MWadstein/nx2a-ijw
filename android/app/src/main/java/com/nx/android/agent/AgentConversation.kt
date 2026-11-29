@@ -33,7 +33,7 @@ class AgentConversation {
     /** The assistant message the running turn's events land in. */
     private var draftId: Long? = null
 
-    /** 轮外那一段（主 Agent 自己写下的话）落在哪条消息里。 */
+    /** Which message holds the aside the main Agent writes outside a turn. */
     private var followUpId: Long? = null
 
     /** Another conversation answers from here on: the history is the new one. */
@@ -67,18 +67,18 @@ class AgentConversation {
             is AgentEvent.TurnDone -> finishTurn(event.assistantText, event.tokens)
             is AgentEvent.Failed -> fail(event.reason)
             is AgentEvent.Notification -> addNotification(event.notification)
-            // 上下文占用不是对话的事：那是持有者那边的账
+            // Context usage is not a conversation concern: it is tracked by the owner.
             is AgentEvent.UsageUpdated -> Unit
-            // 轮外的那一段自己走 followUp
+            // The aside follows followUp on its own.
             is AgentEvent.FollowUp -> Unit
         }
     }
 
     /**
-     * 轮外的一个事件：主 Agent 在没有玩家提问的时候写下的那段下文。
+     * An event outside a turn: the continuation the main Agent writes without a player question.
      *
-     * 它落在自己的消息里（不混进上一轮的回答）——那段话是子 Agent 跑完之后才有的，
-     * 玩家看到的是一条新的消息。
+     * It goes in its own message (not mixed into the previous turn's answer)—that text only exists after the subagent finishes,
+     * so the player sees a new message.
      */
     fun followUp(event: AgentEvent) {
         when (event) {
@@ -94,7 +94,7 @@ class AgentConversation {
             is AgentEvent.FollowUp -> {
                 val id = followUpId
                 if (id != null) {
-                    // 已经流出来的字留着；没流出来（App 刚起来）就用这一份完整的
+                    // Keep text that has already streamed; if none has (the App just started), use this complete version.
                     update(id) { m ->
                         withCaseStatus(
                             m.copy(text = if (m.text.isBlank()) event.text else m.text, tokens = event.tokens)
@@ -111,7 +111,7 @@ class AgentConversation {
         }
     }
 
-    /** 轮外那一段的草稿：它的第一条消息。 */
+    /** Draft of the aside: its first message. */
     private fun followUpDraft(): AgentMessage {
         val id = followUpId
         val last = messages.lastOrNull()
@@ -125,13 +125,13 @@ class AgentConversation {
     /** The streamed words join the answer being written. */
     fun appendText(text: String) {
         if (text.isEmpty()) return
-        // 轮次已经结束就不该再补字：那样会凭空多出一条"幽灵回答"
+        // Once the turn has ended, no more text should be appended: doing so would create a spurious "ghost response".
         if (!running && draftId == null) return
         val id = draft().id
         update(id) { it.copy(text = it.text + text) }
     }
 
-    /** 思考过程也落在这一轮的回答里：折起来的那一段。 */
+    /** The thinking process also belongs in this turn's response: the collapsed section. */
     fun appendThinking(text: String) {
         if (text.isEmpty()) return
         if (!running && draftId == null) return
@@ -180,9 +180,9 @@ class AgentConversation {
     }
 
     /**
-     * 助手自己发的案例状态：正文里那个块剥掉，状态挂在消息上。
+     * Case status posted by the assistant itself: strip the block from the body and attach the status to the message.
      *
-     * 只有助手的话里才有这个块——玩家的消息不动，助手的消息没有这个块就原样留着。
+     * Only assistant messages have this block—player messages are untouched, and assistant messages without it are left as-is.
      */
     private fun withCaseStatus(message: AgentMessage): AgentMessage {
         if (message.role != AgentRole.ASSISTANT || message.text.isBlank()) return message

@@ -115,7 +115,7 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_TAB = "tab"   // the notification's tap lands on the builds page
         const val EXTRA_BUILD_ID = "buildId"
 
-        /** 十字键帽推到底才算方向（帽子只有 -1/0/1，门槛比摇杆低）。 */
+        /** A D-pad direction counts only when the hat is fully deflected (the hat is -1/0/1, so its threshold is lower than the joystick's). */
         const val HAT_THRESHOLD = 0.5f
 
         private val LAYOUT_PROMPT_STEPS = intArrayOf(
@@ -126,11 +126,11 @@ class MainActivity : ComponentActivity() {
         )
         private const val LAYOUT_PROMPT_HOLD_MS = 1_000L
 
-        /** SIGKILL：App 收尾时自己杀的游戏进程（正常结束，不是闪退）。 */
+        /** SIGKILL: the game process killed by the App itself during shutdown (a normal exit, not a crash). */
         private const val SIGNALED_KILL = 9
-        /** SIGTERM：礼貌终止请求（宿主自己优雅退出成 0，不是闪退）。 */
+        /** SIGTERM: a polite termination request (the host exits cleanly with 0 on its own, not as a crash). */
         private const val SIGNALED_TERM = 15
-        /** 宿主给游戏自己的致命 Break 留的退出码（hle_svc.c）：屏幕上有报错，玩家需要知道。 */
+        /** Exit code reserved by the host for the game's own fatal Break (hle_svc.c): an error is shown on screen, and the player needs to know. */
         private const val EXIT_GAME_FATAL = 42
     }
 
@@ -153,26 +153,26 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var agentSetup: AgentSetup
     @Inject lateinit var agentGate: AgentGate
     @Inject lateinit var agentInstaller: AgentInstaller
-    /** 攻关档案的导出：打包器在环境里跑 */
+    /** Export a case history: the packager runs in the environment. */
     @Inject lateinit var exporter: GamespecExporter
-    /** 助手的会话：整个 App 一份——首页的抽屉、竖屏的聊天页与游戏里的抽屉看的都是它 */
+    /** Assistant session: one for the entire App—the home drawer, portrait chat page, and in-game drawer all view it. */
     @Inject lateinit var agentConversation: AgentConversationState
-    /** 页面状态快照：助手想知道玩家此刻在哪一局，就读它 */
+    /** Page state snapshot: the assistant reads this to find out which game the player is currently playing. */
     @Inject lateinit var pageState: PageStateStore
 
-    /** 界面语言：toast 与分享面板的标题从这里取词 */
+    /** UI language: the source of toast text and the sharing panel title. */
     /** Which tab the screen opens on (the notification's tap says the builds page) */
     var launchTab = 0
     private var launchBuildId by mutableStateOf("")
 
-    /** 手柄中心（首页顶栏的入口）：档案跟游戏共用同一个文件 */
+    /** Controller center (entry in the home top bar): profiles are shared with the game in the same file. */
     private val padController by lazy { PadCenterController.forContext(this) }
 
-    /** 导入或清除了金手指：这个数一变，设置页那一行跟着重画 */
+    /** Cheats imported or cleared: when this count changes, the row in Settings is redrawn. */
     private var cheatsChanged by mutableStateOf(0)
 
-    /** 首页的手柄中心开着吗（开着的时候手柄的键不进库页，只进示波与抓键）。
-     *  这一份是**唯一**的那份：分发层（dispatchKeyEvent）与页面读的都是它。 */
+    /** Is the controller center open on the home screen? (While open, controller buttons go only to the oscilloscope and key capture, not to the library page.)
+     *  This is the **only** copy: both the dispatch layer (dispatchKeyEvent) and the page read it. */
     var padCenterOpen by mutableStateOf(false)
 
     private data class PendingLaunch(val ported: Ported, val name: String, val rebuild: Boolean)
@@ -190,11 +190,11 @@ class MainActivity : ComponentActivity() {
      *  the orientation collector in onCreate reads it. The side panel does not count — it is landscape. */
     private var agentFullOpen by mutableStateOf(false)
 
-    /** 摇杆与十字键帽各自的边沿状态：推到底发一次，回中才复位。 */
+    /** Edge states for the joystick and D-pad hat: emit once when fully deflected, and reset only when centered. */
     private val hatEdge = NavEdge(HAT_THRESHOLD)
     private val stickEdge = NavEdge()
 
-    /** 上一次那个游戏闪退了：弹框把那三条路摆出来（重新构建 / 重新移植 / 反馈） */
+    /** The last game crashed: the dialog offers three options (Rebuild / Port again / Feedback). */
     private var crash by mutableStateOf<CrashReport?>(null)
 
     /** The last game ran on the device driver instead of the one its pack names: tell the player, not just the log */
@@ -202,7 +202,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // 全屏沉浸：内容铺满整块屏幕，系统栏隐藏（下滑临时呼出）
+        // Full-screen immersive mode: content fills the entire screen and the system bars are hidden (pull down to reveal them temporarily).
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowCompat.getInsetsController(window, window.decorView).apply {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -210,7 +210,7 @@ class MainActivity : ComponentActivity() {
         }
         onboarding.storageOk = storageGranted()
         onboarding.batteryOk = batteryUnrestricted()
-        GamepadScan.start(this)   // 顶栏的手柄入口要知道有几只手柄接着
+        GamepadScan.start(this)   // The controller entry in the top bar needs to know how many controllers are connected.
         launchTab = intent?.getIntExtra(EXTRA_TAB, 0) ?: 0
         launchBuildId = intent?.getStringExtra(EXTRA_BUILD_ID).orEmpty()
         if (!prefs.bool(PrefsStore.OB_COMPLETED)) onboarding.open()
@@ -220,10 +220,10 @@ class MainActivity : ComponentActivity() {
             .forEach(portCompletionCoordinator::complete)
         if (port.phase == PortPhase.INTERRUPTED)
             port.history.firstOrNull { it.phase == PortPhase.INTERRUPTED }?.let(portCompletionCoordinator::complete)
-        // 游戏在跑：游戏页是这个任务里压在库页上面的那一页——先把它顶到前面，再画库页（库页画在它下面，
-        // 玩家看不见，但游戏结束后它就在那儿）。冷启动问一次进程：`:play` 活着就把游戏页顶回去。
+        // A game is running: its page is above the library page in this task—bring it to the front before drawing the library page (which is drawn below it,
+        // invisible to the player but already there when the game ends). On cold start, check the process once: if `:play` is alive, bring the game page back to the front.
         if (isLauncherEntry(intent) && player.processAlive(this)) GameActivity.resume(this)
-        // 桌面快捷方式的点击（冷启动这一条）：与库页卡片走同一扇门
+        // Desktop shortcut click (the cold-start case): uses the same entry point as a library card.
         if (intent?.action == GameShortcuts.ACTION) {
             intent.getStringExtra(GameShortcuts.EXTRA_TITLE_ID)?.let { onShortcut(it) }
         }
@@ -274,9 +274,9 @@ class MainActivity : ComponentActivity() {
             drivers.ensureShipped()
             drivers.refresh()
         }
-        // 有没有新版本：冷启动查一次，查不到就安静地过去（引导没走完的第一次启动不查）。
-        // 它自己开线程（协程），所以不跟上面那条工具刷新挤在一起：那边出了岔子（未捕获的异常会
-        // 杀掉整个进程），也不能把这一查一起带走。
+        // Is there a new version? Check once on cold start and skip quietly if unavailable (skip the first launch until onboarding is complete).
+        // It starts its own thread (coroutine), so it does not compete with the tool refresh above: a problem there (an uncaught exception will
+        // kill the entire process) must not take this check down with it.
         if (prefs.bool(PrefsStore.OB_COMPLETED)) update.checkQuietly()
     }
 
@@ -287,11 +287,11 @@ class MainActivity : ComponentActivity() {
         storageOk = { onboarding.storageOk },
         onSetKeys = { prefs.writeKeys(it); envCheck.refresh() },
         onStartPort = { file, cfg ->
-            // 没有「所有文件访问」权限就读不到游戏文件（重装 App 后会掉）：移植会死在半个 Python 栈里，先说清楚
+            // Without the "All files access" permission, game files cannot be read (this permission is lost after reinstalling the App). Porting would fail halfway through the Python stack, so make this clear up front.
             if (port.running) {
                 toast(locale.str(R.string.runtime_busy))
             } else if (file.canRead()) {
-                // 落位跟着这个游戏的数据包走：它在可移动卡上，新包就建在那儿（内部存储的那份不动）
+                // The install location follows this game's data package: if it is on a removable card, the new package is created there (the copy in internal storage stays put).
                 val packDir = library.packDirOf(file)?.absolutePath
                 PortService.start(this, file.absolutePath, prefs.keys,
                                   cfg.touch, cfg.fps60, cfg.experimental, cfg.aliasHeadroom,
@@ -303,13 +303,13 @@ class MainActivity : ComponentActivity() {
         },
         onCancelPort = { PortService.cancel(this) },
         onRun = { pack, name -> runGate(pack, name) },
-        // 攻关修好了之后「去跑一下」：按 title ID 找到那一局，走同一扇门
+        // "Try it now" after a case is fixed: find that game by title ID and use the same entry point.
         onRunByTitleId = { titleId ->
             val ported = library.games.firstOrNull { it.titleId.equals(titleId, ignoreCase = true) }?.pack
             if (ported == null) toast(locale.str(R.string.lib_artifact_missing))
             else runGate(ported.pack, ported.name)
         },
-        // 闪退之后的「重新构建」：重建运行库再进一次游戏（门还是那一扇）
+        // "Rebuild" after a crash: rebuild the runtime and launch the game again (through the same door).
         onRunRebuild = { pack, name -> runGate(pack, name, rebuild = true) },
         onSendToDesktop = { e ->
             val ported = e.pack
@@ -321,23 +321,23 @@ class MainActivity : ComponentActivity() {
         onToast = { toast(it) },
         version = { versionName() },
         keys = { prefs.keys },
-        // 固件：整机级的一份，导入 zip 解到 App 的私有目录（可选项）
-        // 名字取自 envCheck 那份状态：导入或清除之后，这一行立刻跟着变（普通读 prefs 不会刷新界面）
+        // Firmware: one device-wide copy, imported from a zip and extracted to the App's private directory (optional).
+        // The name comes from the envCheck state: this row changes immediately after an import or clear (an ordinary prefs read does not refresh the UI).
         firmware = { envCheck.firmwareName },
         onImportFirmware = { zip -> importFirmware(zip) },
-        // 金手指：社区的 Atmosphère 文件，玩家导入一个 zip（App 不带）
+        // Cheats: community Atmosphère files imported by the player as a zip (not bundled with the App).
         cheatGames = { cheatGames() },
         cheatFiles = { cheatFiles() },
         onImportCheats = { zip -> importCheats(zip) },
         onClearCheats = { clearCheats() },
-        // 游戏档案：玩家导入的档案包（App 不带档案），导入的是 App 私有目录里的那一份
+        // Game profiles: profile packages imported by the player (the App does not bundle profiles); the imported copy is in the App's private directory.
         onImportProfiles = { zip -> importProfiles(zip) },
         onClearFirmware = {
             firmwareRepo.clear()
             envCheck.refresh()   // the chip's colour follows it at once
             toast(locale.str(R.string.fw_cleared))
         },
-        // 文件管理器能不能看见 App 的私有目录（运行时、存档、日志）。文档提供器自己读这份设置。
+        // Whether the file manager can see the App's private directory (runtime files, saves, logs). The document provider reads this setting itself.
         fileProvider = { prefs.bool(PrefsStore.FILE_PROVIDER, true) },
         onSetFileProvider = { on -> prefs.put(PrefsStore.FILE_PROVIDER, on) },
         // The save root is the one folder the guest and the library panel use; no copy, no fallback.
@@ -392,8 +392,8 @@ class MainActivity : ComponentActivity() {
     )
 
     /**
-     * 导入固件包：解压到 App 的私有目录（后台线程，340 MB 的包要十几秒）。
-     * 解的是模拟器那种固件包（zip 根下一堆 .nca）；解压后的那份就是移植器要的「系统内容文件夹」。
+     * Import a firmware package: extract it to the App's private directory (on a background thread; a 340 MB package takes tens of seconds).
+     * This is an emulator-style firmware package (a zip with many .nca files at its root); the extracted copy is the "system content folder" required by the porter.
      */
     private fun importFirmware(zip: File) {
         if (!zip.isFile) { toast(locale.str(R.string.fw_import_failed, zip.name)); return }
@@ -407,9 +407,9 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * 导入金手指包：社区的 Atmosphère 文件（App 不带，玩家从社区仓库或论坛上拿 zip）。
-     * 解到 App 自己的目录（files/cheats/<title ID>/<build ID>.txt），抽屉里那个游戏就有金手指了。
-     * 分辨率类的条目不要（App 有自己的渲染比例），只有分辨率的文件不写。
+     * Import a cheat pack: community Atmosphère files (not bundled with the App; players get a zip from a community repository or forum).
+     * Extract it to the App's own directory (files/cheats/<title ID>/<build ID>.txt), and that game will have cheats in its drawer.
+     * Skip resolution-related entries (the App has its own rendering scale); do not write a file containing only resolution changes.
      */
     private fun importCheats(zip: File) {
         if (!zip.isFile) { toast(locale.str(R.string.cheats_import_failed, zip.name)); return }
@@ -428,7 +428,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** 忘掉导入的金手指：App 私有目录里的那一份删掉（游戏里的那些也不再有） */
+    /** Forget imported cheats: delete the copy in the App's private directory (the in-game cheats will also be gone). */
     private fun clearCheats() {
         CheatRepo.root(filesDir).deleteRecursively()
         AppLog.line("cheats: the imported cheats were removed")
@@ -436,9 +436,9 @@ class MainActivity : ComponentActivity() {
         cheatsChanged++
     }
 
-    /** 导入过的金手指：几个游戏、几个文件（设置页那一行） */
+    /** Imported cheats: number of games and files (the row in Settings). */
     private fun cheatGames(): Int {
-        cheatsChanged            // 导入或清除之后这一行要重画
+        cheatsChanged            // Redraw this row after an import or clear.
         return CheatRepo.root(filesDir).listFiles()?.count { it.isDirectory } ?: 0
     }
 
@@ -450,8 +450,8 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * 导入游戏档案包：App 不带档案（几百 MB 的着色器表），玩家导入一份，移植器在自己的目录里找到它们。
-     * 导入是移植器做的（它知道档案包的格式），App 只把包放进自己的目录（客机进程看不见手机的存储）。
+     * Import a game profile package: the App does not bundle profiles (hundreds of MB of shader tables); the player imports one, and the porter finds the profiles in its own directory.
+     * The import is performed by the porter (which knows the package format); the App only places the package in its own directory (the client process cannot see the phone's storage).
      */    private fun importProfiles(zip: File) {
         if (!zip.isFile) { toast(locale.str(R.string.profiles_import_failed, zip.name)); return }
         envCheck.importProfiles(zip) { ok, message ->
@@ -462,17 +462,17 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * 门：解析 → busy → START / RESUME / REFUSE。卡片、详情面板、桌面快捷方式都走这一条路，
-     * 同一个游戏从哪个入口进来结果都一样。
+     * Gate: parse → busy → START / RESUME / REFUSE. Cards, the details panel, and desktop shortcuts all take this path,
+     * so the result is the same regardless of how the same game is opened.
      *
-     * @param rebuild 重建运行库再开（闪退后的「重新构建」）：门还是那一扇，只是游戏页多了一件差事
+     * @param rebuild Rebuild the runtime and launch again ("Rebuild" after a crash): the same door, with one extra task for the game page
      */
     private fun runGate(pack: File, name: String, rebuild: Boolean = false) {
         LibraryFileScanner.portFromPack(pack)?.let { ported ->
             when (LibraryLogic.launchDecision(player.processAlive(this), player.currentTitleId(), ported.titleId)) {
-                // 跑的正是这一个：带回前台，不重启
+                // This is the running game: bring it to the foreground without restarting it.
                 LaunchDecision.RESUME -> GameActivity.resume(this)
-                // 跑的是别的：把在跑的那个带回前台 + 说明，被点的这个不起
+                // A different game is running: bring that one to the foreground and explain; do not launch the one that was tapped.
                 LaunchDecision.REFUSE -> {
                     GameActivity.resume(this)
                     toast(if (player.currentName().isBlank()) locale.str(R.string.runtime_busy)
@@ -485,26 +485,26 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * 桌面快捷方式的点击（冷启动落在 onCreate，热启动落在 onNewIntent）：与库页卡片走同一扇门。
-     * 解析先按记住的包路径验证一次（库的记忆）——命中只是一次文件验证，不等全量扫描；没命中再等
-     * 库首次扫描完成（仿 launchTab 的等待）。扫完还没有，这个游戏就不在了（图标已置灰的路径）。
+     * Desktop shortcut click (onCreate on cold start, onNewIntent on hot start): uses the same entry point as a library card.
+     * Resolution first validates the remembered package path (the library's memory)—a hit is just one file check, not a full scan; on a miss, wait for
+     * the library's initial scan to finish (mirroring launchTab's wait). If it is still absent after the scan, the game is gone (the path for a dimmed icon).
      */
     private fun onShortcut(titleId: String) {
         if (resolveShortcutByMemory(titleId)) { if (!isTaskRoot) finish(); return }
         lifecycleScope.launch {
             val games = snapshotFlow { library.scanning to library.games }
-                .filter { (scanning, games) -> scanning || games.isNotEmpty() }   // 扫描中，或已经有卡
-                .map { (scanning, games) -> if (scanning) null else games }        // 扫描结束后交出结果
+                .filter { (scanning, games) -> scanning || games.isNotEmpty() }   // A scan is in progress, or the card already exists.
+                .map { (scanning, games) -> if (scanning) null else games }        // Publish the result after the scan finishes.
                 .filterNotNull()
                 .first()
             val hit = games.firstOrNull { it.titleId.equals(titleId, ignoreCase = true) }?.pack
             if (hit != null) runGate(hit.pack, hit.name)
             else toast(locale.str(R.string.shortcut_disabled))
-            if (!isTaskRoot) finish()   // 叠在游戏页上面的那份多余实例退掉：任务里还是 游戏页 > 库页
+            if (!isTaskRoot) finish()   // Remove the redundant instance stacked above the game page: the task remains Game page > Library page.
         }
     }
 
-    /** 按记住的包路径验证一次（不等库扫描）：命中就过门 */
+    /** Validate once using the remembered package path (without waiting for a library scan): a hit passes the gate. */
     private fun resolveShortcutByMemory(titleId: String): Boolean {
         val path = try { prefs.json(PrefsStore.LIB_PACKS).optString(titleId.uppercase()) } catch (_: Exception) { "" }
         if (path.isEmpty()) return false
@@ -617,8 +617,8 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * 门放行的 START：占用检查（构建占用着流水线）→ 账本标记（fail-safe 断言住在这里）→ 把包交给
-     * 游戏页。宿主的指纹检查与运行库重建都发生在游戏页自己的 prepare 里（旧版宿主在那儿就地重建）。
+     * START approved by the gate: busy check (the build occupies the pipeline) → ledger mark (the fail-safe assertion goes here) → hand the package to
+     * the game page. The host's fingerprint check and runtime rebuild both happen in the game page's own prepare (the legacy host rebuilt in place there).
      */
     private fun launchStart(ported: Ported, name: String, rebuild: Boolean = false) {
         if (port.running) {
@@ -626,7 +626,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         prefs.put(PrefsStore.PLAYER_LAST_START, System.currentTimeMillis().toString())
-        player.markLaunched(ported.titleId, name)   // 冷启动读回的身份（进程活着时它就是答案）
+        player.markLaunched(ported.titleId, name)   // Identity loaded on cold start (it is the answer while the process is alive).
         Player.run(this, ported, name, rebuild, sessionPads = padController.sessionProfiles()) { ok ->
             if (!ok) toast(locale.str(R.string.main_cannot_run_no_host, ported.pack.name) + "\n" + locale.str(R.string.runtime_play_failed))
         }
@@ -641,13 +641,13 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         onboarding.storageOk = storageGranted()   // the permission may have been given in the background
         onboarding.batteryOk = batteryUnrestricted()   // so may the battery exemption
-        // 回到前台：顶栏胶囊的两个事实重读一遍（玩家可能在后台改了文件）
+        // Returning to the foreground: reread the two facts in the top-bar pill (the player may have changed files in the background).
         envCheck.refresh()
-        // 回到库页：卡片重扫一遍（游戏页的 prepare 会在背后升级包）
+        // Returning to the library page: rescan the cards (the game page's prepare upgrades packages behind the scenes).
         library.rescan()
         if (Build.VERSION.SDK_INT >= 30) {
             val started = prefs.str(PrefsStore.PLAYER_LAST_START).toLongOrNull() ?: 0L
-            // 崩溃检测也问账本：processAlive() 是账本给全 app 的同步出口（账本之外没有第二处进程判断）
+            // Crash detection also consults the ledger: processAlive() is the ledger's synchronous interface for the entire app (there is no second process check outside the ledger).
             if (started > 0 && !player.processAlive(this)) {
                 val manager = getSystemService(ActivityManager::class.java)
                 val exits = runCatching {
@@ -661,11 +661,11 @@ class MainActivity : ComponentActivity() {
                 }?.pack?.pack
                 if (exits.isNotEmpty()) {
                     prefs.put(PrefsStore.PLAYER_LAST_START, null)
-                    // 闪退的不是 toast 能说清的：弹框把三条路摆出来——重新构建、重新移植、反馈
+                    // A crash cannot be explained by a toast: show a dialog with three options—Rebuild, Port again, Feedback.
                     // The host's own crash/fallback line goes in too: the full backtrace stays in the log.
                     crash = CrashReport(player.currentTitleId(), player.currentName(),
                         packDir?.let(GameLog::reasonsInPack).orEmpty())
-                    // 这局的档案记一笔：出事时只有 app 在场，玩家的「它又崩了」得有地方落
+                    // Record this in the case history: when something goes wrong, only the App is present, and the player's "it crashed again" needs somewhere to go.
                     Gamespec.appendEvent(
                         paths.nxHome,
                         player.currentTitleId(),
@@ -686,17 +686,17 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * 这是不是一次闪退：Android 记的那条退出理由说了算。
+     * Is this a crash? Android's recorded exit reason is decisive.
      *
-     * 宿主自己接住信号后走 _exit(128+sig)（dm/host/crash.c），系统只看到「自己退出」——退出码 >= 128
-     * 同样是闪退（真机上抓到的就是这种：EXIT_SELF + 139 = 128+SIGSEGV）。
-     * 游戏自己撞上 SDK 的致命 Break 时宿主退的是 42（hle_svc.c）：那是游戏自己的报错，屏幕上本该有
-     * 提示——这里把它算成闪退，好让玩家看到「重新构建 / 重新移植 / 反馈」那三条路。
+     * After the host catches a signal itself, it calls _exit(128+sig) (dm/host/crash.c), so the system sees only "exited itself"—an exit code >= 128
+     * is also a crash (this is what is observed on real devices: EXIT_SELF + 139 = 128+SIGSEGV).
+     * When a game hits a fatal SDK Break, the host exits with 42 (hle_svc.c): that is the game's own error, and a message should appear on screen—
+     * it is counted as a crash here so the player sees the three options "Rebuild / Port again / Feedback".
      *
-     * 不算闪退的：App 自己收尾时杀的那次是 SIGKILL（9）；SIGTERM（15）是礼貌终止（宿主装了自己的
-     * 优雅退出，出来的是 EXIT_SELF 0），排除它只兜住那扇门还没装好的窗口期；系统内存不够杀的那次
-     * 记的是 REASON_LOW_MEMORY，根本走不到这里。后台被杀（LOW_MEMORY）与卡死被 ANR 杀同样不算：
-     * 「重新构建」救不了内存和挂死。
+     * Not crashes: the SIGKILL (9) issued by the App itself during shutdown; SIGTERM (15) is a polite termination (the host installs its own
+     * graceful exit, producing EXIT_SELF 0), and excluding it only covers the window before that handler is installed; a system low-memory kill
+     * is recorded as REASON_LOW_MEMORY and never reaches this code. A background kill (LOW_MEMORY) and an ANR kill after a freeze likewise do not count:
+     * "Rebuild" cannot fix memory exhaustion or a hang.
      */
     private fun isCrash(reason: Int, status: Int): Boolean = when (reason) {
         ApplicationExitInfo.REASON_CRASH, ApplicationExitInfo.REASON_CRASH_NATIVE -> true
@@ -706,8 +706,8 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * 手柄中心开着：手柄的键只进示波，不进库页（库页的按钮不该被手柄按到）。
-     * Back 不在这里管：面板自己收（Compose 的 BackHandler）。
+     * Controller center open: controller buttons go only to the oscilloscope, not to the library page (they must not activate library buttons).
+     * Back is not handled here: the panel handles it itself (Compose's BackHandler).
      */
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
         if (layoutPromptDismissDeviceId >= 0 &&
@@ -783,13 +783,13 @@ class MainActivity : ComponentActivity() {
             }
             return true
         }
-        // 手柄中心开着：手柄设备的键只进示波，不进库页。
-        // 判据是「这个事件来自手柄设备」，不是「keyCode 是不是手柄键」：有的 ROM 会把
-        // 手柄的 B 键再发一个 BACK（小米就是这样），漏下去就把中心关了。
-        // 导航条与手势的 Back 不是手柄设备：它们照旧走（BackHandler 关中心）。
+        // Controller center open: keys from controller devices go only to the oscilloscope, not to the library page.
+        // The criterion is "this event came from a controller device," not "is keyCode a controller button": some ROMs
+        // also emit BACK when the controller's B button is pressed (Xiaomi does this); letting it through would close the center.
+        // Back from the navigation bar or gestures is not from a controller device: it continues as usual (BackHandler closes the center).
         if (padCenterOpen && isGamepad(e.deviceId)) {
             if (GamepadScan.devices.value.none { it.id == e.deviceId }) GamepadScan.refreshNow(this)
-            // 认上报方式时，这一下是「测量」，不是按键：不进示波
+            // While learning the reporting mode, this is a "measurement," not a button press: do not send it to the oscilloscope.
             if (padController.probing) {
                 AppLog.line("pad: a key while the probe waits: device=${e.deviceId} scan=${e.scanCode} key=${e.keyCode}")
             }
@@ -797,18 +797,18 @@ class MainActivity : ComponentActivity() {
             PadTestInput.onKey(e) { deviceId, scan, key -> padController.resolveTarget(deviceId, scan, key) }
             return true
         }
-        // 手柄的键 → 界面导航：库页因此能用手柄选游戏、打开与关掉配置面板。
+        // Controller buttons → UI navigation: the library page can therefore be used with a controller to select games and open or close the configuration panel.
         val nav = navKeyOf(e)
         if (nav != null) {
             val down = e.action == KeyEvent.ACTION_DOWN
-            // 按住不放时按节奏连发（首键立即），别一次跳过好几个
+            // When held down, repeat at a steady rate (the first press is immediate); do not skip several steps at once.
             if (down && NavKeys.repeatAllowed(e.repeatCount)) UiInput.emit(nav)
             return true
         }
         return super.dispatchKeyEvent(e)
     }
 
-    /** 摇杆与扳机：中心开着的时候只进示波；中心关着的时候摇杆当方向键。 */
+    /** Joystick and triggers: only sent to the oscilloscope while the center is open; while it is closed, the joystick acts as a D-pad. */
     override fun onGenericMotionEvent(e: MotionEvent): Boolean {
         if (layoutPromptDevice != null && isGamepad(e.deviceId)) {
             if (e.deviceId == layoutPromptDevice?.id) {
@@ -824,10 +824,10 @@ class MainActivity : ComponentActivity() {
             PadTestInput.onMotion(e, deadzone)
             return true
         }
-        // 摇杆当方向键：十字键帽优先，左摇杆兜底。边沿触发——推到底发一次，回中才能再走一步，
-        // 不然摇杆一推就一路走到底。扳机与肩键不参与导航。
+        // Joystick as a D-pad: D-pad hat takes priority, with the left stick as a fallback. Edge-triggered—emit once when fully deflected, and return to center before moving another step,
+        // otherwise pushing the stick would run all the way to the end. Triggers and shoulder buttons do not participate in navigation.
         if (isGamepad(e.deviceId)) {
-            // 两边各记各的边沿：帽子的方向与摇杆的方向不是一回事
+            // Each side tracks its own edge: the hat's direction and the joystick's direction are separate things.
             val hat = hatEdge.onAxis(
                 e.getAxisValue(MotionEvent.AXIS_HAT_X), e.getAxisValue(MotionEvent.AXIS_HAT_Y))
             val stick = stickEdge.onAxis(
@@ -840,15 +840,15 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * 这个按键是不是给界面的导航动作。
+     * Is this key a UI navigation action?
      *
-     * 真手柄：面键按**位置**认（扫描码：底下那颗 = 确认，右边那颗 = 返回）——
-     * 系统给的 keyCode 是按手柄上印的字翻的，各家不一样。十字键按 keyCode（`DPAD_*` 都一样）。
-     * 手柄自己上报的系统返回键也当返回：小米等 ROM 会把面键的返回再报一个 BACK，
-     * 一起收掉就不会「既关掉浮层又退出 App」。导航条与手势的 Back 不是手柄设备，照旧走系统。
+     * Physical controllers: face buttons are identified by **position** (scan code: the bottom one = confirm, the right one = back)—
+     * the system keyCode is based on the labels printed on each controller, which vary by manufacturer. D-pad buttons use keyCode (`DPAD_*` is the same everywhere).
+     * A system Back reported by the controller itself is also treated as Back: ROMs such as Xiaomi's report an additional BACK for a face-button Back,
+     * so consuming both avoids "closing the overlay and also exiting the App." Back from the navigation bar or gestures is not from a controller device and still goes through the system.
      *
-     * 调试构建：还认虚拟设备（`adb shell input keyevent`）注进来的十字键与面键——
-     * 没有手柄时也能在真机上验这条通路。只认这一小组键，软键盘的键不碰。
+     * Debug builds: also recognize D-pad and face-button events injected by virtual devices (`adb shell input keyevent`)—
+     * this lets the path be tested on a real device without a controller. Only this small set of keys is recognized; soft-keyboard keys are untouched.
      */
     private fun navKeyOf(e: KeyEvent): NavKey? {
         if (isGamepad(e.deviceId)) return NavKeys.fromKeyEvent(e.scanCode, e.keyCode)
@@ -864,11 +864,11 @@ class MainActivity : ComponentActivity() {
     private fun matchesPromptFace(event: KeyEvent, position: Int, printCoded: Boolean): Boolean =
         matchesFacePosition(event, PadMapping.Face.scanCodeForPosition(position, printCoded))
 
-    /** 这只设备是虚拟设备吗（`adb shell input` 注进来的键都算）。 */
+    /** Is this device virtual? (All keys injected by `adb shell input` count.) */
     private fun isVirtualDevice(deviceId: Int): Boolean =
         deviceId < 0 || InputDevice.getDevice(deviceId)?.isVirtual == true
 
-    /** 这只设备是手柄吗（虚拟设备不算：小米常驻一个 uinput-xiaomi，它说是手柄却从不发输入）。 */
+    /** Is this device a controller? (Virtual devices do not count: Xiaomi keeps a uinput-xiaomi device that claims to be a controller but never sends input.) */
     private fun isGamepad(deviceId: Int): Boolean {
         val manager = getSystemService(InputManager::class.java) ?: return false
         val device = manager.getInputDevice(deviceId) ?: return false
@@ -877,8 +877,8 @@ class MainActivity : ComponentActivity() {
 
 
     /**
-     * 桌面图标那条 intent 会送到任务根的**已有**那个库页实例上（栈的顺序不动，游戏页还在最上面）。
-     * 有些 ROM 会把任务根拉到前台，库页就盖住了游戏——所以这里再把游戏页顶回最前。
+     * The desktop icon intent is delivered to the **existing** library-page instance at the task root (the stack order does not change, and the game page remains on top).
+     * Some ROMs bring the task root to the foreground, causing the library page to cover the game—so bring the game page back to the front here.
      */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -888,15 +888,15 @@ class MainActivity : ComponentActivity() {
             launchBuildId = intent.getStringExtra(EXTRA_BUILD_ID).orEmpty()
         }
         if (isLauncherEntry(intent) && player.processAlive(this)) GameActivity.resume(this)
-        // 桌面快捷方式的点击（热启动这一条）
+        // Desktop shortcut click (the hot-start case).
         if (intent.action == GameShortcuts.ACTION) {
             intent.getStringExtra(GameShortcuts.EXTRA_TITLE_ID)?.let { onShortcut(it) }
         }
     }
 
     /**
-     * 「打开 App」的那一条：桌面图标的 intent（MAIN/LAUNCHER）。
-     * 别的入口不是——通知点进来是要去构建页的，玩家明确要去那一页，游戏不该把它抢走。
+     * The "Open App" entry: the desktop icon intent (MAIN/LAUNCHER).
+     * Other entries are not—tapping a notification is meant to open the build page, where the player explicitly wanted to go; the game must not steal focus.
      */
     private fun isLauncherEntry(i: Intent?): Boolean =
         i?.action == Intent.ACTION_MAIN && i.hasCategory(Intent.CATEGORY_LAUNCHER)
@@ -974,9 +974,9 @@ class MainActivity : ComponentActivity() {
     fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
 
     /**
-     * 导出一局的攻关档案：打包器在环境里跑，zip 放进下载目录，再把玩家送到提 issue 的页面。
+     * Export a game's case history: the packager runs in the environment, the zip goes into the Downloads directory, and the player is then taken to the issue-reporting page.
      *
-     * 档案本身不动——导出是快照，导出完了还能继续往里记。
+     * The history itself is not modified—an export is a snapshot, and recording can continue after it finishes.
      */
     private fun exportGamespec(titleId: String) {
         lifecycleScope.launch {

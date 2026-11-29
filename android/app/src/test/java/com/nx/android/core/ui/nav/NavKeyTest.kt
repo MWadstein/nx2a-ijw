@@ -6,10 +6,10 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
- * 手柄的键 → 界面导航动作的换算。
+ * Pad key → UI navigation action conversion.
  *
- * 按**位置**解释：底下那颗面键是确认，右边那颗是返回（Android 的键名就是这么起的：
- * KEYCODE_BUTTON_A 是底下那颗，BUTTON_B 是右边那颗）。
+ * Interpreted **positionally**: the bottom face button is confirm, the right one is back (that is how Android's key names are set up:
+ * KEYCODE_BUTTON_A is the bottom button, BUTTON_B is the right one).
  */
 class NavKeyTest {
 
@@ -47,7 +47,7 @@ class NavKeyTest {
     fun `the shoulders switch the tabs`() {
         assertEquals(NavKey.TabLeft, NavKeys.fromKeyCode(KeyEvent.KEYCODE_BUTTON_L1))
         assertEquals(NavKey.TabRight, NavKeys.fromKeyCode(KeyEvent.KEYCODE_BUTTON_R1))
-        // 按位置也一样：左肩 310、右肩 311
+        // Same by position: left shoulder 310, right shoulder 311
         assertEquals(NavKey.TabLeft, NavKeys.fromKeyEvent(310, KeyEvent.KEYCODE_BUTTON_L1))
         assertEquals(NavKey.TabRight, NavKeys.fromKeyEvent(311, KeyEvent.KEYCODE_BUTTON_R1))
     }
@@ -58,13 +58,13 @@ class NavKeyTest {
         assertNull(NavKeys.fromKeyCode(KeyEvent.KEYCODE_BUTTON_Y))
         assertNull(NavKeys.fromKeyCode(KeyEvent.KEYCODE_A))
         assertNull(NavKeys.fromKeyCode(KeyEvent.KEYCODE_VOLUME_UP))
-        // Select（−）还没有动作
+        // Select (−) has no action yet
         assertNull(NavKeys.fromKeyCode(KeyEvent.KEYCODE_BUTTON_SELECT))
     }
 
     @Test
     fun `the injected keys are only the dpad, the face buttons, start and the shoulders`() {
-        // 软键盘还要用：系统返回键与别的键不放进来
+        // The soft keyboard still needs it: system back and other keys are not let in
         assertNull(NavKeys.fromInjectedKeyCode(KeyEvent.KEYCODE_BACK))
         assertNull(NavKeys.fromInjectedKeyCode(KeyEvent.KEYCODE_A))
         assertEquals(NavKey.Confirm, NavKeys.fromInjectedKeyCode(KeyEvent.KEYCODE_BUTTON_A))
@@ -93,17 +93,17 @@ class NavKeyTest {
 
     @Test
     fun `the face buttons are told apart by where they are, not by their name`() {
-        // Xbox 布局：底下那颗叫 BUTTON_A，右边那颗叫 BUTTON_B
+        // Xbox layout: the bottom button is BUTTON_A, the right one is BUTTON_B
         assertEquals(NavKey.Confirm, NavKeys.fromKeyEvent(304, KeyEvent.KEYCODE_BUTTON_A))
         assertEquals(NavKey.Back, NavKeys.fromKeyEvent(305, KeyEvent.KEYCODE_BUTTON_B))
-        // 任天堂布局（Switch Pro）：底下那颗叫 BUTTON_B，右边那颗叫 BUTTON_A —— 位置不变
+        // Nintendo layout (Switch Pro): the bottom button is BUTTON_B, the right one is BUTTON_A — positions unchanged
         assertEquals(NavKey.Confirm, NavKeys.fromKeyEvent(304, KeyEvent.KEYCODE_BUTTON_B))
         assertEquals(NavKey.Back, NavKeys.fromKeyEvent(305, KeyEvent.KEYCODE_BUTTON_A))
     }
 
     @Test
     fun `the dpad is told apart by its key code`() {
-        // 十字键在各家布局里都是同一个 keyCode
+        // The D-pad uses the same keyCode in every vendor layout
         assertEquals(NavKey.Up, NavKeys.fromKeyEvent(0, KeyEvent.KEYCODE_DPAD_UP))
         assertEquals(NavKey.Right, NavKeys.fromKeyEvent(0, KeyEvent.KEYCODE_DPAD_RIGHT))
         assertEquals(NavKey.Down, NavKeys.fromKeyEvent(0, KeyEvent.KEYCODE_DPAD_DOWN))
@@ -118,9 +118,9 @@ class NavKeyTest {
     }
 
     @Test
-    fun `holding a direction repeats at a steady pace`() {        // 首键立即
+    fun `holding a direction repeats at a steady pace`() {        // First press is immediate
         assertEquals(true, NavKeys.repeatAllowed(0))
-        // 按住不放：不是每一次重复都发
+        // Hold it down: not every repeat is sent
         assertEquals(false, NavKeys.repeatAllowed(1))
         assertEquals(false, NavKeys.repeatAllowed(2))
         assertEquals(true, NavKeys.repeatAllowed(3))
@@ -131,14 +131,14 @@ class NavKeyTest {
     @Test
     fun `the stick fires once and waits for the center`() {
         val edge = NavEdge()
-        // 推到底：一次
+        // Push to the limit: once
         assertEquals(NavKey.Right, edge.onAxis(0.9f, 0f))
-        // 一直偏着：不再发
+        // Kept deflected: no more sends
         assertNull(edge.onAxis(0.9f, 0f))
         assertNull(edge.onAxis(1f, 0f))
-        // 回中：复位
+        // Back to center: reset
         assertNull(edge.onAxis(0f, 0f))
-        // 再推：又一次
+        // Push again: once more
         assertEquals(NavKey.Right, edge.onAxis(0.9f, 0f))
     }
 

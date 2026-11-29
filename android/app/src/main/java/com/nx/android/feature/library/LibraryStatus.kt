@@ -10,12 +10,12 @@ import com.nx.android.domain.GameStatus
 import com.nx.android.domain.Ported
 
 /**
- * 库页的小词与颜色：状态的名字与颜色、卡片上的几个标记、封面的两个颜色。
+ * Small labels and colors for the library page: status names and colors, several card badges, and two cover colors.
  *
- * 都是纯函数（除了读字符串的那几个），所以预览可以直接用它们，不碰任何状态对象。
+ * All are pure functions (except those that read strings), so previews can use them directly without touching state objects.
  */
 
-/** 状态的颜色：能玩是绿的，构建中是黄的，其余是灰的 */
+/** Status color: green when playable, yellow while building, gray otherwise */
 internal fun statusColor(s: GameStatus) = when (s) {
     GameStatus.NOT_PORTED -> NxPalette.Unbuilt
     GameStatus.PORTING -> NxPalette.Building
@@ -30,23 +30,25 @@ internal fun statusLabel(s: GameStatus): String = when (s) {
 }
 
 /**
- * 这款游戏需要什么：图形接口（OpenGL ES 的游戏手机自己画，Vulkan 的游戏走回放）、能不能局域联机、
- * 档案调通到哪一步。（档案的 requires 不再上墙：App 自带 Turnip 驱动，玩家装不装都是自己的选择。）
+ * What this game needs: graphics API (OpenGL ES games draw themselves; Vulkan games use replay), whether it supports
+ * LAN multiplayer, and how far its compatibility profile has been brought up. (Profile requires are no longer surfaced:
+ * the app bundles the Turnip driver, so whether the player installs it is their own choice.)
  *
- * 已移植的游戏从数据包清单读，没移植的从 App 自带的档案读；两处都没有就什么都不显示。
+ * Ported games read this from the data-pack manifest; unported games read the app's bundled profile; if neither has it,
+ * nothing is shown.
  */
-/** 这款游戏需要什么：纯逻辑（测它），词是界面上的（映射它） */
+/** What this game needs: pure logic (test it), with labels for the UI (map them) */
 internal enum class GameNeed { GL, LAN, WIP, BOOTS, EXPERIMENTAL }
 
 internal fun needsOf(profile: GameProfile?, ported: Ported?): List<GameNeed> {
     if (profile == null) return emptyList()
-    // 已移植的游戏从数据包清单读（那是它被移植时的那份档案），清单里没有的由档案补上
+    // Ported games read the profile from the data-pack manifest (the one used when it was ported); the profile fills in anything missing
     val graphics = ported?.graphics?.takeIf { it.isNotEmpty() } ?: profile.graphics
     val lan = ported?.lan ?: profile.lan
     val out = mutableListOf<GameNeed>()
     if (graphics == "gl") out += GameNeed.GL
     if (lan) out += GameNeed.LAN
-    // 档案调通到哪一步：已经移植过的游戏那一句「实验性移植」已经说了，别的状态这里补上
+    // How far the profile has been brought up: "Experimental port" already says this for ported games; this adds the other statuses
     if (ported == null) {
         when (profile.status) {
             "wip" -> out += GameNeed.WIP
@@ -70,14 +72,14 @@ internal fun needsTags(profile: GameProfile?, ported: Ported?): List<String> =
     }
 
 /**
- * 实验性移植的标记：档案还没在 Android 上调通（清单里的 status 是 experimental），玩家该知道
- * 这个游戏随时可能卡在某条没走过的路上 —— 而不是以为它坏了。
+ * Experimental-port badge: the profile has not yet been brought up on Android (manifest status is experimental), so the player
+ * should know the game may get stuck on an untested path at any time—not assume it is broken.
  */
 @Composable
 internal fun experimentalTag(ported: Ported?): String? =
     if (ported?.status == "experimental") stringResource(R.string.lib_experimental) else null
 
-/** 清单里的显示版本（游戏自己的版本号，如 1.1.1）：老的数据包没有这一项，就不显示 */
+/** Display version from the manifest (the game's own version number, such as 1.1.1): omitted for older data packs that lack it */
 internal fun versionTag(ported: Ported?): String? =
     ported?.display?.trim()?.takeIf { it.isNotEmpty() }
 

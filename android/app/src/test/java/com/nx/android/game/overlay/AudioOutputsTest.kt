@@ -5,7 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** 声音输出的设备：认得出种类才列出来（说不上来的设备不列） */
+/** Audio-output devices: list only recognizable types (omit devices whose type cannot be determined) */
 class AudioOutputsTest {
 
     @Test

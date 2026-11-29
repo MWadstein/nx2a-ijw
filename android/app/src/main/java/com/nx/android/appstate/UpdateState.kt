@@ -19,48 +19,48 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * 有没有新版本。
+ * Whether a new version exists.
  *
- * 冷启动时安静地查一次，查不到就安静地过去；玩家在设置页可以自己再查一次，那一次把结果都摆出来。
- * 查到的新版本比 App 现在的版本新，就记下来，连同那个 release 自己的更新说明（release 的正文）。
- * 玩家点「稍后」＝这一次启动不再问；下次冷启动还会问（这是玩家自己的选择，不是永久的拒绝）。
+ * A quiet check on cold start; if it finds nothing it passes quietly. The player can check again from the settings page, and that one shows every result.
+ * If the version found is newer than the app's current version, record it, together with that release's own notes (the release body).
+ * The player tapping "Later" = not again this launch; the next cold start asks again (that is the player's choice, not a permanent refusal).
  */
 @Singleton
 class UpdateState @Inject constructor(@ApplicationContext private val context: Context) : UpdateController {
 
-    /** 上一次检查的结果 */
+    /** The result of the last check */
     override var phase by mutableStateOf(UpdatePhase.IDLE); private set
 
-    /** 新版本的版本号（canonical 的写法：0.3.0-alpha02）；没有新版本时是空的 */
+    /** The new version's number (canonical form: 0.3.0-alpha02); empty when there is no new version */
     override var latest by mutableStateOf(""); private set
 
-    /** App 自己的版本号（0.3.0-alpha02）——弹框里告诉玩家他现在在哪 */
+    /** The app's own version number (0.3.0-alpha02) — tells the player in the dialog where they are now */
     override var mine by mutableStateOf(""); private set
 
-    /** 新版本的更新说明：那个 release 的正文（HTML，GitHub 自己渲染好的） */
+    /** The new version's release notes: that release's body (HTML, rendered by GitHub itself) */
     override var notes by mutableStateOf(""); private set
 
-    /** 玩家说了「稍后」：这一次启动不再弹 */
+    /** The player said "Later": no dialog again this launch */
     override var later by mutableStateOf(false); private set
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    /** 自动的那一次只查一次（一个进程一次） */
+    /** The automatic check runs only once (once per process) */
     private var checked = false
 
-    /** 冷启动的那一次：查不到不出声 */
+    /** The cold-start one: silent when it finds nothing */
     fun checkQuietly() {
         if (checked) return
         checked = true
         scope.launch { run(manual = false) }
     }
 
-    /** 玩家在设置页自己点的：结果都摆出来 */
+    /** The one the player triggers from the settings page: every result is shown */
     override fun checkNow() {
         scope.launch { run(manual = true) }
     }
 
-    /** 玩家说「稍后」：这一次启动不再问 */
+    /** The player said "Later": not asked again this launch */
     override fun postpone() {
         later = true
     }
@@ -68,7 +68,7 @@ class UpdateState @Inject constructor(@ApplicationContext private val context: C
     private suspend fun run(manual: Boolean) {
         phase = UpdatePhase.CHECKING
         val tag = UpdateChecker.latestTag().getOrElse {
-            // 自动的那一次安静地过去；玩家自己问的那一次告诉他查不成
+            // The automatic one passes quietly; the one the player asked for tells them the check failed
             phase = if (manual) UpdatePhase.FAILED else UpdatePhase.IDLE
             return
         }
@@ -86,17 +86,17 @@ class UpdateState @Inject constructor(@ApplicationContext private val context: C
         notes = ""
         later = false
         phase = UpdatePhase.AVAILABLE
-        // 更新说明随后到：弹框不等它（网络慢的时候玩家先看到版本号，说明自己补上去）
+        // The release notes arrive later: the dialog does not wait for them (on a slow network the player sees the version number first and the notes fill in)
         scope.launch {
             val said = notesOf(tag)
-            // 期间又查了一次、版本换了一个？旧说明不配新版本，丢掉
+            // Another check happened meanwhile and the version changed? Old notes do not belong to the new version, drop them
             if (latest == release.toString()) notes = said
         }
     }
 
     /**
-     * 那个 release 自己的更新说明：feed 里它那一条的正文。取不到就是空的——弹框照样弹，只是没有说明
-     * （说明是好的，不是必须的）。
+     * That release's own notes: the body of its entry in the feed. Empty if it cannot be fetched — the dialog still shows, just without notes
+     * (notes are nice, not required).
      */
     private suspend fun notesOf(tag: String): String {
         val feed = UpdateChecker.releaseFeed().getOrNull() ?: return ""

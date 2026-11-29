@@ -75,9 +75,9 @@ object SubagentTranscripts {
     }
 
     /**
-     * 某个 agent 的 transcript 在哪儿：它跑过的那些对话都在这个文件里。
+     * Where an agent's transcript lives: all conversations it has run are in this file.
      *
-     * 被掐断的那一次运行没有自己的会话文件（引擎来不及写），它的对话与用量在这儿。
+     * A run that was cut off has no session file of its own (the engine did not have time to write one); its conversation and usage are recorded here.
      */
     fun fileOf(scratch: File, parentSessionId: String, agentId: String): File? {
         if (agentId.isBlank()) return null
@@ -96,7 +96,7 @@ object SubagentTranscripts {
             val counts = counter.count(file)
             Transcript(
                 agentId = file.name.removeSuffix(".output"),
-                // 最初那条任务（文件开头）：续跑时文件里留着上一轮的任务，头部才是这个 agent 的第一件事
+                // The initial task (at the start of the file): on a resumed run, the file still contains the previous run's task; the header is this agent's first entry.
                 prompt = headPrompt(file) ?: textOf(messages.first()),
                 messages = messages,
                 spawnedAt = file.lastModified(),
@@ -108,10 +108,10 @@ object SubagentTranscripts {
     }
 
     /**
-     * 文件开头那条任务：这个 agent 最初被派的那件事。
+     * The task at the start of the file: the first task assigned to this agent.
      *
-     * 尾巴里没有它——一次长活干下来，尾部早就滚过去了；而续跑时文件里还留着上一轮的任务，
-     * 所以只能从头找。
+     * It is not at the tail—after a long run, the tail has long since rolled past it; and on a resumed run, the file still contains the previous run's task,
+     * so it must be found from the beginning.
      */
     fun headPrompt(file: File): String? {
         if (!file.isFile) return null
@@ -177,9 +177,9 @@ object SubagentTranscripts {
     }
 
     /**
-     * 一个正在跑的子 Agent 当前这一步：它最后调的那个工具。
+     * The current step of a running subagent: the last tool it called.
      *
-     * 面板上要看得见它在干啥——「正在跑 log_triage.py」比「正在跑」有信息。
+     * The panel needs to show what it is doing—"running log_triage.py" is more informative than "running".
      */
     fun lastStep(messages: List<JSONObject>): String? {
         for (index in messages.indices.reversed()) {
@@ -218,22 +218,22 @@ object SubagentTranscripts {
 }
 
 /**
- * 数一个 transcript 里有几轮、几次工具调用：user 消息一条 = 跑过一次。
+ * Count turns and tool calls in a transcript: one user message = one run.
  *
- * 增量读——文件长了才多读那一段。两秒一次的轮询不会把整份 transcript 重读一遍。
+ * Incremental reads—only the newly appended portion is read as the file grows. Polling every two seconds does not reread the entire transcript.
  *
- * 这个数是判断「有没有一次运行正在进行」的准数：跑完的每一次都留下一条记录，
- * 记录数比它少的那一次，就是还在跑的那一次。
+ * This count is the authority for whether a run is in progress: each completed run leaves one record,
+ * and the run with fewer records is the one still running.
  */
 class RunCounter {
 
-    /** 读到的位置：轮数、工具调用数、读过的字节、上一段末尾（跨段的记号靠它接上）。 */
+    /** Read position: turn count, tool-call count, bytes read, and the end of the previous chunk (used to join markers split across chunks). */
     private data class State(
         val runs: Int,
         val toolCalls: Int,
         val read: Long,
         val carry: String,
-        /** 每轮开始时的工具调用数：这一轮自己的调用数 = 总数 - 它前面那一轮的起点 */
+        /** Tool-call count at the start of each turn: this turn's calls = total - the previous turn's starting count. */
         val boundaries: List<Int>,
     )
 
@@ -242,12 +242,12 @@ class RunCounter {
 
     private val states = mutableMapOf<String, State>()
 
-    /** 那个 agent 跑过几轮，这一轮用了多少次工具。 */
+    /** How many turns this agent has run, and how many tools this turn has used. */
     fun count(file: File): Counts {
         if (!file.isFile) return Counts(0, 0)
         val state = states[file.path] ?: State(0, 0, 0L, "", emptyList())
         val length = file.length()
-        // 文件被重写了（比读过的还短）：从头数
+        // The file was rewritten (shorter than what was read): recount from the beginning.
         if (length < state.read) {
             states[file.path] = State(0, 0, 0L, "", emptyList())
             return count(file)
@@ -271,7 +271,7 @@ class RunCounter {
                         val tool = text.indexOf(TOOL_MARK, i)
                         if (user < 0 && tool < 0) break
                         if (tool < 0 || (user >= 0 && user < tool)) {
-                            // 一轮开始：记下它从第几次工具调用起算
+                            // A turn starts: record the tool-call count it starts from.
                             runs++
                             boundaries = boundaries + tools
                             i = user + USER_MARK.length

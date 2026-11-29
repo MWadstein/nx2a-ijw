@@ -6,7 +6,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 档案里那几个键：图形接口、联机、设备要求、调通状态 */
+/** Keys in a profile: graphics API, multiplayer, device requirements, and working status. */
 class ProfileReaderTest {
 
     @Test
@@ -43,7 +43,7 @@ class ProfileReaderTest {
             val d = File(dir, "01001300232F4000"); d.mkdirs()
             File(d, "android.tsv").writeText("status\tplayable\ngraphics\tnvn\n")
             assertTrue(profileFile(dir, "01001300232F4000")?.isFile == true)
-            assertTrue(profileFile(dir, "01001300232f4000")?.isFile == true)   // 小写也认
+            assertTrue(profileFile(dir, "01001300232f4000")?.isFile == true)   // Lowercase is accepted too
             assertEquals(null, profileFile(dir, "0100000000000000"))
         } finally {
             dir.deleteRecursively()

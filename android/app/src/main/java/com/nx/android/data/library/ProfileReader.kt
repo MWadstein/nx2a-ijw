@@ -44,8 +44,8 @@ class ProfileReader @Inject constructor(
 }
 
 /**
- * 一款游戏的档案文件：档案的文件夹名是**大写**的 title ID（01001300232F4000），清单里也是。
- * 两个写法都试一遍，认到哪个算哪个。纯函数：测试在 JVM 上跑。
+ * A game's profile file: the profile folder name is the **uppercase** title ID (01001300232F4000), as it is in the manifest.
+ * Try both forms and use whichever is found. Pure function: tests run on the JVM.
  */
 fun profileFile(gamesDir: File, titleId: String): File? {
     for (id in listOf(titleId, titleId.uppercase())) {
@@ -56,8 +56,8 @@ fun profileFile(gamesDir: File, titleId: String): File? {
 }
 
 /**
- * 一份档案（dm/games/<id>/android.tsv）里的那几个键：`键<TAB>值` 一行一个，`#` 开头是注释。
- * 纯函数：测试在 JVM 上跑。
+ * Keys in a profile (dm/games/<id>/android.tsv): one `key<TAB>value` per line, with lines starting with `#` treated as comments.
+ * Pure function: tests run on the JVM.
  */
 fun parseProfile(text: String): GameProfile {
     val rows = HashMap<String, String>()

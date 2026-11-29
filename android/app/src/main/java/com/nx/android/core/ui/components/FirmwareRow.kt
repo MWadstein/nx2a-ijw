@@ -14,13 +14,15 @@ import com.nx.android.R
 import com.nx.android.core.ui.theme.NxPalette
 
 /**
- * 固件那一行：整机级的一份（可选）。
+ * The firmware row: one whole-device firmware package (optional).
  *
- * 状态点 + 现在是什么（导入的 zip 名，没导入时不写文字——状态点的颜色已经说了）+ 导入 / 重新导入。
- * 导入是设备级的事：环境清单、设置页的环境一节、引导与构建页都指向这一行，
- * 导入的东西在 App 的私有目录里，移植时统一带给移植器。
+ * Status dot + current firmware (the imported zip's name; no text when none is imported—the dot's
+ * color already says so) + Import / Reimport.
+ * Importing is device-wide: the environment list, the environment section in settings, onboarding,
+ * and the build page all point to this row. The imported files live in the App's private directory
+ * and are included when porting.
  *
- * @param onClear 清除按钮的动作；不传（null）就不显示那个按钮
+ * @param onClear Action for the clear button; omitted (null) to hide the button.
  */
 @Composable
 fun FirmwareRow(
@@ -30,7 +32,7 @@ fun FirmwareRow(
 ) {
     InfoRow(
         title = stringResource(R.string.fw_title),
-        // 没导入时不写「没导入」：状态点已经用颜色说了，重复一遍只是噪音
+        // When firmware is not imported, do not write "not imported": the status dot already says so with color, and repeating it is just noise.
         value = imported.takeIf { it.isNotBlank() },
         leading = { StatusDot(if (imported.isNotBlank()) NxPalette.Ready else NxPalette.Unbuilt, 8.dp) },
         trailing = {
@@ -47,7 +49,7 @@ fun FirmwareRow(
     )
 }
 
-/** 固件那一行下面的一句：它是可选的，什么时候才需要它 */
+/** A sentence below the firmware row: it is optional, and when it is needed. */
 @Composable
 fun FirmwareHint() {
     Text(

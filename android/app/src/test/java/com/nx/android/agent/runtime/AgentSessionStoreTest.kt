@@ -8,8 +8,8 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 /**
- * 活跃会话的指针：指得到、指得回、新会话清空；旧内容（上一个版本的会话 id）读出来
- * 也只是一个不匹配的字符串，不当回事。
+ * Pointer to the active session: it can be set, retrieved, and cleared for a new session; old content (a session id from a previous version) reads back
+ * as merely a mismatched string and is ignored.
  */
 class AgentSessionStoreTest {
 

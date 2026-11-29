@@ -4,10 +4,11 @@ import android.view.InputDevice
 import java.security.MessageDigest
 
 /**
- * 一只设备是谁：descriptor + 厂商/型号 + 轴的能力签名，SHA-256 之后是它的档案键。
+ * A device's identity: descriptor + vendor/model + an axis-capability signature, hashed with SHA-256 to form its profile key.
  *
- * 同一只手柄在换一台手机后还是这只（指纹与手机无关）；同型号的两只同时插着的时候分不清，
- * 就退化成会话级的 `temporary:<deviceId>`（这一次的配置不保存）。
+ * The same controller remains the same controller on another phone (the fingerprint is phone-independent); if two controllers
+ * of the same model are connected at once and cannot be distinguished, fall back to the session-level
+ * `temporary:<deviceId>` (this session's configuration is not saved).
  */
 data class PadProfileIdentity(
     val key: String,
@@ -33,7 +34,7 @@ object PadProfileKey {
     /** Temporary keys are session identities even if an older file marked them persistent. */
     fun isTemporaryKey(key: String): Boolean = key.startsWith(TEMPORARY_PREFIX)
 
-    /** 这只设备的指纹（peers 是同时接着的其它手柄：同型号的要把它们数进去）。 */
+    /** This device's fingerprint (peers are other connected controllers: identical models must be counted among them). */
     fun forDevice(device: InputDevice, peers: Collection<InputDevice>? = null): PadProfileIdentity {
         val connected = peers ?: InputDevice.getDeviceIds().asSequence()
             .mapNotNull { InputDevice.getDevice(it) }
@@ -67,7 +68,7 @@ object PadProfileKey {
         )
     }
 
-    /** 指纹的算法本身（纯函数：单元测试直接喂它）。 */
+    /** The fingerprint algorithm itself (pure function: unit tests feed it directly). */
     fun resolve(
         descriptor: String?,
         vendorId: Int,
@@ -108,7 +109,7 @@ object PadProfileKey {
         )
     }
 
-    /** 轴的能力签名（轴的种类与量程）：同一个型号但轴不一样的手柄不是同一只。 */
+    /** Axis-capability signature (axis types and ranges): controllers of the same model but with different axes are not the same device. */
     internal fun capabilitySignature(sources: Int, axes: Collection<PadAxisCapability>): String {
         val canonical = buildString {
             append(sources.toUInt().toString(16))

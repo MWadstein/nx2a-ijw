@@ -1,26 +1,29 @@
 package com.nx.android.input
 
 /**
- * 谁玩谁：这个游戏里哪只手柄是几号玩家。
+ * Who plays whom: which controller is which player in this game.
  *
- * 存的是手柄的**指纹**（[PadProfileKey] 的 key），不是设备 id：拔了再插，指纹不变，还是那个玩家。
+ * Stores the controller's **fingerprint** (the [PadProfileKey] key), not its device id: unplugging
+ * and reconnecting it leaves the fingerprint unchanged, so it is still the same player.
  *
- * 玩家 1 永远是手机：触屏的虚拟按键与手机的体感都是它的，它再接手柄。
- * 它的手柄默认是「自动」——**没被指派走的手柄都算玩家 1**（跟今天一样：单人游戏插两只手柄都能玩）；
- * 也可以锁死某一只（第三只手柄就不来掺和了）。
- * 玩家 2~4 各自一只手柄，也可以空着。
+ * Player 1 is always the phone: touchscreen virtual buttons and the phone's motion sensors belong
+ * to it, and it may also have a controller. Its controller defaults to "automatic"—**every
+ * unassigned controller counts as player 1** (as today: either of two controllers works in a
+ * single-player game); it can also lock to one controller (a third controller then stays out).
+ * Players 2–4 each have one controller, or none.
  *
- * 一只手柄只能属于一个玩家：把它指派给谁，它就从原来那个人手里挪走。
+ * A controller can belong to only one player: assigning it to someone moves it away from its
+ * previous player.
  */
 data class PadAssignment(
-    /** 玩家 1 的手柄："" 是自动（没指派的都算玩家 1），否则是那只手柄的指纹。 */
+    /** Player 1's controller: "" means automatic (all unassigned controllers count as player 1); otherwise it is that controller's fingerprint. */
     val p1: String = "",
     val p2: String = "",
     val p3: String = "",
     val p4: String = "",
 ) {
 
-    /** 某个玩家手里那只手柄的指纹（0 是玩家 1）。 */
+    /** Fingerprint of the controller held by a player (0 is player 1). */
     fun padOf(player: Int): String = when (player) {
         0 -> p1
         1 -> p2
@@ -30,26 +33,30 @@ data class PadAssignment(
     }
 
     /**
-     * 这只手柄（指纹）当几号玩家：0~3 是玩家 1~4，**-1 是闲置**（谁都不算，它按了也没人管）。
+     * Which player this controller (fingerprint) is: 0–3 mean players 1–4; **-1 means idle**
+     * (it belongs to nobody, and its input is ignored).
      *
-     * 玩家 1 自动的时候，没被指派走的手柄都是玩家 1 的；锁死某一只之后，别的手柄就闲置了。
+     * When player 1 is automatic, every unassigned controller belongs to player 1; after locking to
+     * one controller, all other controllers are idle.
      */
     fun playerOf(key: String): Int {
         if (key.isEmpty()) return -1
         for (p in 1..3) if (padOf(p) == key) return p
-        if (p1.isEmpty()) return 0   // 自动：没指派的手柄都算玩家 1
+        if (p1.isEmpty()) return 0   // Automatic: all unassigned controllers count as player 1.
         return if (p1 == key) 0 else -1
     }
 
     /**
-     * 玩家 1 被这些手柄占住了吗（触屏的虚拟按键是玩家 1 的那份：它被占住时让位）。
+     * Is player 1 occupied by these controllers? (Touchscreen virtual buttons are player 1's and
+     * give way when it is occupied.)
      *
-     * 给的是在用手柄的指纹。自动模式下没被指派走的手柄都算玩家 1，所以有一只没指派走时
-     * 玩家 1 就是被占着的；把它指派给玩家 2 之后玩家 1 空出来，虚拟按键回来（两个人一起玩）。
+     * The fingerprints of controllers in use are supplied. In automatic mode, every unassigned
+     * controller counts as player 1, so player 1 is occupied while any controller is unassigned;
+     * assigning it to player 2 frees player 1, and the virtual buttons return (for two-player play).
      */
     fun player1Taken(keys: Collection<String>): Boolean = keys.any { playerOf(it) == 0 }
 
-    /** 指派一只手柄给某个玩家（它从原来那个玩家手里挪走；"" 是「没有手柄」）。 */
+    /** Assign a controller to a player (moving it from its previous player; "" means "no controller"). */
     fun assign(player: Int, key: String): PadAssignment {
         if (player !in 0..3) return this
         val slots = arrayOf(p1, p2, p3, p4)

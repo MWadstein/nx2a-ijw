@@ -52,35 +52,37 @@ import com.nx.android.core.ui.theme.NxPalette
 import com.nx.android.feature.updates.openRepo
 
 /**
- * 常见问题页。
+ * FAQ page.
  *
- * 它是一页，不是一个浮在上面的东西：整块盖住顶栏与下面的页面（跟设置页一样）。
- * 上面那张 GitHub 卡片是仓库与反馈的出口，底下是分组的问题，点问题展开答案。
+ * It is a page, not an overlay: it covers both the top bar and the page below (like Settings).
+ * The GitHub card at the top links to the repository and feedback; below it are grouped questions
+ * that expand to show their answers.
  *
- * 内容是文件里的数据（`assets/nx2a/agent/workspace/knowledge/faq_*.json`，助手读同一份），
- * 按 App 的界面语言挑一份：语言换了要重读。
- * 答案只说「去哪儿找」，不复述别的页面的操作步骤（那些页面自己会说），
- * 也不写任何游戏或密钥的来源——那是玩家自己的机器上的事。
+ * The content is file-backed data (`assets/nx2a/agent/workspace/knowledge/faq_*.json`, also read by
+ * the assistant), selected according to the App's UI language: changing the language requires a
+ * reload. Answers only say "where to find it"; they do not repeat instructions from other pages
+ * (those pages explain themselves), and they name no sources for games or keys—that is the
+ * player's own machine.
  */
 @Composable
 fun FaqScreen(onClose: () -> Unit, navActive: Boolean = false) {
     val scroll = rememberPageScroll()
     BackHandler { onClose() }
-    // 手柄的返回键：跟系统的返回键一条路（这一页只做「能关掉」）
+    // Controller Back: follow the same path as system Back (this page only needs to be closable).
     OnNavKey(enabled = navActive) { key ->
         if (key == NavKey.Back) onClose() }
-    // 展开的是哪一条（组 key + 序号）：一次只开一条
+    // Which question is expanded (group key + index): only one at a time.
     var open by remember { mutableStateOf<String?>(null) }
 
     val ctx = LocalContext.current
     val locale = LocalAppLocale.current
     val cfg = LocalConfiguration.current
-    // 内容是文件里的数据：界面语言换了要重读（跟着系统时，手机语言变了也算）
+    // The content is file-backed: reload when the UI language changes (when following the system, a phone language change counts too).
     val groups = remember(locale.mode, cfg) {
         FaqContent.load(ctx, FaqContent.fileFor(locale.mode, cfg.locales[0].language))
     }
 
-    // 它是一页，不是一个浮在上面的东西：整块盖住，连边框圆角都不留
+    // It is a page, not an overlay: cover everything, with no rounded border either.
     Box(Modifier.fillMaxSize().background(NxPalette.Surface)) {
         // A tap that misses the page's own controls stops here, not on the page underneath.
         PageScrim()
@@ -88,7 +90,7 @@ fun FaqScreen(onClose: () -> Unit, navActive: Boolean = false) {
             Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // 页头：这一页自己的名字与出去的入口
+            // Page header: this page's name and its way out.
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     stringResource(R.string.faq_title),
@@ -104,7 +106,7 @@ fun FaqScreen(onClose: () -> Unit, navActive: Boolean = false) {
             ) {
                 GitHubCard()
                 if (groups.isEmpty()) {
-                    // 内容没读出来：这一页照样开着（上面那张卡片还能用）
+                    // Content failed to load: the page stays open anyway (the card at the top still works).
                     Hint(stringResource(R.string.faq_empty))
                 } else {
                     for (group in groups) {
@@ -117,10 +119,10 @@ fun FaqScreen(onClose: () -> Unit, navActive: Boolean = false) {
 }
 
 /**
- * 顶部那张卡片：仓库与反馈的出口。
+ * The card at the top: links to the repository and feedback.
  *
- * 整块点得开：设备上没有能处理网页地址的应用时什么也不做（openRepo 自己管这件事），
- * 不报错，也不挡这一页。
+ * The whole card is clickable: if the device has no app that can handle web addresses, do nothing
+ * (openRepo handles that), without reporting an error or blocking the page.
  */
 @Composable
 private fun GitHubCard() {
@@ -156,7 +158,7 @@ private fun GitHubCard() {
     }
 }
 
-/** 一组问答：组标题与这一组的问题（问题排在组标题下面） */
+/** One Q&A group: the group title and its questions (questions appear below the title). */
 @Composable
 private fun FaqGroupSection(group: FaqGroup, open: String?, onToggle: (String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -178,10 +180,10 @@ private fun FaqGroupSection(group: FaqGroup, open: String?, onToggle: (String) -
     }
 }
 
-/** 一条问答：问题是标题，答案是展开之后出现的那段字 */
+/** One Q&A: the question is the title, and the answer is the text shown after expansion. */
 @Composable
 private fun FaqRow(entry: FaqEntry, expanded: Boolean, onToggle: () -> Unit) {
-    // 箭头跟着展开的方向转
+    // The arrow rotates in the direction of expansion.
     val rotation by animateFloatAsState(if (expanded) 180f else 0f, label = "faq-arrow")
     Column(Modifier.fillMaxWidth().clickable(onClick = onToggle)) {
         Row(

@@ -8,16 +8,16 @@ import com.nx.android.domain.Ported
 import java.io.File
 
 /**
- * 预览用的假数据：四个游戏，三种状态。
+ * Fake data for previews: four games, three states.
  *
- * 这里没有 @Preview —— 预览在各自的组件文件里（IDE 的惯例：预览就写在它预览的那个组件旁边），
- * 这个文件只放它们共用的数据。
+ * There is no @Preview here—previews live in their respective component files (the IDE convention is to place a preview next to the component it previews),
+ * and this file only contains data shared by them.
  */
 
 /**
- * 假的宿主文件：包里没有它，那个包就「不能跑」。
+ * Fake host file: without it in the package, the package "cannot run."
  *
- * 所以它得是真的存在的文件（空的也算）——这是预览里唯一一处碰磁盘的地方。
+ * It must therefore be a file that actually exists (an empty one is fine)—this is the only place in the previews that touches disk.
  */
 internal val previewHost: File by lazy {
     File.createTempFile("nx2a-preview", ".so").apply {
@@ -26,7 +26,7 @@ internal val previewHost: File by lazy {
     }
 }
 
-/** 一个假的游戏：包、封面、档案状态都由这里给 */
+/** A fake game: its package, cover, and profile status are all provided here */
 internal fun previewEntry(
     titleId: String,
     name: String,
@@ -50,10 +50,10 @@ internal fun previewEntry(
     sourcePath = "/sdcard/Download/$name.nsp",
 )
 
-/** 预览里的一个游戏：它的卡片与它的状态 */
+/** A game in the preview: its card and its status */
 internal data class PreviewGame(val entry: GameEntry, val status: GameStatus)
 
-/** 预览里的四个游戏：能玩的、构建中的、没构建的、运行库过期的（过期的那个也是「运行」） */
+/** Four games in the preview: playable, building, not built, and runtime out of date (the out-of-date one also counts as "running") */
 internal val previewGames = listOf(
     PreviewGame(previewEntry("0100000000010000", "Hades II", display = "1.0.0"), GameStatus.DONE),
     PreviewGame(previewEntry("0100000000020000", "Super Mario Odyssey"), GameStatus.PORTING),
@@ -61,12 +61,12 @@ internal val previewGames = listOf(
     PreviewGame(previewEntry("0100000000040000", "Dragon Ball Xenoverse 2", stale = true), GameStatus.DONE),
 )
 
-/** 预览里的状态：按 title ID 找，找不到就是没构建过 */
+/** Status in the preview: looked up by title ID; if not found, the game has never been built */
 internal val previewStatus: (GameEntry) -> GameStatus = { e ->
     previewGames.firstOrNull { it.entry.titleId == e.titleId }?.status ?: GameStatus.NOT_PORTED
 }
 
-/** 预览里的动作：点了什么都不做 */
+/** Actions in the preview: taps do nothing */
 internal fun previewActions() = LibraryActions(
     onSelect = {},
     onBuild = {},

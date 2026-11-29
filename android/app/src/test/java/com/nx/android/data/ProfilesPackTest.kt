@@ -8,8 +8,8 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 /**
- * 档案包的时效：这一版的档案包里有、玩家那一份里没有 —— 提示去导入；玩家自己已经有了，或者是压根没有的游戏，
- * 什么都不说。
+ * Profile-pack freshness: something in this version's profile pack that is missing from the player's copy—prompt them to import it; say nothing if the player already has it,
+ * or if the game does not exist at all.
  */
 class ProfilesPackTest {
 

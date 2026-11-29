@@ -65,7 +65,7 @@ class PortState @Inject constructor(
     var history by mutableStateOf(listOf<Record>()); private set
     var buildId by mutableStateOf(""); private set
 
-    /** 当前阶段自己的比例（移植器的 frac 只描述这个阶段），每换一个阶段归零 */
+    /** Current stage's own progress (the porting tool's frac describes only this stage); reset to zero whenever the stage changes */
     private var stageFrac = 0f
 
     val running: Boolean get() = phase == PortPhase.RUNNING
@@ -124,7 +124,7 @@ class PortState @Inject constructor(
         log = listOf()
         startedAt = session.startedAt
         prefs.put(PORT_RUNNING, game)
-        // 进程被杀时，靠这个记着构建是什么时候开始的（工作区是那次构建留下的）
+        // When the process is killed, this records when the build started (the workspace is what that build left behind)
         prefs.put(PORT_STARTED_AT, startedAt.toString())
         say(locale.str(R.string.port_begin, game))
     }
@@ -144,7 +144,7 @@ class PortState @Inject constructor(
                 sessions.update(buildId) { it.copy(stage = stageName) }
                 say(locale.str(R.string.port_log_stage, ev.stage, ev.stages, ev.name))
             }
-            // 阶段结束也是进度：没有计数的阶段（翻译、打包）靠它推进一格
+            // Finishing a stage also counts as progress: stages without counters (translation, packaging) advance one step this way
             "stage_end" -> {
                 stageFrac = 1f
                 progress = PortProgress.overall(stageOf, stages, 1f)
@@ -153,7 +153,7 @@ class PortState @Inject constructor(
                 val beforeDone = stageDone
                 val beforeTotal = stageTotal
                 if (ev.frac >= 0) {
-                    // 阶段内不倒退：一个计数步骤结束时移植器会把比例归零、从下一步重新数，条不该往回跳
+                    // Progress does not go backward within a stage: when a counting step ends, the porting tool resets the fraction and starts counting the next step, so the bar must not jump backward
                     stageFrac = maxOf(stageFrac, ev.frac)
                     progress = PortProgress.overall(stageOf, stages, stageFrac)
                 }
@@ -215,7 +215,7 @@ class PortState @Inject constructor(
             dataPath = active.output
             startedAt = active.startedAt
         }
-        // 那次构建开始的时间还在 prefs 里：恢复它，历史与工作区才对得上
+        // The build start time is still in prefs: restore it so history and the workspace line up
         prefs.str(PORT_STARTED_AT).toLongOrNull()?.let { startedAt = it }
         if (buildId.isEmpty()) {
             val legacy = sessions.recoverLegacyInterrupted(game, startedAt)

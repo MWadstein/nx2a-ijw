@@ -18,13 +18,13 @@ import com.nx.android.R
 import com.nx.android.agent.AgentTokenUsage
 
 /**
- * 这一局的用量：上下文占了多少、主会话花了多少、子代理花了多少。
+ * Usage for this run: how much context, main-session usage, and subagent usage.
  *
- * 两半分开展示，不给合计——两个口径不同的数凑成一个合计会互相打架（引擎账本里的与逐次
- * 运行累加的，含的东西不一样）。
+ * The two halves are shown separately, without a total—combining figures measured on different bases
+ * would make them conflict (the engine ledger and the sum of individual runs include different things).
  *
- * 数字全是引擎给的：主会话那一半来自引擎那本账（`get_session_stats`），子代理那一半是
- * 每次运行自己那些回答的 `usage` 加起来。
+ * All figures come from the engine: the main-session half comes from its ledger (`get_session_stats`),
+ * and the subagent half is the sum of `usage` from each run's responses.
  */
 @Composable
 internal fun AgentUsageDialog(
@@ -72,7 +72,7 @@ internal fun AgentUsageDialog(
     )
 }
 
-/** 一行：左边是什么，右边是多少。 */
+/** One row: what it is on the left, how much on the right. */
 @Composable
 private fun UsageLine(label: String, value: String) {
     Row(
@@ -84,7 +84,7 @@ private fun UsageLine(label: String, value: String) {
             label,
             style = MaterialTheme.typography.bodyMedium,
             color = AgentPalette.Ink2,
-            // 标签长（英文的 "Sub-agents (5 runs)"）也不挤掉右边的数
+            // A long label (the English "Sub-agents (5 runs)") must not squeeze out the figure on the right
             modifier = Modifier.weight(1f),
         )
         Text(
@@ -96,9 +96,9 @@ private fun UsageLine(label: String, value: String) {
 }
 
 /**
- * 一块用量：标题是「主会话」还是「子代理」，底下是总数、成本与分项。
+ * One usage block: the title is either "Main session" or "Subagents", with totals, cost, and breakdowns below.
  *
- * 没有价目的模型成本是 0——那就不写成本那一段，不写「$0.00」。
+ * A model with no pricing has a cost of 0—in that case, omit the cost section rather than showing "$0.00".
  */
 @Composable
 private fun UsageBlock(label: String, usage: AgentTokenUsage) {
@@ -127,9 +127,9 @@ private fun UsageBlock(label: String, usage: AgentTokenUsage) {
 }
 
 /**
- * 分项那一行：入多少、出多少、缓存读多少（缓存写只在有的时候才写）。
+ * The breakdown row: input, output, and cache reads (cache writes are shown only when present).
  *
- * 没有就空着——一块什么都没花的运行不写分项。
+ * Leave it empty when there is nothing—a run that spent nothing gets no breakdown.
  */
 @Composable
 private fun usageSplit(usage: AgentTokenUsage): String {
@@ -144,7 +144,7 @@ private fun usageSplit(usage: AgentTokenUsage): String {
     return read + stringResource(R.string.agent_usage_split_write, formatUsageTokens(usage.cacheWrite))
 }
 
-/** 用量面板里的写法：百万用 M，一千以上用 k。 */
+/** Usage-panel formatting: M for millions, k for thousands. */
 internal fun formatUsageTokens(tokens: Long): String = when {
     tokens < 1_000 -> "$tokens"
     tokens < 1_000_000 -> "%.1fk".format(tokens / 1_000.0)

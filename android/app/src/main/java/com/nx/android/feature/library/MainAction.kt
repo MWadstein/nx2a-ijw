@@ -6,20 +6,20 @@ import com.nx.android.R
 import com.nx.android.domain.GameStatus
 
 /**
- * 库页的主动作：把游戏跑起来 / 去构建 / 看构建的进度。
+ * Primary action on the library page: run the game / go to the build / view build progress.
  *
- * 只有这一份实现——触屏的主按钮、手柄的确认键、底部提示条上的文案都走它，
- * 手柄与手指不可能走样。
+ * There is only one implementation—the touchscreen primary button, the controller confirm button, and the text on the bottom hint bar all use it,
+ * so controller and touchscreen behavior cannot diverge.
  */
 internal enum class MainAction { RUN, BUILD, VIEW_BUILD }
 
 /**
- * 这个游戏的主动作是什么。
+ * What this game's primary action is.
  *
- * @param status 游戏现在的状态（跑着的那个游戏在状态里也算 PORTING）
+ * @param status The game's current status (the running game also counts as PORTING in the status)
  *
- * 运行库过期或缺失的包也是「运行」：门放行后游戏页的 Loading 自己把运行库补齐（那一步对玩家是透明的）。
- * 没有包的卡是「构建」：它还没有可玩的东西，构建就是让它变成有的那一步。
+ * Packages with an outdated or missing runtime also count as "run": after the gate allows it, the game page's Loading state installs the runtime itself (transparently to the player).
+ * A card without a package counts as "build": it has nothing playable yet, and building is the step that changes that.
  */
 internal fun mainActionOf(status: GameStatus): MainAction = when (status) {
     GameStatus.PORTING -> MainAction.VIEW_BUILD
@@ -27,7 +27,7 @@ internal fun mainActionOf(status: GameStatus): MainAction = when (status) {
     GameStatus.NOT_PORTED -> MainAction.BUILD
 }
 
-/** 主动作的文案：与左下角主按钮上写的完全一样。 */
+/** Primary action label: exactly the same as the text on the lower-left primary button. */
 @Composable
 internal fun mainActionLabel(action: MainAction): String = when (action) {
     MainAction.VIEW_BUILD -> stringResource(R.string.lib_view_builds)

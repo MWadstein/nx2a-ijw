@@ -222,10 +222,11 @@ object SaveBackup {
     }
 
     /**
-     * 删除一个游戏的存档：活存档与设备存档一起删掉。
+     * Delete a game's saves: remove both live saves and device saves.
      *
-     * 返回删到了没有：游戏还没存过盘时目录是空的或不存在，这时返回 false，界面据此告诉玩家
-     * 「尚未生成存档」而不是谎报删除成功。
+     * Return whether anything was deleted: if the game has not saved yet, the directories are empty or missing,
+     * so this returns false and the UI can tell the player "No saves have been generated yet" instead of falsely
+     * reporting a successful deletion.
      */
     fun erase(live: File, device: File?): Boolean {
         val had = (live.isDirectory && live.listFiles()?.isNotEmpty() == true) ||

@@ -84,11 +84,11 @@ private fun sourceMatchesTarget(target: File, candidate: File): Boolean {
 }
 
 /**
- * 构建页：发起与跟踪移植的工作台，按移植的顺序排卡——目标（游戏与它的参数）、进度与取消、产物、日志、历史。
- * 游戏库里点「▶ 构建」把游戏带进来（buildsTarget）；开始按钮在这里，前提的检查与说明也在这里。
+ * Build page: a workbench for starting and tracking ports, with cards ordered by porting step—target (game and its parameters), progress and cancellation, output, logs, history.
+ * Tapping "▶ Build" in the game library brings the game here (buildsTarget); the start button is here, as are the prerequisite checks and explanations.
  *
- * 档案的处理弹窗（在线更新还是本地导入）不在这里画：它要盖住整屏，画在页面里只盖得到顶栏与内容之间
- * 那一条缝（页面是滚动列，遮罩跟着列走）。这里只报一个意图，外层那一层拿它把弹框画在整屏上。
+ * The game-profile handling dialog (online update or local import) is not drawn here: it must cover the entire screen, but drawing it inside the page only covers the gap between the top bar and content
+ * (the page is a scrolling column, so the overlay scrolls with it). This only reports an intent; the outer layer uses it to draw the dialog over the entire screen.
  */
 @Composable
 fun BuildsRoute(viewModel: BuildsViewModel, keys: String, envReady: Boolean,
@@ -97,9 +97,9 @@ fun BuildsRoute(viewModel: BuildsViewModel, keys: String, envReady: Boolean,
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val locale = LocalAppLocale.current
     LaunchedEffect(uiState.running) { if (uiState.running) viewModel.buildStarted() }
-    // 档案：玩家可能刚导入过，进页面时读一次回执
+    // Game profile: the player may have just imported one, so read the import result once when entering the page.
     LaunchedEffect(Unit) { viewModel.refreshProfiles() }
-    // 页面自己要说的话（没有档案的游戏被勾上了实验性移植）：屏幕把它念出来
+    // What the page itself needs to say (a game without a profile was selected for an experimental port): the screen reads it aloud.
     LaunchedEffect(viewModel.noticeSeq) {
         when (viewModel.notice) {
             BuildsNotice.EXPERIMENTAL_AUTO -> {
@@ -146,7 +146,7 @@ private fun BuildsScreen(lib: LibraryState, viewModel: BuildsViewModel, uiState:
             else -> {
                 Section(stringResource(R.string.builds_start_title)) {
                     Text(stringResource(R.string.builds_start_hint), style = MaterialTheme.typography.bodyMedium)
-                    // 档案：App 不带档案，玩家自己导入一份。没有档案的时候，移植只能盲猜
+                    // Game profile: the App does not ship one; the player imports it. Without a profile, porting can only guess blindly.
                     val profiles = viewModel.profilesCount
                     val ported = viewModel.profilesPorted
                     if (profiles > 0) {
@@ -192,13 +192,13 @@ private fun TaskDetail(lib: LibraryState, record: PortState.Record, viewModel: B
                        actions: AppActions, onLog: (String) -> Unit, active: Boolean,
                        onBack: () -> Unit) {
     val lines = viewModel.logTail(record.id)
-    // 取消移植要先问一句：这会掐掉正在跑的构建，误点了就没了
+    // Cancelling a port requires confirmation: it kills the running build, and an accidental tap means it is gone.
     var confirmCancel by remember { mutableStateOf(false) }
-    // 进行中的这一轮：秒表从它的起点算（record.seconds 是结束时才写下的时长，进行中永远是 0）
+    // The current run: the stopwatch starts at its beginning (record.seconds is only written when it ends and is always 0 while running).
     val secs = if (active) elapsedSecs(record.startedAt) else record.seconds
     Section(stringResource(R.string.builds_result)) {
         Text(File(record.game).name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        // 状态与用时在同一行：名字下面就是「什么结果、多久」
+        // Status and elapsed time on the same line: directly below the name is "what happened, how long".
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             PhaseChip(if (active) PortPhase.RUNNING else record.phase)
             Text(
@@ -207,7 +207,7 @@ private fun TaskDetail(lib: LibraryState, record: PortState.Record, viewModel: B
             )
         }
         if (active) {
-            // 阶段名与进度条要等移植器报出阶段才有；取消按钮不能等它——开局那一段也得能中止
+            // The stage name and progress bar must wait for the porter to report a stage; the cancel button cannot—the opening phase must also be abortable.
             if (viewModel.port.stageName.isNotEmpty()) {
                 Text(viewModel.port.stageTitle, style = MaterialTheme.typography.bodySmall)
                 viewModel.port.stageCount?.let {
@@ -241,10 +241,10 @@ private fun TaskDetail(lib: LibraryState, record: PortState.Record, viewModel: B
                 Text(stringResource(R.string.builds_log_share))
             }
         }
-        // 这里不放「运行」：产物可能已经被删了，跑之前得重新判断。游戏库那边才是跑游戏的地方
+        // No "Run" here: the output may have been deleted and must be rechecked before launch. The game library is where games are run.
         if (record.phase != PortPhase.DONE && lib.portOf(File(record.game)) != null)
             Hint(stringResource(R.string.builds_old_pack_still_usable))
-        // 底部一行：再次构建与返回并排，一样宽。还在跑的时候没有返回——这一页只剩这一件事
+        // Bottom row: rebuild and back side by side, equal width. No Back while running—this page has only one job.
         if (!active) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             QuietButton(stringResource(R.string.builds_build_again), {
                 viewModel.setTarget(File(record.game), record.config, savedConfigMissing = record.config == null)
@@ -256,7 +256,7 @@ private fun TaskDetail(lib: LibraryState, record: PortState.Record, viewModel: B
 }
 
 /**
- * 取消移植的确认框：结果卡与进度卡上是同一个动作，就用同一个问法。
+ * Confirmation dialog for cancelling a port: the result card and progress card perform the same action, so they use the same wording.
  * The confirmation for cancelling a port: the result card and the progress card ask the same way.
  */
 @Composable
@@ -274,7 +274,7 @@ private fun CancelConfirmDialog(onCancel: () -> Unit, onDismiss: () -> Unit) {
     )
 }
 
-// ---- 目标卡（未运行时）：游戏与参数，开始按钮 ------------------------------------------------------------------
+// ---- Target card (when not running): game and parameters, start button ------------------------------------------------------------------
 
 @Composable
 private fun TargetCard(lib: LibraryState, port: BuildsUiState, viewModel: BuildsViewModel, keys: String, envReady: Boolean,
@@ -284,20 +284,20 @@ private fun TargetCard(lib: LibraryState, port: BuildsUiState, viewModel: Builds
     var cfg by remember(f.absolutePath, viewModel.preparedConfig) {
         mutableStateOf(viewModel.preparedConfig ?: lib.configOf(f))
     }
-    // 配置默认展开：选中游戏后玩家一眼看到当前选项
+    // Configuration is expanded by default so the player sees the current options as soon as a game is selected.
     var configOpen by remember(f.absolutePath) { mutableStateOf(true) }
     val storageOk = actions.storageOk()
     val canStart = f.isFile && f.canRead() && envReady && storageOk && !port.running && keys.isNotBlank() && status != GameStatus.PORTING
     val info = viewModel.gameInfo.info
 
-    // 三张卡，一件事一张：目标（是哪个游戏、文件在哪）· 识别到的文件 · 构建选项
+    // Three cards, one per concern: target (which game, where its files are) · detected files · build options.
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Section(stringResource(R.string.builds_target)) {
-            // 身份块：状态徽章、游戏名、title ID、库的状态
+            // Identity block: status badge, game name, title ID, and library status.
             TargetIdentity(f, info, status, lib.portOf(f))
 
-            // 来源行：文件在哪（整条路径，省略中间的目录；按一下看全的）＋ 更换 / 清除
-            // 名字就是文件名的时候（没有档案），路径只给到文件夹——文件名上面已经写着
+            // Source row: where the file is (full path with intermediate directories omitted; tap to see all of it) + change / clear.
+            // When the name is the file name (no profile), show only the folder in the path—the file name is already displayed above.
             val source = if (info?.name?.isNotEmpty() == true) f.absolutePath else (f.parentFile?.path ?: f.absolutePath)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
@@ -319,7 +319,7 @@ private fun TargetCard(lib: LibraryState, port: BuildsUiState, viewModel: Builds
             if (viewModel.preparedConfigWasMissing) Hint(stringResource(R.string.builds_config_missing_saved))
         }
 
-        // 识别到的文件：移植器认出了什么、从哪认出的、这一轮打哪个版本，以及文件该怎么放
+        // Detected files: what the porter recognized, where it recognized it from, which version will be packaged this run, and how the files should be arranged.
         if (info != null || viewModel.gameInfo.reading) {
             Section(stringResource(R.string.builds_files_title)) {
                 if (info == null) {
@@ -337,7 +337,7 @@ private fun TargetCard(lib: LibraryState, port: BuildsUiState, viewModel: Builds
                             color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp)
                     }
                     Hint(stringResource(R.string.builds_files_hint), size = 11.sp)
-                    // 档案包：这一版有、玩家那一份没有（提示去导入，不拦着构建）
+                    // Profile pack: included in this version but missing from the player's copy (prompt them to import it; do not block the build).
                     if (viewModel.packStale) Text(
                         stringResource(R.string.builds_profiles_pack_stale),
                         style = MaterialTheme.typography.bodySmall,
@@ -347,7 +347,7 @@ private fun TargetCard(lib: LibraryState, port: BuildsUiState, viewModel: Builds
             }
         }
 
-        // 构建选项：选项（可收起）与开始按钮
+        // Build options: options (collapsible) and the start button.
         OptionsCard(open = configOpen, onToggle = { configOpen = !configOpen }) {
             if (configOpen) {
                 ConfigRow(stringResource(R.string.builds_touch_game), cfg.touch) { cfg = cfg.copy(touch = it); lib.setConfig(f, cfg) }
@@ -357,7 +357,7 @@ private fun TargetCard(lib: LibraryState, port: BuildsUiState, viewModel: Builds
                 Hint(stringResource(R.string.builds_allow_damaged_hint), size = 11.sp)
                 AliasRow(cfg.aliasHeadroom) { cfg = cfg.copy(aliasHeadroom = it); lib.setConfig(f, cfg) }
                 Hint(stringResource(R.string.builds_alias_hint), size = 11.sp)
-                // 玩家自己的覆盖：系统字体、固件 dump、多线程回放
+                // The player's own overrides: system font, firmware dump, and multithreaded replay.
                 PathOptionRow(
                     label = stringResource(R.string.builds_shared_font),
                     value = cfg.sharedFont,
@@ -371,10 +371,10 @@ private fun TargetCard(lib: LibraryState, port: BuildsUiState, viewModel: Builds
                     onClear = { cfg = cfg.copy(sharedFont = ""); lib.setConfig(f, cfg) },
                 )
                 Hint(stringResource(R.string.builds_shared_font_hint), size = 11.sp)
-                // 固件是整机级的一份，设置页管：这里只管这一轮游戏的事
+                // Firmware is one device-wide copy managed in Settings; this screen only handles the current game.
                 ConfigRow(stringResource(R.string.builds_mt_replay), cfg.mtReplay) { cfg = cfg.copy(mtReplay = it); lib.setConfig(f, cfg) }
                 Hint(stringResource(R.string.builds_mt_replay_hint), size = 11.sp)
-                // 内存紧张的机器：着色器翻译少开几个进程，慢一些，但不被系统杀
+                // On memory-constrained devices: run fewer shader-translation processes; slower, but not killed by the system.
                 ConfigRow(stringResource(R.string.builds_low_mem), cfg.lowMem) { cfg = cfg.copy(lowMem = it); lib.setConfig(f, cfg) }
                 Hint(stringResource(R.string.builds_low_mem_hint), size = 11.sp)
             }
@@ -404,7 +404,7 @@ private fun TargetCard(lib: LibraryState, port: BuildsUiState, viewModel: Builds
     }
 }
 
-/** 构建选项卡：标题行点一下收起/展开选项，下面永远是开始构建的按钮 */
+/** Build options card: tap the title row to collapse/expand the options; the build button is always below. */
 @Composable
 private fun OptionsCard(open: Boolean, onToggle: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     GlassPanel(modifier = Modifier.fillMaxWidth(), contentPadding = 16.dp) {
@@ -422,7 +422,7 @@ private fun OptionsCard(open: Boolean, onToggle: () -> Unit, content: @Composabl
     }
 }
 
-/** 认到的文件的一行：分类标签 + 文件名（+ 它在哪个子文件夹里） */
+/** One row for a detected file: category label + file name (+ its subfolder). */
 @Composable
 private fun FileLine(label: String, name: String, folder: String = "", onClick: (() -> Unit)? = null) {
     Row(
@@ -441,7 +441,7 @@ private fun FileLine(label: String, name: String, folder: String = "", onClick: 
     }
 }
 
-/** 一类文件：本体旁边的更新或 DLC。多了只列前几个，其余的说明还有多少（点一下全列出来） */
+/** A category of files: updates or DLC alongside the main package. If there are many, list only the first few and state how many more remain (tap to list all). */
 @Composable
 private fun FileList(label: String, files: List<GameFile>, actions: AppActions) {
     if (files.isEmpty()) return
@@ -458,21 +458,21 @@ private fun FileList(label: String, files: List<GameFile>, actions: AppActions) 
     }
 }
 
-/** 一个文件说全了：名字、版本与它所在的子文件夹 */
+/** All details for one file: name, version, and its subfolder. */
 private fun GameFile.detail(): String =
     listOf(name, version.takeIf { it.isNotEmpty() }?.let { "($it)" }, folder.takeIf { it.isNotEmpty() }?.let { "$it/" })
         .filterNotNull().joinToString("  ")
 
 /**
- * 目标卡的身份块：这是哪个游戏（状态徽章 + 名字）、它的 title ID、这一轮会打包哪个版本，
- * 以及同一文件夹里有多少更新与 DLC。
+ * Identity block for the target card: which game this is (status badge + name), its title ID, which version will be packaged this run,
+ * and how many updates and DLC are in the same folder.
  *
- * 名字与 title ID 各只在这里出现一次；源文件的路径另起一行。
- * 移植器的读数没回来之前不显示猜测出来的东西：徽章、计数与打包版本都等它。
+ * The name and title ID each appear only here; the source file path is on a separate line.
+ * Do not display guesses before the porter's readings arrive: the badge, counts, and packaged version all wait for them.
  */
 @Composable
 private fun TargetIdentity(f: File, info: GameInfo?, status: GameStatus, ported: Ported?) {
-    // 名字：读数回来后用档案里的（没有就用文件名的）
+    // Name: use the profile's name once the readings arrive (fall back to the file name if there is none).
     val name = info?.name?.takeIf { it.isNotEmpty() } ?: GameIdentity.labelFor(f, ported)
     val titleId = info?.titleId?.takeIf { it.isNotEmpty() } ?: GameIdentity.titleIdIn(f.name)
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -487,7 +487,7 @@ private fun TargetIdentity(f: File, info: GameInfo?, status: GameStatus, ported:
                     Text(titleId, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                         color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                 }
-                // 库的状态：只有非常态才出现（"未移植" 是默认态，不占位）
+                // Library status: shown only when non-default ("Unported" is the default and takes no space).
                 if (status != GameStatus.NOT_PORTED) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         StatusDot(statusColor(status), 8.dp)
@@ -500,7 +500,7 @@ private fun TargetIdentity(f: File, info: GameInfo?, status: GameStatus, ported:
     }
 }
 
-/** 档案状态：一种状态一个颜色，与游戏库那张卡上的是同一套 */
+/** Profile status: one color per status, matching the card in the game library. */
 @Composable
 private fun ProfileChip(status: GameProfileStatus) {
     val (label, color) = when (status) {
@@ -520,19 +520,19 @@ private fun ProfileChip(status: GameProfileStatus) {
     }
 }
 
-/** 路径省略中间：头一段与最后两段留着，中间用省略号（文件在哪，一眼看得出；全路径按一下就看全了） */
+/** Omit the middle of a path: keep the first segment and last two, replacing the middle with an ellipsis (enough to see where the file is; tap to see the full path). */
 internal fun shortPath(path: String): String {
     val parts = path.split('/').filter { it.isNotEmpty() }
     if (parts.size <= 4) return path
     return "/" + parts[0] + "/…/" + parts.takeLast(2).joinToString("/")
 }
 
-// ---- 进度卡（运行时） -------------------------------------------------------------------------------------------
+// ---- Progress card (while running) -------------------------------------------------------------------------------------------
 
 @Composable
 private fun ProgressCard(port: BuildsUiState, actions: AppActions) {
     val secs = elapsedSecs(port.startedAt)
-    // 取消也要问一句：这一下就把正在跑的构建掐掉了
+    // Cancellation also requires confirmation: this immediately kills the running build.
     var confirmCancel by remember { mutableStateOf(false) }
     Section(stringResource(R.string.builds_port_action)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -626,10 +626,10 @@ fun PhaseChip(p: PortPhase) {
 }
 
 /**
- * 一种结局一个颜色，一个词。状态卡与历史行共用这一套，写两次就会写歪。
+ * One color and one word per outcome: the status card and history rows share this map; defining it twice risks inconsistency.
  * One color and one word per outcome: the status card and the history rows share this map.
  *
- * 失败是红（构建本身没成），中断是橙（进程被杀，不是构建的错），取消是灰（玩家自己叫停的）。
+ * Failure is red (the build itself failed), interruption is orange (the process was killed, not the build's fault), and cancellation is grey (the player stopped it).
  * Failed is red, interrupted is orange (the process died, not the build), cancelled is grey (the player stopped it).
  */
 private fun phaseColor(p: PortPhase) = when (p) {
@@ -672,8 +672,8 @@ private fun ConfigRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
 }
 
 /**
- * 一行「玩家的覆盖」：标签 + 现在的值（空时写默认）+ 选 / 清。
- * 字体是文件、固件是文件夹；清掉就是回到默认（自带的那份字体 / 不带固件）。
+ * One row for a "player override": label + current value (default when empty) + select / clear.
+ * Fonts are files and firmware is a folder; clearing returns to the default (the bundled font / no firmware).
  */
 @Composable
 private fun PathOptionRow(label: String, value: String, empty: String, onPick: () -> Unit, onClear: () -> Unit) {
@@ -690,8 +690,8 @@ private fun PathOptionRow(label: String, value: String, empty: String, onPick: (
 }
 
 /**
- * 额外地址空间（别名区）：Auto 或玩家手动指定的 GB 数。Auto 不带数值，移植器自己决定
- * （档案调通过的版本不加，没调通过的加 8 GB）；它编译进宿主的内存布局，改了要重新构建。
+ * Extra address space (alias region): Auto or a player-specified number of GB. Auto carries no value; the porter decides
+ * (no addition for versions tuned with the profile, 8 GB for untuned versions); it is compiled into the host's memory layout, so changing it requires a rebuild.
  */
 private val ALIAS_CHOICES = listOf(ALIAS_AUTO, 0, 8, 16, 24, 32, 48)
 
@@ -714,7 +714,7 @@ private fun History(port: BuildsUiState, viewModel: BuildsViewModel) {
         for (r in port.history) {
             Column(Modifier.fillMaxWidth().clickable { viewModel.openBuild(r.id) }.padding(vertical = 8.dp)) {
                 Text(File(r.game).name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, fontWeight = FontWeight.Bold)
-                // 用时与状态：状态带着自己的颜色，一眼扫过去就知道哪次成了
+                // Elapsed time and status: the status has its own color, making successful runs easy to spot at a glance.
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         stringResource(R.string.builds_history_seconds, r.seconds / 60, r.seconds % 60),

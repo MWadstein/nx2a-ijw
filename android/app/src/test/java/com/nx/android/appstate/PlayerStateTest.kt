@@ -4,9 +4,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * 玩家的门：进程在场是点击时问一次的事实（没有轮询、没有缓存），身份（title ID 与名字）
- * 是「上次启动的是谁」的记忆，存在偏好里供冷启动后的门使用。这里只测身份的读写回路——
- * 门的决策表在 LibraryLogicTest 里。
+ * The player's gate: process presence is a fact queried once at click time (no polling, no caching), while identity
+ * (title ID and name) is the memory of "who was last launched", stored in preferences for use by the gate after a cold start.
+ * Only the identity read/write round trip is tested here—the gate's decision table is in LibraryLogicTest.
  */
 class PlayerStateTest {
 

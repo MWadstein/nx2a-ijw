@@ -26,10 +26,10 @@ class SubagentStore @Inject constructor(
     /** What a finished run's own conversation said: the file's stamp and what was read out of it. */
     private val details = mutableMapOf<String, Pair<Long, Pair<String?, AgentTokenUsage>>>()
 
-    /** 数 transcript 里有几轮：增量读，轮询时不会重读整份文件。 */
+    /** Count rounds in the transcript incrementally, so polling does not reread the whole file. */
     private val counter = RunCounter()
 
-    /** 正在跑的那一次从什么时候开始：第一次看见它的时候（文件一直在变，写入时刻不是开始）。 */
+    /** When the active run started: the first time we saw it (the file keeps changing, so its write time is not the start time). */
     private val liveSince = mutableMapOf<String, Long>()
 
     /** The finished runs of one session, oldest first. */
@@ -47,14 +47,16 @@ class SubagentStore @Inject constructor(
     }
 
     /**
-     * 这一次的运行是不是被掐断了。
+     * Whether this run was abruptly terminated.
      *
-     * 掐断的样子：App 进程死了（被系统杀掉、玩家强制停止、App 升级），跟着一起死的还有
-     * 引擎和它正在跑的那一次——transcript 停在那儿，永远不会再写一行，引擎也不会写记录
-     * 收尾（记录是跑完时才写的）。
+     * Termination looks like this: the App process died (killed by the system, force-stopped by the
+     * player, or upgraded), taking the engine and its active run with it—the transcript stops and never
+     * gets another line, and the engine writes no closing record (records are written only when a run
+     * finishes).
      *
-     * 判据是「这份 transcript 最后一次写的时候，这个 App 进程还没起来」：比进程还老的东西
-     * 是上一个进程留下的，活着的运行不会这样（引擎写的每一行都晚于进程起来的那一刻）。
+     * The test is "when this transcript was last written, this App process had not started yet":
+     * anything older than the process was left by the previous process. A live run cannot look like
+     * this (every line written by the engine is newer than process startup).
      */
     private fun interrupted(transcript: SubagentTranscripts.Transcript): Boolean =
         SubagentRuns.interrupted(transcript.spawnedAt, AppProcess.startedAt)
@@ -69,7 +71,7 @@ class SubagentStore @Inject constructor(
     fun list(sessionFile: String?, calls: List<AgentSubagentCall>): SubagentSnapshot {
         val records = records(sessionFile)
         val sessionId = sessionIdOf(sessionFile)
-        // 同一个 agent 的第几次运行：记录按开始时刻排好，序号就是它
+        // Which run of this agent it is: records are sorted by start time, so the index is the run number.
         val perAgent = records.groupBy { it.id }
         val finished = records.map { record ->
             val index = perAgent[record.id]?.indexOf(record) ?: 0
@@ -78,7 +80,7 @@ class SubagentStore @Inject constructor(
         }
         val runs = SubagentRuns.merge(finished, live(sessionFile), calls)
         val link = SubagentRuns.link(calls, runs)
-        // 每一次运行显示它自己那次派生的任务描述：续跑那次说的是「实现」，不是上一轮的「诊断」
+        // Each run shows its own delegated task description: the resumed run says "implement", not the previous round's "diagnose".
         val named = runs.map { run ->
             val call = link.byRun[run.runId] ?: return@map run
             run.copy(description = call.description.ifBlank { run.description })
@@ -95,7 +97,8 @@ class SubagentStore @Inject constructor(
      * A resumed agent has one session file for all its runs: the task is the file's first user
      * message, and what a run generated is what came after its own user message.
      *
-     * 被掐断的那一次运行没有自己的会话文件（引擎来不及写）：它的对话与用量在 transcript 里。
+     * A terminated run has no session file of its own (the engine did not have time to write one): its
+     * conversation and usage are in the transcript.
      */
     private fun detailsOf(
         record: AgentSubagent,
@@ -108,7 +111,7 @@ class SubagentStore @Inject constructor(
         val file = File(path)
         if (!file.isFile) return null to AgentTokenUsage()
         val stamp = file.lastModified()
-        // 缓存按「第几次运行」分：同一个 agent 的两次运行共用一份会话文件，产出各不相同
+        // The cache is keyed by run number: two runs of the same agent share one session file but produce different output.
         val key = "$path#$runIndex"
         val cached = details[key]
         if (cached != null && cached.first == stamp) return cached.second
@@ -116,7 +119,7 @@ class SubagentStore @Inject constructor(
         val prompt = messages.firstOrNull { it.optString("role") == "user" }
             ?.let { SubagentTranscripts.textOf(it) }
             ?.takeIf { it.isNotBlank() }
-        // 这一次运行自己的那些回答：它花了多少
+        // This run's own responses: how much it cost.
         val usage = usageOfMessages(messages.drop(startOfRun(messages, runIndex)))
         val details = prompt to usage
         this.details[key] = stamp to details
@@ -176,17 +179,18 @@ class SubagentStore @Inject constructor(
  */
 object SubagentRuns {
 
-    /** 手劲：进程刚起来时那一秒写的东西不算「上一个进程留下的」。 */
+    /** Grace period: writes during the first second after the process starts do not count as leftovers from the previous process. */
     private const val STALE_SLACK_MS = 2_000L
 
     /**
-     * 这一次的运行是不是被掐断了。
+     * Whether this run was abruptly terminated.
      *
-     * App 进程死了（被系统杀掉、玩家强制停止、App 升级），跟着一起死的还有引擎和它正在跑
-     * 的那一次：transcript 停在那儿，永远不会再写一行，引擎也不会写记录收尾。
+     * The App process died (killed by the system, force-stopped by the player, or upgraded), taking
+     * the engine and its active run with it: the transcript stops and never gets another line, and
+     * the engine writes no closing record.
      *
-     * 判据：这份 transcript 最后一次写的时候，这个 App 进程还没起来——比进程还老的东西是
-     * 上一个进程留下的，活着的运行不会这样。
+     * The test: when this transcript was last written, this App process had not started yet—anything
+     * older than the process was left by the previous one; a live run cannot look like this.
      */
     fun interrupted(writtenAt: Long, processStartedAt: Long): Boolean {
         if (writtenAt <= 0L) return false
@@ -203,9 +207,9 @@ object SubagentRuns {
         val running = live.mapNotNull { transcript ->
             val id = transcript.agentId
             val ended = done.count { it.id == id }
-            // 跑过几轮 = transcript 里的 user 消息条数；跑完的每一次留下一条记录
+            // Number of runs = number of user messages in the transcript; each completed run leaves one record.
             val started = transcript.runIndex
-            // 跑过但还没记录的那一次，就是正在跑的那一次（续跑时它顶掉了上一轮的记录）
+            // A run that happened but has no record yet is the active run (when resumed, it replaces the previous run's record).
             if (started <= ended) return@mapNotNull null
             val call = callFor(id, started, transcript, done, calls)
             AgentSubagent(
@@ -214,15 +218,15 @@ object SubagentRuns {
                 type = call?.type.orEmpty(),
                 description = call?.description?.takeIf { it.isNotBlank() }
                     ?: transcript.prompt.lineSequence().firstOrNull()?.trim().orEmpty(),
-                // 被掐断的那一次不是「在跑」：它不会再动，也不会再有记录收尾
+                // A terminated run is not "running": it will neither move again nor get a closing record.
                 status = if (transcript.interrupted) "interrupted" else "running",
                 startedAt = transcript.startedAt.takeIf { it > 0 } ?: transcript.spawnedAt,
                 prompt = transcript.prompt,
-                // 它当前这一步：面板上要看得见它在干啥
+                // Its current step: the panel needs to show what it is doing.
                 step = SubagentTranscripts.lastStep(transcript.messages),
-                // 它干了多少活：玩家不用发消息问「咋样」
+                // How much work it has done: the player does not need to ask "how's it going".
                 toolUses = transcript.toolUses,
-                // 它到现在花了多少：尾巴里那些回答各自的用量
+                // How much it has spent so far: the usage of the responses in the tail.
                 usage = usageOfRunning(transcript.messages),
             )
         }
@@ -244,13 +248,13 @@ object SubagentRuns {
         val byRun = mutableMapOf<String, AgentSubagentCall>()
         val taken = mutableSetOf<String>()
 
-        // 续跑的调用：那个 agent 的第 k 次运行对应第 k-1 个 resume 调用
+        // Resume calls: the agent's kth run corresponds to the (k-1)th resume call.
         val resumes = calls.filter { !it.resumeId.isNullOrBlank() }
             .groupBy { it.resumeId!! }
         for ((agentId, agentCalls) in resumes) {
             val agentRuns = runs.filter { it.id == agentId }.sortedBy { it.startedAt }
             agentCalls.forEachIndexed { index, call ->
-                // agentRuns[0] 是第一次运行——它没有 resume 调用，是第一次派生的
+                // agentRuns[0] is the first run—it has no resume call and comes from the initial delegation.
                 val target = agentRuns.getOrNull(index + 1) ?: return@forEachIndexed
                 if (target.runId in taken) return@forEachIndexed
                 taken += target.runId
@@ -259,7 +263,7 @@ object SubagentRuns {
             }
         }
 
-        // 第一次运行的调用：任务那句话是它与调用之间唯一的联系
+        // The first run's call: the task sentence is its only link to the call.
         for (call in calls) {
             if (!call.resumeId.isNullOrBlank()) continue
             val target = runs.firstOrNull {

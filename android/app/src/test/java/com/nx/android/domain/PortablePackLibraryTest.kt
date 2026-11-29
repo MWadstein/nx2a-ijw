@@ -8,12 +8,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
-/** 导入的包按自己的路径认：同一个游戏可以有两份，各跑各的 */
+/** An imported pack is identified by its own path: the same game can have two, each running on its own */
 class PortablePackLibraryTest {
 
     private fun tmpDir(): File = File.createTempFile("nx2a-imported", "").let { f -> f.delete(); f.mkdirs(); f }
 
-    /** 一个导入的文件夹：清单 + 包里的游戏文件 */
+    /** An imported folder: manifest + the game files inside the pack */
     private fun importedFolder(name: String = "Test Game"): File {
         val dir = tmpDir()
         File(dir, "RomFS/content").mkdirs()
@@ -23,12 +23,12 @@ class PortablePackLibraryTest {
         return dir
     }
 
-    /** 一个假的包：包里带着游戏文件，没有宿主程序（运行库在这台手机上编） */
+    /** A fake pack: the pack carries the game files and no host program (the runtime is built on this phone) */
     private fun fakePort(dir: File): Ported = Ported(
         pack = dir, host = File(dir, "host/libdmplay.so"), icon = null,
         titleId = "0100000000010000", name = "Test Game", hostDeclared = false)
 
-    /** 同一个游戏：App 自己的一份与导入的一份并排，谁也不吃掉谁 */
+    /** The same game: the app's own copy and an imported one side by side, neither consuming the other */
     @Test
     fun `an imported pack sits beside the pack the app made`() {
         val dir = importedFolder()
@@ -40,13 +40,13 @@ class PortablePackLibraryTest {
             mapOf("0100000000010000" to local.pack!!), emptyMap(), emptyMap(), listOf(imported))
 
         assertEquals(2, merged.size)
-        assertEquals(2, merged.map { it.key }.distinct().size)   // 两个身份
+        assertEquals(2, merged.map { it.key }.distinct().size)   // Two identities
         assertTrue(merged.any { it.isImported })
         assertTrue(merged.any { !it.isImported })
         assertNotEquals(merged[0].key, merged[1].key)
     }
 
-    /** 导入的包：运行库由这台手机自己编，游戏第一次跑就行 */
+    /** An imported pack: the runtime is built by this phone itself, and the game runs the first time */
     @Test
     fun `an imported pack with its files inside is a finished game`() {
         val dir = importedFolder()
@@ -58,7 +58,7 @@ class PortablePackLibraryTest {
             LibraryLogic.statusOf(entry, portRunning = false, portGameFile = "", workStartedAt = 0L))
     }
 
-    /** 够不着的导入文件夹（卡不在）：它不是能玩的游戏 */
+    /** An unreachable imported folder (the card is not there): it is not a playable game */
     @Test
     fun `an imported pack that cannot be reached is not a finished game`() {
         val entry = GameEntry("0100000000010000", null, null, null,
@@ -68,7 +68,7 @@ class PortablePackLibraryTest {
             LibraryLogic.statusOf(entry, portRunning = false, portGameFile = "", workStartedAt = 0L))
     }
 
-    /** 卡上的名字：登记时记下的那个 */
+    /** The name on the card: the one recorded at registration */
     @Test
     fun `an imported card carries the name it was registered with`() {
         val dir = importedFolder("Test Game")
@@ -80,8 +80,8 @@ class PortablePackLibraryTest {
     }
 
     /**
-     * 导入的包不能导出成文件夹：它已经是那个文件夹了（玩家自己的文件），
-     * 再导出只是原样拷一遍。
+     * An imported pack cannot be exported as a folder: it already is that folder (the player's own files),
+     * and exporting again would just copy it verbatim.
      */
     @Test
     fun `an imported pack cannot be exported as a folder`() {
@@ -92,7 +92,7 @@ class PortablePackLibraryTest {
         assertFalse(imported.exportable)
     }
 
-    /** App 自己做的移植能导出成文件夹：私有目录的与搬去卡上的都算 */
+    /** A port the app made itself can be exported as a folder: both the one in the private directory and the one moved to the card */
     @Test
     fun `the app's own pack can be exported as a folder`() {
         val local = GameEntry("0100000000010000", fakePort(tmpDir()), null, "/sdcard/Games/Test.nsp")

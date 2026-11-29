@@ -8,25 +8,25 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 
 /**
- * 手柄 → 界面这一路上的总线。
+ * The bus between the gamepad and the UI.
  *
- * 活动层（`MainActivity`）把物理按键变成 [NavKey] 发进来，页面订阅它。
- * 没有订阅者时事件丢掉：它只对当前看得见的那个界面有意义。
+ * The activity layer (`MainActivity`) turns physical buttons into [NavKey] events and sends them here; pages subscribe.
+ * Events are dropped when there are no subscribers: they only matter to the currently visible UI.
  */
 object UiInput {
 
     private val _keys = MutableSharedFlow<NavKey>(extraBufferCapacity = 16)
     val keys: SharedFlow<NavKey> = _keys.asSharedFlow()
 
-    /** 发一个导航动作。 */
+    /** Send a navigation action. */
     fun emit(key: NavKey): Boolean = _keys.tryEmit(key)
 }
 
 /**
- * 收手柄的导航动作。
+ * Receive gamepad navigation actions.
  *
- * [enabled] 为 false 时不收：上层浮层打开时，底下的页面把它关掉——
- * 谁在最上面，谁拿走手柄（这个判断只在页面的根做一次，见 `MainScreen`）。
+ * Nothing is received when [enabled] is false: when an upper overlay is open, the page below turns this off—
+ * the topmost layer gets the gamepad (this check happens once at the page root; see `MainScreen`).
  */
 @Composable
 fun OnNavKey(enabled: Boolean = true, handler: (NavKey) -> Unit) {

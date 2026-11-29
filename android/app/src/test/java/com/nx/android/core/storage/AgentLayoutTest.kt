@@ -40,7 +40,7 @@ class AgentLayoutTest {
 
     @Test
     fun aFileThatAlreadyHasOurTextIsOurs() {
-        // 内容与我们写的一样、旁边却没有标记的：那份也是我们的（认领它），以后才更新得了
+        // The content matches what we wrote but has no marker beside it: it is ours too (claim it), so it can be updated later
         val agreement = File(tmp.root, "nx2a/AGENTS.md").apply { parentFile.mkdirs(); writeText("the rules") }
 
         AgentLayout.seedOwned(agreement, "the rules")

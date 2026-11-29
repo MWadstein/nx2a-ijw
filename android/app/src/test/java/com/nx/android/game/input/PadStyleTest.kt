@@ -3,7 +3,7 @@ package com.nx.android.game.input
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** 按键风格：默认是自带（数据包的主题贴图），每个游戏各记一份，认不出来的值回落到自带 */
+/** Button style: default to built-in (the data package's theme textures), stored per game; unrecognized values fall back to built-in. */
 class PadStyleTest {
 
     @Test

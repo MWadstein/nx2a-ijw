@@ -12,10 +12,10 @@ import kotlinx.coroutines.withContext
 
 /**
  *
- * 库页的头图与「存储」分区的缩略图都用它。
+ * Used for the library header image and the thumbnail in the "Storage" section.
  *
- * 读失败要再试：同一个路径只读一次，读不出来就一直是空的（卡片只剩一个字的占位）。
- * 文件正在被换（重装 App 后数据在恢复、运行库更新在重写包）时正是这种情况，所以再试几次。
+ * Retry if reading fails: reading the same path only once means that if it fails, it stays empty forever (the card is left with a one-character placeholder).
+ * This happens while files are being replaced (data is being restored after an App reinstall, or a runtime update is rewriting the package), so retry a few times.
  */
 @Composable
 fun rememberGameIcon(path: String?, maxSize: Int): State<ImageBitmap?> =

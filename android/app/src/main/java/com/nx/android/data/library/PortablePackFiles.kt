@@ -43,7 +43,7 @@ object PortablePackFiles {
         // pack's own RomFS/ (an old pack has them already)
         val romfs = if (romfsAt.isNotEmpty()) File(romfsAt) else File(pack, PortablePack.ROMFS)
         val romfsInsidePack = romfs.parentFile?.absolutePath == pack.absolutePath
-        // 游戏文件不在了：导出一个跑不起来的文件夹没有意义
+        // The game files are gone: there is no point exporting a folder that cannot run.
         if (!romfs.isDirectory) return PortablePack.Result.fail("no_romfs")
         val tmp = File(targetDir, folder.name + ".partial")
         try {

@@ -7,9 +7,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 子 Agent 完成的通知：那��� `<task-notification>` 的读法。
+ * Sub-agent completion notices: how to read the `<task-notification>`.
  *
- * 形状按 pi-subagents 0.26.2 写出来的那份来。
+ * The shape follows the one pi-subagents 0.26.2 writes.
  */
 class SubagentNotificationsTest {
 

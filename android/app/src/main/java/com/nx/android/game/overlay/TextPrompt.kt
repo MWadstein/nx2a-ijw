@@ -19,8 +19,8 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import com.nx.android.R
 
 /**
- * 游戏的文本输入：游戏要文字时（nn::swkbd）宿主挂起游戏的线程并通知 App，App 用系统的输入法问玩家，
- * 确认后把文字交回宿主。键盘是系统的那一套，游戏画面上不再自绘键盘。
+ * Game text input: when the game requests text (nn::swkbd), the host suspends the game thread and notifies the app; the app asks the player using the system IME,
+ * then returns the text to the host after confirmation. The keyboard is the system's own, so the game no longer draws one on its image.
  */
 @Composable
 fun TextPrompt(title: String, initial: String, max: Int, onOk: (String) -> Unit, onCancel: () -> Unit) {

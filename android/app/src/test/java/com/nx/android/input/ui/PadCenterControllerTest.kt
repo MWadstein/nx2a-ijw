@@ -12,7 +12,7 @@ import org.junit.Test
 import java.io.File
 import java.nio.file.Files
 
-/** 一只接在手机上的手柄（GameSir-X5 Lite）。 */
+/** A controller connected to the phone (GameSir-X5 Lite). */
 private fun device(id: Int = 7, key: String = "device:abc") = GamepadScan.Info(
     id = id,
     name = "GameSir-X5 Lite",
@@ -29,10 +29,10 @@ private fun device(id: Int = 7, key: String = "device:abc") = GamepadScan.Info(
 )
 
 /**
- * 手柄中心的状态：布局选择、校准与档案的存取。
+ * Controller-center state: layout selection, calibration, and profile storage.
  *
- * 手柄的键怎么认只有布局这一个选择：按位置（NS 的四个位置）还是按印字（手柄上印的 A/B/X/Y），
- * 与上游是同一个模型（那边是 `labels` 一个位），这里逐手柄存。
+ * Layout is the only choice for how controller buttons are identified: by position (the four NS positions) or by labels
+ * (the A/B/X/Y printed on the controller), the same model as upstream (a single `labels` bit there), stored per controller here.
  */
 class PadCenterControllerTest {
 
@@ -57,7 +57,7 @@ class PadCenterControllerTest {
     @Test
     fun `by position the face buttons are the switch's four places`() {
         val f = Fixture()
-        // 上面那颗是 X，左边是 Y，右边是 A，下面是 B（按位置）
+        // Top is X, left is Y, right is A, bottom is B (by position)
         assertEquals("x", f.controller.resolveTarget(7, PadMapping.Scan.NORTH, 0))
         assertEquals("y", f.controller.resolveTarget(7, PadMapping.Scan.WEST, 0))
         assertEquals("a", f.controller.resolveTarget(7, PadMapping.Scan.EAST, 0))
@@ -68,7 +68,7 @@ class PadCenterControllerTest {
     fun `by label the face buttons are the ones the pad prints`() {
         val f = Fixture()
         f.controller.setLayout(f.info(), byLabel = true)
-        // 按印字：上面那颗印 Y 就是 Y，左边印 X 就是 X，下面印 A 就是 A，右边印 B 就是 B
+        // By label: top labeled Y is Y, left labeled X is X, bottom labeled A is A, right labeled B is B
         assertEquals("y", f.controller.resolveTarget(7, PadMapping.Scan.NORTH, 0))
         assertEquals("x", f.controller.resolveTarget(7, PadMapping.Scan.WEST, 0))
         assertEquals("a", f.controller.resolveTarget(7, PadMapping.Scan.SOUTH, 0))
@@ -79,17 +79,17 @@ class PadCenterControllerTest {
     fun `a controller that reports by its print is recognised`() {
         val f = Fixture()
         f.controller.select(7)
-        // 这只手把「印着哪个字」编进了代码：印 Y 的那颗报 308（左边那颗的位置）
+        // This controller encodes which letter is printed into the code: the Y-labeled one reports 308 (the left button's position)
         f.controller.startProbe()
         assertTrue(f.controller.probing)
         assertTrue(f.controller.probeKey(7, PadMapping.Scan.WEST, 0))
         assertFalse(f.controller.probing)
         assertTrue(f.controller.profile(f.info()).printCoded)
 
-        // 按位置：印 Y 的那颗（308）在上面 → NS 的 X；印 X 的那颗（307）在左边 → NS 的 Y
+        // By position: the Y-labeled one (308) is on top → NS's X; the X-labeled one (307) is on the left → NS's Y
         assertEquals("x", f.controller.resolveTarget(7, PadMapping.Scan.WEST, 0))
         assertEquals("y", f.controller.resolveTarget(7, PadMapping.Scan.NORTH, 0))
-        // 按印字：印 Y 的就是 Y，印 X 的就是 X
+        // By label: Y-labeled is Y, X-labeled is X
         f.controller.setLayout(f.info(), byLabel = true)
         assertEquals("y", f.controller.resolveTarget(7, PadMapping.Scan.WEST, 0))
         assertEquals("x", f.controller.resolveTarget(7, PadMapping.Scan.NORTH, 0))
@@ -100,10 +100,10 @@ class PadCenterControllerTest {
         val f = Fixture()
         f.controller.select(7)
         f.controller.startProbe()
-        // 印着 Y 的那颗在上面，报 307
+        // The Y-labeled one is on top and reports 307
         assertTrue(f.controller.probeKey(7, PadMapping.Scan.NORTH, 0))
         assertFalse(f.controller.profile(f.info()).printCoded)
-        // 按位置：上面那颗是 NS 的 X
+        // By position: the top button is NS's X
         assertEquals("x", f.controller.resolveTarget(7, PadMapping.Scan.NORTH, 0))
     }
 
@@ -114,10 +114,10 @@ class PadCenterControllerTest {
         f.controller.startProbe()
         assertFalse(f.controller.probeKey(99, PadMapping.Scan.WEST, 0))
         assertTrue(f.controller.probing)
-        // 别的键（不是面键）不认
+        // Other keys (not face buttons) are not recognized
         assertFalse(f.controller.probeKey(7, PadMapping.Scan.L1, 0))
         assertTrue(f.controller.probing)
-        // 换了一只手柄就不认了
+        // After switching to another controller it is no longer recognized
         f.controller.select(99)
         assertFalse(f.controller.probing)
     }
@@ -308,7 +308,7 @@ class PadCenterControllerTest {
     @Test
     fun `the resolved target is the game key the player sees`() {
         val f = Fixture()
-        // 出厂字典按位置：下面那颗是游戏的 B，右边那颗是游戏的 A
+        // The factory mapping is positional: the bottom button is the game's B, and the right button is the game's A
         assertEquals("b", f.controller.resolveTarget(7, 0, PadMapping.Key.BUTTON_A))
         assertEquals("a", f.controller.resolveTarget(7, 0, PadMapping.Key.BUTTON_B))
         assertEquals("x", f.controller.resolveTarget(7, PadMapping.Scan.NORTH, 0))
@@ -318,11 +318,11 @@ class PadCenterControllerTest {
     @Test
     fun `the position wins over the key code's name`() {
         val f = Fixture()
-        // 任天堂的手柄把上面那颗叫 BUTTON_Y（keyCode 100），把左边那颗叫 BUTTON_X：
-        // Android 的名字各家的手柄不一样，位置才是说了算的
+        // Nintendo controllers call the top button BUTTON_Y (keyCode 100) and the left one BUTTON_X:
+        // Android names differ between vendors' controllers; position is what decides
         assertEquals("x", f.controller.resolveTarget(7, PadMapping.Scan.NORTH, PadMapping.Key.BUTTON_Y))
         assertEquals("y", f.controller.resolveTarget(7, PadMapping.Scan.WEST, PadMapping.Key.BUTTON_X))
-        // 通用键位表的手柄：名字与位置本来就对得上
+        // A controller with a generic key layout: name and position already line up
         assertEquals("x", f.controller.resolveTarget(7, PadMapping.Scan.NORTH, PadMapping.Key.BUTTON_X))
         assertEquals("b", f.controller.resolveTarget(7, PadMapping.Scan.SOUTH, PadMapping.Key.BUTTON_A))
     }
@@ -330,10 +330,10 @@ class PadCenterControllerTest {
     @Test
     fun `the panel picks the first controller when nothing is selected`() {
         val f = Fixture()
-        // 面板上没有选中项时它显示第一只设备：状态也得跟着它走（否则「认键」落空）
+        // With nothing selected on the panel it shows the first device: the state must follow it too (otherwise "recognize key" comes up empty)
         f.controller.devicesChanged(f.devices)
         assertEquals(7, f.controller.selectedId)
-        // 认键要对着当前这只
+        // Key recognition must target the current controller
         f.controller.startProbe()
         assertTrue(f.controller.probeKey(7, PadMapping.Scan.WEST, 0))
     }

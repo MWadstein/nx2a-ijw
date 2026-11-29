@@ -6,7 +6,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 按游戏配置的存取：多出来的「额外地址空间」记得住，旧版本存下的配置读出来是 Auto */
+/** Per-game configuration persistence: the added "extra address space" is remembered; configurations saved by older versions read as Auto. */
 class GameConfigJsonTest {
 
     @Test
@@ -33,7 +33,7 @@ class GameConfigJsonTest {
         assertEquals(0, GameConfig().copy(aliasHeadroom = 0).aliasHeadroom)
     }
 
-    /** 玩家的覆盖：自己的系统字体、多线程回放 */
+    /** Player overrides: their own system font and multithreaded replay. */
     @Test
     fun `the player's own font and the replay survive the round trip`() {
         val c = GameConfig(sharedFont = "/sdcard/font.ttf", mtReplay = true)
@@ -61,7 +61,7 @@ class GameConfigJsonTest {
         assertFalse(c.lowMem)
     }
 
-    /** 低内存模式：按游戏记着 */
+    /** Low-memory mode: remembered per game */
     @Test
     fun `the low memory mode survives the round trip`() {
         val c = GameConfig(lowMem = true)

@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 宿主给的金手指列表：JSON 解析（名字、开关、不能跑的原因） */
+/** The cheat list the host provides: JSON parsing (name, on/off, why it cannot run) */
 class CheatTest {
 
     @Test

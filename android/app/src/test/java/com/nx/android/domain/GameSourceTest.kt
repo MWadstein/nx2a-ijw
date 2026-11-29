@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** 游戏文件放在网盘目录里：这种文件没下载完时会被读成一段一段，移植前要提醒玩家 */
+/** Game files live in a cloud-drive directory: while such a file is incompletely downloaded, reads return it in pieces, so warn the player before porting. */
 class GameSourceTest {
 
     @Test

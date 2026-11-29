@@ -3,7 +3,7 @@ package com.nx.android.data
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** 体感的两个开关：交给宿主的 env 行与运行中的 ctl 行 */
+/** Two motion-control switches: the env line passed to the host and the runtime ctl line */
 class MotionSettingsTest {
 
     @Test

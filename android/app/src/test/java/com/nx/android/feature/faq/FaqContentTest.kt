@@ -7,10 +7,10 @@ import org.junit.Test
 import java.io.File
 
 /**
- * 常见问题的内容：两份 JSON（中文与英文）。
+ * FAQ content: two JSON files (Chinese and English).
  *
- * 两份文件的结构必须一样（组、组里的顺序、条数），问答都不能是空的——
- * 内容文件是数据，错了不会在编译期被发现，只能靠这里盯着。
+ * Both files must have the same structure (groups, order within each group, and entry counts), and neither questions nor answers may be empty—
+ * content files are data, so errors are not caught at compile time and must be watched here instead.
  */
 class FaqContentTest {
 
@@ -85,7 +85,7 @@ class FaqContentTest {
     private fun zhJson(): String = asset("nx2a/agent/workspace/knowledge/faq_zh.json")
     private fun enJson(): String = asset("nx2a/agent/workspace/knowledge/faq_en.json")
 
-    /** 内容文件的位置：模块目录（android/app）下就是它，往上两级也能找到 */
+    /** Content file location: directly under the module directory (android/app), or two levels above it. */
     private fun asset(relative: String): String {
         var dir: File? = File(".").absoluteFile
         while (dir != null) {

@@ -12,8 +12,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 引擎消息 → 面板消息的映射：归拢一轮、剥注入块、工具卡对回、中断推导。
- * 喂的 JSON 全部按真机 spike 抓到的字段形状造。
+ * Mapping engine messages → panel messages: collapsing a turn, stripping injected blocks, matching tool results back, deriving interruption.
+ * All the JSON fed in is shaped like the fields captured by the real-device spike.
  */
 class PiHistoryMapperTest {
 
@@ -55,8 +55,8 @@ class PiHistoryMapperTest {
         )
         assertEquals(2, out.size)
         assertEquals(AgentRole.USER, out[0].role)
-        assertEquals("为啥闪退", out[0].text)   // 注入块剥掉，只留玩家的话
-        assertEquals("看日志", out[1].text)    // thinking 不进正文
+        assertEquals("为啥闪退", out[0].text)   // The injected block is stripped, leaving only the player's words
+        assertEquals("看日志", out[1].text)    // thinking does not enter the body
         assertEquals(128L, out[1].tokens)
         assertFalse(out[0].pending)
     }
@@ -75,8 +75,8 @@ class PiHistoryMapperTest {
                 assistant(thinking(), text("看日志"), stop = "stop"),
             ),
         )
-        assertEquals("看日志", out[1].text)      // 正文里没有思考
-        assertEquals("先想想", out[1].thinking)   // 思考在自己那一格里
+        assertEquals("看日志", out[1].text)      // No reasoning in the body
+        assertEquals("先想想", out[1].thinking)   // The reasoning sits in its own slot
     }
 
     @Test
@@ -97,7 +97,7 @@ class PiHistoryMapperTest {
         assertEquals(AgentToolState.DONE, answer.tools[0].state)
         assertEquals("3 files", answer.tools[0].resultSummary)
         assertEquals(AgentToolState.FAILED, answer.tools[1].state)
-        assertEquals(128L, answer.tokens)   // 两条模型消息的 output 累加
+        assertEquals(128L, answer.tokens)   // The output of two model messages accumulates
     }
 
     @Test
@@ -105,7 +105,7 @@ class PiHistoryMapperTest {
         val out = PiHistoryMapper.map(
             listOf(user("player says:讲个故事"), assistant(text("从前有座山，"), stop = "aborted", output = 4550L)),
         )
-        assertFalse(out[0].pending)          // 玩家自己的收尾，不算中断
+        assertFalse(out[0].pending)          // The player's own ending, not an interruption
         assertEquals("从前有座山，", out[1].text)
         assertEquals(4550L, out[1].tokens)
     }
@@ -125,7 +125,7 @@ class PiHistoryMapperTest {
                 user("player says:查一下"),
                 assistant(toolCall("c1"), stop = "toolUse"),
                 toolResult("c1", "3 files"),
-                // 引擎在这里没了：没有收尾的 assistant
+                // The engine is gone here: no finishing assistant
             ),
         )
         assertEquals(2, out.size)

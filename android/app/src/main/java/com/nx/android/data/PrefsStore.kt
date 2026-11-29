@@ -106,7 +106,7 @@ class PrefsStore private constructor(
     private val legacy: SharedPreferences? =
         if (file == NAME) null else ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE)
 
-    /** prod.keys 的路径：库的发起前提、设置页、引导都读它；picker 与引导写它（一份，就是这一个） */
+    /** Path to prod.keys: the library's prerequisite, the environment section in settings, and onboarding all read it; the picker and onboarding write it (one copy, this one). */
     var keys by mutableStateOf(str(KEYS))
         private set
 
@@ -130,7 +130,7 @@ class PrefsStore private constructor(
         write { remove(SAVE_ROOT) }
     }
 
-    // ---- 通用读写（引导与库的记忆；键名见常量） ----
+    // ---- General reads and writes (onboarding and library state; key names are constants) ----
 
     fun str(key: String, def: String = ""): String =
         prefs.getString(key, null) ?: legacy?.getString(key, null) ?: def
@@ -142,8 +142,9 @@ class PrefsStore private constructor(
     }
 
     /**
-     * 写一次。[NAME] 走 apply()（主进程活在玩家的操作里，写盘不必挡路）；游戏页的文件当场 commit()——
-     * 游戏结束就是结束进程，排队的写来不及落盘。
+     * Write once. [NAME] uses apply() (the main process lives in the player's interactions, so disk
+     * writes need not block it); game-page files are commit()ed immediately—when the game ends, the
+     * process ends too, and queued writes may not reach disk.
      */
     private fun write(change: SharedPreferences.Editor.() -> Unit) {
         val edit = prefs.edit()
@@ -155,7 +156,7 @@ class PrefsStore private constructor(
 
     fun put(key: String, value: Boolean) = write { putBoolean(key, value) }
 
-    // ---- JSON（历史、按游戏配置、产物映射） ----
+    // ---- JSON (history, per-game configuration, artifact mapping) ----
 
     fun json(key: String): JSONObject = try {
         JSONObject(str(key, "{}"))

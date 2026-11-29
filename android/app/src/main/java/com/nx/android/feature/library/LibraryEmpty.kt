@@ -42,33 +42,33 @@ import com.nx.android.core.ui.PreviewSurface
 import com.nx.android.core.ui.theme.NxPalette
 
 /**
- * 空态：架子上几个还没放上游戏的空位。
+ * Empty state: a few empty slots on a shelf where games have not been placed yet.
  *
- * 没有状态，没有动作——只有一张插画、一句提示和几个格式徽章。
+ * No state, no actions—just an illustration, a message, and a few format badges.
  */
 
 /**
- * 空态的插画：架子上几个还没放上游戏的空位。
+ * Empty-state illustration: a few empty slots on a shelf where games have not been placed yet.
  *
- * 中间那张是留给游戏的空位（虚线描边 + 一个手柄的幽灵图标），两边两张暗一点、歪一点，
- * 三张都站在一条架板上——没有架板，它们只是三块深色的斑，读不出「架子」这层意思。
+ * The middle card is an empty slot for a game (dashed outline + a ghosted gamepad icon); the two side cards are darker and slightly tilted,
+ * and all three stand on one shelf board—without the board, they are just three dark shapes and do not read as a shelf.
  *
- * 尺寸只有这一套，外层的宽是从内容反推的（两张边卡 + 一张空位 + 两个间距），
- * 所以卡片永远不会被外层挤扁：以前外层比内容窄，右边那张卡被压成一条细片。
+ * There is only one size for this illustration; the outer width is derived from the content (two side cards + one empty slot + two gaps),
+ * so the cards are never flattened by the outer container: previously, when the container was narrower than the content, the right-hand card was squeezed into a thin sliver.
  */
 @Composable
 internal fun EmptyShelf() {
     val side = 62.dp
     val slot = 94.dp
     val gap = 12.dp
-    // 架子多宽，那一排卡片就多宽——宽度由内容说了算，不由外层说了算
+    // The row of cards is as wide as the shelf—the content determines the width, not the outer container.
     val rowWidth = side * 2 + slot + gap * 2
     val boardGap = 10.dp
     val boardHeight = 6.dp
     val halo = 168.dp
 
     Box(Modifier.size(rowWidth, slot + boardGap + boardHeight)) {
-        // 光晕：品牌橙的一圈极淡的光，落在空位上，纯黑的底不至于发闷
+        // Glow: a very faint ring of brand-orange light falls on the empty slot, keeping the pure-black background from feeling flat.
         Box(
             Modifier
                 .align(Alignment.TopCenter)
@@ -76,7 +76,7 @@ internal fun EmptyShelf() {
                 .size(halo)
                 .background(Brush.radialGradient(listOf(NxPalette.Brand.copy(alpha = 0.18f), Color.Transparent)))
         )
-        // 卡片站在架板上：底边齐平（歪的那两张靠旋转显得随意）
+        // The cards stand on the shelf board: their bottom edges align (the tilted pair look casual through rotation).
         Row(
             Modifier.align(Alignment.TopStart),
             verticalAlignment = Alignment.Bottom,
@@ -86,7 +86,7 @@ internal fun EmptyShelf() {
             EmptySlot(slot)
             EmptyCard(side, 11f, 0.55f)
         }
-        // 架板：中间亮一点，像光落在板上
+        // Shelf board: slightly brighter in the middle, as if light falls on it.
         Box(
             Modifier
                 .align(Alignment.BottomCenter)
@@ -105,7 +105,7 @@ internal fun EmptyShelf() {
     }
 }
 
-/** 预览：空态的那张插画 */
+/** Preview: the empty-state illustration. */
 @Preview(name = "Empty shelf", widthDp = 300, heightDp = 200, showBackground = true)
 @Composable
 private fun EmptyShelfPreview() {
@@ -116,7 +116,7 @@ private fun EmptyShelfPreview() {
     }
 }
 
-/** 空位：留给游戏的位置——虚线描边（还没放东西）+ 一个手柄的幽灵图标 */
+/** Empty slot: a place reserved for a game—dashed outline (nothing placed yet) + a ghosted gamepad icon. */
 @Composable
 private fun EmptySlot(size: Dp) {
     val radius = size * 0.15f
@@ -125,7 +125,7 @@ private fun EmptySlot(size: Dp) {
         Modifier
             .size(size)
             .background(Brush.linearGradient(listOf(Color(0xFF232327), Color(0xFF141418))), shape)
-            // 虚线：描边自己画（background 的 shape 只管填充，虚线要另画一圈）
+            // Dashed outline: draw it ourselves (the background shape only handles the fill; the dashes need a separate outline).
             .drawBehind {
                 drawRoundRect(
                     color = NxPalette.Unbuilt.copy(alpha = 0.55f),
@@ -145,10 +145,10 @@ private fun EmptySlot(size: Dp) {
     }
 }
 
-/** 空位卡：和真的游戏瓦片一个形状，只是没有封面，只有暗底与细描边 */
+/** Empty-slot card: the same shape as a real game tile, but with no cover art—just a dark background and thin outline. */
 @Composable
 private fun EmptyCard(size: Dp, tilt: Float, alpha: Float) {
-    // 圆角跟着卡走：14dp 只配得上 94dp 的卡，62dp 的卡用 9dp 才不像鹅卵石
+    // Corners follow the card: 14dp only suits a 94dp card; a 62dp card needs 9dp to avoid looking like a pebble.
     val shape = RoundedCornerShape(size * 0.15f)
     Box(
         Modifier
@@ -159,13 +159,13 @@ private fun EmptyCard(size: Dp, tilt: Float, alpha: Float) {
     )
 }
 
-/** 空态里的格式徽章：文件后缀是技术记号，两种语言里都是这四个 */
+/** Format badges in the empty state: file extensions are technical notation and are the same four entries in both languages. */
 internal val EMPTY_FORMATS = listOf("NSP", "XCI", "NSZ", "XCZ")
 
 /**
- * 空态的文案：一句话、支持的格式。
+ * Empty-state copy: one sentence plus the supported formats.
  *
- * 并排时在插画右边（左边对齐——一行行地读比居中好读），竖排时在插画下面（居中）。
+ * Side by side, it sits to the right of the illustration (left-aligned—easier to read line by line than centered); stacked vertically, it sits below the illustration (centered).
  */
 @Composable
 internal fun EmptyCopy(align: Alignment.Horizontal, textAlign: TextAlign) {
@@ -204,7 +204,7 @@ internal fun FormatChip(text: String) {
     )
 }
 
-/** 预览：空态里的那几个格式徽章 */
+/** Preview: the format badges in the empty state. */
 @Preview(name = "Format chips", widthDp = 260, heightDp = 70, showBackground = true)
 @Composable
 private fun FormatChipsPreview() {

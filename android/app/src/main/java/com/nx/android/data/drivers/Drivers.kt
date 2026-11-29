@@ -10,16 +10,16 @@ import java.io.RandomAccessFile
 import java.util.zip.ZipInputStream
 
 /**
- * 玩家装好的 Vulkan 驱动：App 私有目录里一个驱动一个文件夹，里面是驱动库和它自带的 meta.json。
- * 一个驱动一个文件夹是必须的——AdrenoTools 的每个 Turnip 包里的库都叫 libvulkan_freedreno.so，
- * 两个放在同一个目录里会互相覆盖。
+ * Vulkan drivers the player has installed: one folder per driver in the app's private directory, holding the driver library and its bundled meta.json.
+ * One folder per driver is required — every Turnip package from AdrenoTools names its library libvulkan_freedreno.so,
+ * so two in the same directory would overwrite each other.
  */
-/** 驱动自带的 meta.json 说了什么 */
+/** What the driver's bundled meta.json says */
 data class DriverMeta(val name: String, val version: String, val vendor: String, val library: String)
 
 /**
- * 装好的驱动：装、列、删。驱动放在 App 自己的私有目录里（sdcard 上不能 dlopen），
- * 游戏运行时由宿主按绝对路径加载（dm/android/gfx_vk_core.c 的 DM_VK_DRIVER）。
+ * Installed drivers: install, list, delete. Drivers live in the app's own private directory (sdcard cannot be dlopen'd),
+ * and the host loads them by absolute path at run time (DM_VK_DRIVER in dm/android/gfx_vk_core.c).
  */
 object Drivers {
 
@@ -34,17 +34,17 @@ object Drivers {
     /** A driver that was refused: the reason. */
     class Refused(val refusal: Refusal) : IOException(refusal.name)
 
-    /** App 内置的那个驱动（在 assets 里）：没有网络也能装 */
+    /** The driver bundled with the app (in assets): installable without a network */
     const val SHIPPED_ASSET = "drivers/Turnip_Gen8_V39.zip"
     const val SHIPPED_NAME = "Turnip Gen8 V39"
 
-    /** 内置驱动的记号：它在文件夹里，App 自带的那些因此删不掉 */
+    /** The marker for a bundled driver: it lives in the folder, so the app's own ones cannot be deleted */
     private const val SHIPPED_MARK = ".shipped"
 
-    /** 驱动装在哪儿：App 的私有目录，驱动一个文件夹 */
+    /** Where drivers are installed: the app's private directory, one folder per driver */
     fun root(context: Context) = File(context.filesDir, "drivers").apply { mkdirs() }
 
-    /** 驱动的元数据：名字、版本、库的名字。解析不出来就是没有 */
+    /** Driver metadata: name, version, library name. None if it cannot be parsed */
     fun parseMeta(json: String): DriverMeta? {
         val o = runCatching { JSONObject(json) }.getOrNull() ?: return null
         val name = o.optString("name").trim()
@@ -53,7 +53,7 @@ object Drivers {
         return DriverMeta(name, o.optString("driverVersion").trim(), o.optString("vendor").trim(), lib)
     }
 
-    /** 驱动自己的名字变一个文件夹名 */
+    /** Turn a driver's own name into a folder name */
     fun idOf(name: String) = name.trim().replace(Regex("[^A-Za-z0-9._-]+"), "_")
 
     /**
@@ -91,7 +91,7 @@ object Drivers {
 
     private const val MIN_LIBRARY_BYTES = 4096L
 
-    /** 装好的驱动，按它们的名字排 */
+    /** Installed drivers, sorted by their names */
     fun list(context: Context): List<Driver> =
         root(context).listFiles()?.filter { it.isDirectory && !it.name.startsWith(".") }
             ?.mapNotNull { read(it) }?.sortedBy { it.label.lowercase() } ?: emptyList()
@@ -105,8 +105,8 @@ object Drivers {
     }
 
     /**
-     * 把驱动压缩包解开到一个目录里：库的元数据和驱动库都在那里。纯文件的事，没有 Android，
-     * 所以能在 JVM 上测。压缩包里的目录层被压平（AdrenoTools 的包是 meta.json 和驱动库各一个文件）。
+     * Unpack a driver archive into a directory: the library metadata and the driver library both end up there. Pure file work, no Android,
+     * so it can be tested on the JVM. Directory levels inside the archive are flattened (an AdrenoTools package is one meta.json and one driver library file).
      */
     fun unpack(archive: InputStream, stage: File): DriverMeta {
         stage.mkdirs()
@@ -129,7 +129,7 @@ object Drivers {
     }
 
     /**
-     * 装一个驱动（从一个 zip 流）：库和元数据写进驱动自己的文件夹，同名的旧版本被换掉。
+     * Install a driver (from a zip stream): the library and metadata go into the driver's own folder, and an older version of the same name is replaced.
      */
     fun install(context: Context, archive: InputStream, abis: Array<String> = emptyArray()): Result<Driver> = runCatching {
         val stage = File(root(context), ".install").apply { deleteRecursively() }
@@ -142,20 +142,20 @@ object Drivers {
         Driver(id, m.name, m.version, m.vendor, File(dst, m.library))
     }
 
-    /** 装 App 内置的那个驱动（assets 里，不用网络） */
+    /** Install the driver bundled with the app (in assets, no network needed) */
     fun installShipped(context: Context): Result<Driver> = runCatching {
         context.assets.open(SHIPPED_ASSET).use { install(context, it).getOrThrow() }
     }
 
-    /** 这个包里有没有内置的那个驱动（没有这一版的 App 就没有） */
+    /** Whether this build has the bundled driver in it (builds without that version simply do not) */
     fun shippedArchivePresent(context: Context): Boolean =
         runCatching { context.assets.open(SHIPPED_ASSET).close(); true }.getOrDefault(false)
 
     /**
-     * 内置的那个驱动自己就位：文件夹不在了就从 assets 里解压回来。
+     * Put the bundled driver in place: if the folder is gone, unpack it from assets again.
      *
-     * 它是 App 的一部分，不是玩家的数据：没有「装上」这一步，也删不掉（玩家不点的那个安装按钮）。
-     * 每次 App 启动检查一次——只是一次文件检查，已经在了就什么都不做。
+     * It is part of the app, not the player's data: there is no "install" step and it cannot be deleted (the install button the player does not press).
+     * Checked once on every app start — only a file check, and nothing happens if it is already there.
      */
     fun ensureShipped(context: Context): Boolean {
         val root = root(context)
@@ -167,8 +167,8 @@ object Drivers {
     }
 
     /**
-     * 装一个玩家挑的文件：一个驱动压缩包（AdrenoTools 的那个格式），或者一个驱动库本身。
-     * 挑到别的东西就说装不了。
+     * Install a file the player picked: a driver archive (the AdrenoTools format), or a driver library itself.
+     * Anything else cannot be installed.
      */
     fun install(context: Context, file: File, abis: Array<String> = emptyArray()): Result<Driver> {
         val name = file.name.lowercase()
@@ -179,7 +179,7 @@ object Drivers {
         }
     }
 
-    /** 装一个没有元数据的驱动库：库放进去，元数据自己写一份 */
+    /** Install a driver library with no metadata: drop the library in and write a metadata file */
     private fun installLibrary(context: Context, file: File, abis: Array<String>): Result<Driver> = runCatching {
         validateLibrary(file, abis)?.let { throw Refused(it) }
         val name = file.name.removeSuffix(".so")
@@ -190,7 +190,7 @@ object Drivers {
         Driver(dir.name, name, "", "", File(dir, file.name))
     }
 
-    /** 删一个驱动：它的文件夹没了才算删掉。App 自带的那个删不掉（它不是玩家的数据） */
+    /** Delete a driver: it is deleted only once its folder is gone. The bundled one cannot be deleted (it is not the player's data) */
     fun remove(context: Context, id: String): Boolean {
         val dir = File(root(context), id)
         if (!dir.isDirectory) return false

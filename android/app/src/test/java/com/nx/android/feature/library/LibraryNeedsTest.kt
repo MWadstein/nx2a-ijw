@@ -6,7 +6,7 @@ import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** 库页上的那几个标记：这款游戏需要什么 */
+/** The badges on the library page: what this game needs */
 class LibraryNeedsTest {
 
     private fun profile(

@@ -1,39 +1,39 @@
 package com.nx.android.data
 
 /**
- * 帧率档位（纯值，JVM 可测）：0 跟随游戏（自适应自由升降），60/40/30 钉住那一档。
- * 宿主那边是 perf_android.c 的 fps_pin：自适应帧率自己会在 60/40/30 之间切换，钉住一档就不再切。
+ * Frame-rate modes (plain values, JVM-testable): 0 follows the game (adaptive, freely rises/falls), while 60/40/30 pin that rate.
+ * On the host side this is perf_android.c's fps_pin: adaptive frame rate switches between 60/40/30 itself, but pinning a rate stops the switching.
  */
 data class RatePin(val fps: Int) {
 
     companion object {
-        /** 选项表：跟随游戏在前（0），后面是宿主的三档 */
+        /** Options list: follow the game first (0), followed by the host's three rates. */
         val PINS = intArrayOf(0, 60, 40, 30)
 
-        /** 只有宿主认得的档位才算数（别的值等于自由自适应） */
+        /** Only rates recognized by the host count (any other value means freely adaptive). */
         fun valid(v: Int) = v in PINS
 
-        /** 选项表里的位置（-1 = 不是宿主的一档） */
+        /** Position in the options list (-1 = not a host rate). */
         fun indexOf(v: Int) = PINS.indexOf(v)
     }
 }
 
 /**
- * 一个游戏的性能偏好：帧率档位与 GPU 提频，prefs 壳（按 Title ID 的键）。
- * 键不存在 = 玩家没选过：档案自己的默认（android.tsv 的 DM_FPS_PIN / DM_GPU_TURBO）继续说话。
+ * A game's performance preferences: frame-rate mode and GPU boost, wrapped in prefs (keyed by Title ID).
+ * A missing key = the player has not chosen: the profile's own defaults (android.tsv's DM_FPS_PIN / DM_GPU_TURBO) continue to apply.
  */
 class RateSettings(private val prefs: PrefsStore, private val titleId: String) {
 
     private val base = "rate.${titleId.lowercase()}"
 
-    /** 玩家选的档位；null = 没选过（档案的默认继续生效） */
+    /** The player's chosen rate; null = not chosen (the profile default remains in effect). */
     fun load(): RatePin? = prefs.str("$base.pin").toIntOrNull()?.takeIf { RatePin.valid(it) }?.let { RatePin(it) }
 
     fun save(pin: RatePin) {
         if (RatePin.valid(pin.fps)) prefs.put("$base.pin", pin.fps.toString())
     }
 
-    /** 玩家选的 GPU 时钟；null = 没选过（档案的默认继续生效） */
+    /** The player's chosen GPU clock; null = not chosen (the profile default remains in effect). */
     fun loadTurbo(): String? = prefs.str("$base.turbo").takeIf { validTurbo(it) }
 
     fun saveTurbo(mode: String) {
@@ -41,7 +41,7 @@ class RateSettings(private val prefs: PrefsStore, private val titleId: String) {
     }
 
     companion object {
-        /** 抽屉里能持久化的三档：关 / 一直最高 / 掉帧时 */
+        /** Three persistent drawer modes: off / always maximum / when frames drop. */
         fun validTurbo(mode: String) = mode == "0" || mode == "1" || mode == "auto"
     }
 }

@@ -36,9 +36,11 @@ import com.nx.android.domain.GameEntry
 import com.nx.android.domain.GameStatus
 
 /**
- * 左下详情：大标题、Title ID · 状态、主按钮（未移植 ▶ 构建 / 已完成 ▶ 运行）与圆形次级钮。
+ * Bottom-left details: large title, Title ID · status, primary button (not ported ▶ Build / finished ▶ Run) and a
+ * round secondary button.
  *
- * 无状态：这一层只画，按钮要做的事由外面给（[onBuild] / [onRun] / [onViewBuild] / [onConfigure]）。
+ * Stateless: this layer only draws; what the buttons do is supplied from outside ([onBuild] / [onRun] /
+ * [onViewBuild] / [onConfigure]).
  */
 @Composable
 internal fun HeroDetails(
@@ -52,13 +54,13 @@ internal fun HeroDetails(
     onConfigure: () -> Unit,
 ) {
     val ported = entry.pack
-    // Title ID：游戏的身份（还没构建过的还没有）
+    // Title ID: the game's identity (not yet available for a game never built)
     val titleId = entry.titleId
-    // 主按钮的三种走法：正在构建（去看进度）、已完成（去运行）、其余（去构建）
-    // 主动作只有这一份实现：触屏的按钮、手柄的确认键、提示条上的文案都走它
+    // The primary button's three routes: building (go see the progress), finished (go run), anything else (go build)
+    // The primary action has only this one implementation: the touch button, the gamepad's confirm key and the hint bar text all go through it
     val action = mainActionOf(status)
     val actionLabel = mainActionLabel(action)
-    // 已经移植完的：配置钮写的是「运行配置」，其余是「移植配置」
+    // For a finished port the config button reads "run configuration"; otherwise it is "port configuration"
     val running = status == GameStatus.DONE
 
     Column(Modifier.widthIn(max = 640.dp)) {
@@ -76,8 +78,8 @@ internal fun HeroDetails(
         )
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            // 主按钮：未移植 ▶ 构建（携带游戏与配置跳到构建页），移植中变「查看构建」，
-            // 有包 ▶ 运行（App 内直接进游戏；运行库过期时游戏页的 Loading 自己补齐）
+            // Primary button: not ported ▶ Build (jump to the build page with the game and its config); while porting it becomes "View build",
+            // with a pack ▶ Run (go straight into the game in the app; an outdated runtime is filled in by the game page's Loading)
             Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
@@ -100,7 +102,7 @@ internal fun HeroDetails(
                         color = Color.Black,
                     )
             }
-            // 配置圆钮
+            // Round config button
             Box(
                 Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.2f))
                     .clickable { onConfigure() }.padding(11.dp),
@@ -111,7 +113,7 @@ internal fun HeroDetails(
     }
 }
 
-/** 预览：还没构建过的游戏（主按钮是「构建」） */
+/** Preview: a game that has not been built yet (the primary button is "Build") */
 @Preview(name = "Details, not built", widthDp = 700, heightDp = 220, showBackground = true)
 @Composable
 private fun HeroDetailsNotBuiltPreview() {
@@ -128,7 +130,7 @@ private fun HeroDetailsNotBuiltPreview() {
     }
 }
 
-/** 预览：能玩的游戏（主按钮是「运行」） */
+/** Preview: a playable game (the primary button is "Run") */
 @Preview(name = "Details, ready to run", widthDp = 700, heightDp = 220, showBackground = true)
 @Composable
 private fun HeroDetailsReadyPreview() {
@@ -145,7 +147,7 @@ private fun HeroDetailsReadyPreview() {
     }
 }
 
-/** 预览：运行库过期的包（主按钮也是「运行」：游戏页的 Loading 自己补齐运行库） */
+/** Preview: a pack with an outdated runtime (the primary button is also "Run": the game page's Loading fills the runtime in) */
 @Preview(name = "Details, stale runtime", widthDp = 700, heightDp = 220, showBackground = true)
 @Composable
 private fun HeroDetailsStalePreview() {

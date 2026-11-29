@@ -9,32 +9,32 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * 固件：整机级的一份（模拟器的固件包：一个 zip，根目录下一堆 .nca）。
+ * Firmware: one device-wide copy (an emulator firmware package: a zip with many .nca files at its root).
  *
- * 玩家在环境清单（顶栏那个胶囊）、设置页的环境一节、引导或构建页选这个 zip，这里把它解开到
- * App 的私有目录（files/firmware/，nca 直接躺在这一层 —— 移植器要的「系统内容文件夹」就是它，
- * nx_extract 只扫一层）。
+ * The player selects this zip in the environment checklist (the top-bar pill), the environment section of Settings, onboarding, or the build page; it is extracted here to
+ * the App's private directory (files/firmware/, with .nca files directly at this level—this is the "system content folder" required by the porter,
+ * and nx_extract scans only one level).
  *
- * 移植时命令行带 --firmware 指着那个目录；没导入就没有这一项 —— 固件是**可选**的，
- * 只有读主机系统数据的游戏（Mii 之类）才用得到。
+ * The port command passes --firmware pointing to that directory; if nothing is imported, this option is omitted—firmware is **optional**
+ * and needed only by games that read console system data (such as Mii).
  */
 @Singleton
 class FirmwareRepository @Inject constructor(
     @ApplicationContext private val ctx: Context,
     private val prefs: PrefsStore,
 ) {
-    /** 解开后的目录：App 私有目录下的 firmware/ */
+    /** Extracted directory: firmware/ under the App's private directory. */
     val dir: File get() = File(ctx.filesDir, "firmware")
 
-    /** 已导入的固件（zip 的名字）：空 = 没导入 */
+    /** Imported firmware (the zip's name): empty = not imported. */
     val imported: String get() = prefs.str(PrefsStore.FIRMWARE)
 
-    /** 移植器要的文件夹：导入过、里面确实有 nca 才有 */
+    /** Folder required by the porter: available only after an import that actually contains .nca files. */
     val folder: String? get() = dir.takeIf { d ->
         d.isDirectory && d.listFiles()?.any { it.name.endsWith(".nca") } == true
     }?.absolutePath
 
-    /** 解开 zip 到私有目录：旧的先清掉，写出的文件数是返回值 */
+    /** Extract a zip to the private directory: clear the old copy first; return the number of files written. */
     fun unpack(zip: File): Int {
         val target = dir
         target.deleteRecursively()
@@ -44,7 +44,7 @@ class FirmwareRepository @Inject constructor(
         return n
     }
 
-    /** 忘掉固件：私有目录里的那一份删掉 */
+    /** Forget firmware: delete the copy in the private directory. */
     fun clear() {
         dir.deleteRecursively()
         prefs.put(PrefsStore.FIRMWARE, "")
@@ -52,9 +52,9 @@ class FirmwareRepository @Inject constructor(
 }
 
 /**
- * 解开 zip 到 target：每个条目只取文件名的最后一段（目录结构被摊平，移植器只扫一层），
- * 路径里带 ".." 或以 "/" 开头的条目直接丢掉（哪儿也去不了），返回写出的文件数。
- * 纯函数：测试在 JVM 上跑。
+ * Extract a zip to target: keep only the final filename component of each entry (flattening the directory structure because the porter scans only one level),
+ * discard entries whose paths contain ".." or start with "/", and return the number of files written.
+ * Pure function: tests run on the JVM.
  */
 fun unpackZip(zip: File, target: File): Int {
     var n = 0

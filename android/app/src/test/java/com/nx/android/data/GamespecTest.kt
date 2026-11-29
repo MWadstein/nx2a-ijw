@@ -9,7 +9,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 /**
- * 攻关档案的运行事故流水：三种事件、只追加、每个游戏各写各的。
+ * Append-only runtime incident log for playthrough archives: three event types, one separate log per game.
  */
 class GamespecTest {
 

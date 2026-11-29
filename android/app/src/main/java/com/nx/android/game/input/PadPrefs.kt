@@ -4,19 +4,19 @@ import android.content.Context
 import android.content.SharedPreferences
 
 /**
- * 手柄的设置（显示、浓淡、按键风格）：单独一份偏好文件。
+ * Gamepad settings (visibility, opacity, button style): stored in a separate preferences file.
  *
- * 为什么单独：这些键只有游戏页写，而游戏页跑在 `:play` 进程里；库页与端口（主进程）写的是 `nx2a`。
- * SharedPreferences 不是多进程安全的——两个进程各有一份内存里的表，谁后写谁用自己的旧表覆盖整个文件。
- * 共用一个文件时，游戏里刚改的按键风格会被主进程的一次写入（库扫描、端口历史…）抹掉，下次进来又回到默认。
- * 手柄自己一份文件，只有游戏页碰它，就没有第二个写者。
+ * Why separate: only the game page writes these keys, and it runs in the `:play` process; the library and ports (main process) write `nx2a`.
+ * SharedPreferences is not multiprocess-safe—each process keeps its own in-memory table, and whichever process writes last overwrites the whole file with its stale table.
+ * If they share a file, a main-process write (library scan, port history, etc.) can erase a button-style change just made in-game, restoring the default next time.
+ * With a gamepad-only file touched only by the game page, there is no second writer.
  *
- * 旧版本把这些键写在 `nx2a` 里：第一次见到某个游戏时从那边搬过来（见 PadView 的 init）。
+ * Older versions stored these keys in `nx2a`: migrate them the first time a game is encountered (see PadView's init).
  */
 class PadPrefs(ctx: Context) {
 
     companion object {
-        /** 手柄自己的偏好文件 */
+        /** The gamepad's own preferences file. */
         const val FILE = "nx2a.pad"
     }
 

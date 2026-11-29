@@ -19,14 +19,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nx.android.core.ui.theme.NxPalette
 
-/** 提示条里的一项：一个键帽 + 这个键做什么。 */
+/** An item in the hint bar: a keycap + what that key does. */
 data class NavHint(val cap: String, val label: String)
 
 /**
- * 按键提示条：告诉玩家此刻能按什么。
+ * Button hint bar: tell the player what they can press right now.
  *
- * 只列**当前这一层真的能按**的键——列了没反应的键比不列更糟。
- * 键帽上画的是按键的**位置**（Ⓐ 在下、Ⓑ 在右），与游戏里手柄默认映射同一套约定。
+ * List only keys that **actually work at the current level**—listing keys that do nothing is worse than omitting them.
+ * Keycaps show the button's **position** (Ⓐ at the bottom, Ⓑ on the right), following the same convention as the default controller mapping in games.
  */
 @Composable
 fun NavHintBar(hints: List<NavHint>, modifier: Modifier = Modifier) {
@@ -62,7 +62,7 @@ private fun HintItems(hints: List<NavHint>) {
     }
 }
 
-/** 键帽：一个小圆角方块，里面是键位的位置字形。 */
+/** Keycap: a small rounded square containing the positional glyph for the button. */
 @Composable
 fun KeyCap(label: String, modifier: Modifier = Modifier) {
     Box(

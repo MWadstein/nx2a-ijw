@@ -8,14 +8,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
-/** 导出一个完成的移植：数据包 + 散装的游戏文件；导入只认这种文件夹 */
+/** Export a finished port: pack + loose game files; import accepts only this kind of folder */
 class PortablePackTest {
 
     private fun tmpDir(name: String): File =
         File.createTempFile("nx2a-portable", "").let { f -> f.delete(); f.mkdirs(); f }
 
     /**
-     * 一个假的数据包（app 模式）：清单指着自己机器上的工作区，env.txt 里也是那条本机路径。
+     * A fake pack (app mode): the manifest points at a workspace on this machine, and env.txt holds that local path too.
      */
     private fun fakePack(dir: File, workspace: File, name: String = "Game-data"): File {
         val pack = File(dir, name).apply { mkdirs() }
@@ -41,7 +41,7 @@ class PortablePackTest {
         return pack
     }
 
-    /** 工作区里的游戏文件 */
+    /** Game files in the workspace */
     private fun fakeWorkspace(root: File): File {
         val work = File(root, "0100000000010000_build").apply { mkdirs() }
         File(work, "RomFS/content").mkdirs()
@@ -61,15 +61,15 @@ class PortablePackTest {
         assertTrue(r.failure ?: "", r.ok)
         val out = File(dst, "Test Game")
         assertTrue(out.isDirectory)
-        assertTrue(File(out, "mods/main.nso").isFile)          // 包自己的文件
+        assertTrue(File(out, "mods/main.nso").isFile)          // The pack's own files
         assertTrue(File(out, "profile/0100000000010000/android.tsv").isFile)
         assertTrue(File(out, "shaders.dmsv").isFile)
-        assertTrue(File(out, "RomFS/content/a.bin").isFile)    // 游戏文件：散文件
+        assertTrue(File(out, "RomFS/content/a.bin").isFile)    // Game files: loose files
         assertTrue(File(out, "RomFS/content/b.bin").isFile)
         assertFalse(File(out, "RomFS/content").listFiles()?.any { it.length() > 2048 } == true)
     }
 
-    /** 导出的文件夹不带本机专属的指针：它得能在别的机器上跑 */
+    /** The exported folder carries no machine-specific pointers: it has to run on other machines */
     @Test
     fun `the export carries no path of the exporting phone`() {
         val root = tmpDir("root"); val dst = tmpDir("dst")
@@ -85,12 +85,12 @@ class PortablePackTest {
         val env = File(out, "env.txt").readText()
         assertFalse("the workspace row must not travel", env.contains("DM_ROMFS="))
         assertFalse(env.contains(work.absolutePath))
-        // 指向包自己的行跟着文件夹走
+        // Lines pointing at the pack itself travel with the folder
         assertTrue(env.contains("DM_AOC_DIR=${out.absolutePath}/aoc"))
         assertTrue(env.contains("DM_SYSDATA=${out.absolutePath}/sysdata"))
     }
 
-    /** 导出方玩家自己的存档备份不是移植的一部分 */
+    /** The exporting player's own save backup is not part of the port */
     @Test
     fun `the export leaves the player's exported saves behind`() {
         val root = tmpDir("root"); val dst = tmpDir("dst")
@@ -100,7 +100,7 @@ class PortablePackTest {
         PortablePackFiles.export(pack, File(work, "RomFS").absolutePath, dst, "Test Game")
 
         assertFalse(File(dst, "Test Game/saves").exists())
-        assertTrue(File(pack, "saves/backup.zip").isFile)   // 源包里的还在
+        assertTrue(File(pack, "saves/backup.zip").isFile)   // The one in the source pack is still there
     }
 
     @Test
@@ -116,13 +116,13 @@ class PortablePackTest {
         assertEquals("exists", r.failure)
     }
 
-    /** 写坏了的文件夹不留半成品 */
+    /** A botched folder leaves no half-finished output */
     @Test
     fun `a failed export leaves nothing behind`() {
         val root = tmpDir("root"); val dst = tmpDir("dst")
         val work = fakeWorkspace(root)
         val pack = fakePack(root, work)
-        // 工作区不在了：游戏文件拷不成
+        // The workspace is gone: game files cannot be copied
         File(work, "RomFS").deleteRecursively()
 
         val r = PortablePackFiles.export(pack, File(work, "RomFS").absolutePath, dst, "Test Game")
@@ -132,7 +132,7 @@ class PortablePackTest {
         assertFalse(File(dst, "Test Game.partial").exists())
     }
 
-    /** 导入只认自己导出的那种文件夹 */
+    /** Import only accepts the kind of folder it exported itself */
     @Test
     fun `the import checks what the folder holds`() {
         val root = tmpDir("root")
@@ -159,7 +159,7 @@ class PortablePackTest {
         assertEquals("not_a_folder", PortablePack.validate(File(root, "nothing")).failure)
     }
 
-    /** 导入时把包自己的行指到它现在的位置（DLC 与系统数据跟着文件夹走） */
+    /** On import, point the pack's own entries at its current location (DLC and system data follow the folder) */
     @Test
     fun `the import points the pack's own rows at its new place`() {
         val root = tmpDir("root")
@@ -178,10 +178,10 @@ class PortablePackTest {
         assertTrue(env.contains("DM_AOC_DIR=${folder.absolutePath}/aoc"))
         assertTrue(env.contains("DM_SYSDATA=${folder.absolutePath}/sysdata"))
         assertTrue(env.contains("DM_SHARED_FONT=${folder.absolutePath}/standard.ttf"))
-        assertTrue(env.contains("DM_LANG=ja"))            // 别的行不动
+        assertTrue(env.contains("DM_LANG=ja"))            // Other lines are untouched
     }
 
-    /** 文件夹的名字：游戏名，文件系统不收的字符换掉 */
+    /** Folder name: the game name, with characters the filesystem rejects replaced */
     @Test
     fun `the folder is named after the game`() {
         assertEquals("Test Game", PortablePack.folderName("Test Game"))

@@ -60,22 +60,22 @@ data class AgentUiState(
     val sessions: List<PiSessionCatalog.Entry> = emptyList(),
     val activePath: String? = null,
 
-    /** 当前会话的名字（引擎报的那个）；没有名字就退回列表里那一条的标题。 */
+    /** Name of the current session (the one the engine reports); without a name, fall back to that list entry's title. */
     val activeTitle: String = "",
 
-    /** 历史正在从引擎读：对话区给加载态，占用区不给假数字。 */
+    /** History is being read from the engine: the conversation area shows a loading state and the usage area shows no fake numbers. */
     val loading: Boolean = false,
-    /** 引擎还没装：抽屉引导安装，而不是显示一段空历史。 */
+    /** The engine is not installed yet: the drawer offers installation instead of showing empty history. */
     val engineMissing: Boolean = false,
 
     /** The session's context occupancy and its model's window (the tool column's usage row). */
     val usageTokens: Long = 0L,
     val usageWindow: Long = 0L,
 
-    /** 主会话的累计用量：引擎那本账上的数（面板上那一栏）。 */
+    /** Cumulative usage of the main session: the number from the engine ledger (that column on the panel). */
     val sessionUsage: AgentTokenUsage = AgentTokenUsage(),
 
-    /** 这一局派生过的子 Agent 合计花了多少（各次运行自己的用量加起来）。 */
+    /** What the subagents spawned in this session cost in total (each run's own usage added up). */
     val subagentUsage: AgentTokenUsage = AgentTokenUsage(),
 
     /** The models the player configured: the chip's menu lists them. */
@@ -92,26 +92,26 @@ data class AgentUiState(
     val subagentRuns: Map<String, AgentSubagent> = emptyMap(),
 
     /**
-     * 案例档案时间线上的最新一条：子代理自己记下的进展（在跑的卡片上亮出来）。
+     * The latest entry on the case file's timeline: progress the subagent recorded itself (shown on the running card).
      *
-     * 那是一行文字，不是状态牌——案例的状态是助手自己说的（回答里的 nx-case 块），
-     * App 不去档案里猜。
+     * It is a line of text, not a status badge — the case status comes from the assistant (the nx-case block
+     * in its answer), and the app does not guess it from the file.
      */
     val caseProgress: String? = null,
 
     /**
-     * 待确认的会话切换：当前会话有正在跑的子任务，玩家点了切会话。
+     * Pending session switch: the current session has running subtasks and the player asked to switch sessions.
      *
-     * `target` 是要切过去的会话文件；`null` 是「新会话」。
+     * `target` is the session file to switch to; `null` means "a new session".
      */
     val switchAsk: AgentSwitchAsk? = null,
 )
 
 /**
- * 一次待确认的会话切换：当前会话有正在跑的子任务，玩家点了切会话或新会话。
+ * One pending session switch: the current session has running subtasks and the player asked to switch or start a new session.
  *
- * 子代理跟着会话活——切走会把正在跑的那些掐掉。这件事该不该做是玩家的决定，App 只负责
- * 把代价说清楚（几个任务在跑、切过去会中断它们）。
+ * Subagents live with their session — switching away kills the running ones. Whether to do that is the
+ * player's decision; the app only states the cost plainly (how many tasks are running, and that switching interrupts them).
  */
 data class AgentSwitchAsk(val target: String?, val running: Int)
 
@@ -119,9 +119,10 @@ data class AgentSwitchAsk(val target: String?, val running: Int)
  * The assistant's conversation, app-wide: one copy of the messages, of the turn that runs and of
  * the words half-typed.
  *
- * 会话的真相在引擎那里：这里的消息是渲染用的副本，冷启动不急着拉——抽屉第一次打开时
- * 才去读（引擎进程冷启动只要零点几秒，读的那一下用加载态盖住）。历史在整个进程里只有
- * 这一份：首页抽屉、竖屏聊天页、游戏抽屉读的都是它。
+ * The truth of the conversation lives in the engine: the messages here are a copy for rendering, and cold
+ * start does not fetch them eagerly — they are read when the drawer first opens (the engine process takes
+ * only a fraction of a second to cold start, and a loading state covers the read). History exists only once
+ * in the whole process: the home drawer, the portrait chat page and the in-game drawer all read it.
  */
 @Singleton
 class AgentConversationState @Inject constructor(
@@ -141,13 +142,13 @@ class AgentConversationState @Inject constructor(
     private val _uiState = MutableStateFlow(AgentUiState())
     val uiState: StateFlow<AgentUiState> = _uiState.asStateFlow()
 
-    /** markdown 的预解析缓存：条目进屏时高度一次就对，滚动不再等解析 */
+    /** Pre-parsed markdown cache: entries get their height right the first time they come on screen, so scrolling no longer waits for parsing */
     val markdownCache = AgentMarkdownCache(scope)
 
-    /** 那一轮跑在哪：主线程上（和从前一样），窗口关着它也照跑 */
+    /** Where that turn runs: on the main thread (as before), and it keeps running with the window closed */
     private val turnScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    // 这些数字与列表会被后台的那一轮改，也会被界面读：给它们 volatile，跨线程看得见
+    // These numbers and lists are changed by the background turn and read by the UI: make them volatile so changes are visible across threads
     @Volatile private var config = AgentModelConfig("", "", "", "")
     @Volatile private var profiles: List<AgentModelProfile> = emptyList()
     @Volatile private var activeProfileId = ""
@@ -159,28 +160,28 @@ class AgentConversationState @Inject constructor(
     @Volatile private var usageTokens = 0L
     @Volatile private var usageWindow = 0L
 
-    /** 主会话的累计用量：引擎那本账上的数。 */
+    /** Cumulative usage of the main session: the number from the engine ledger. */
     @Volatile private var sessionUsage = AgentTokenUsage()
     @Volatile private var draft = ""
     @Volatile private var piRunning = false
     @Volatile private var piResult: String? = null
     @Volatile private var subagents: List<AgentSubagent> = emptyList()
 
-    /** 哪次调用派出了哪一次运行（卡片与清单都要靠它对上） */
+    /** Which call spawned which run (the cards and the list both rely on this to match up) */
     @Volatile private var subagentRuns: Map<String, AgentSubagent> = emptyMap()
 
-    /** 档案时间线上的最新一条：子代理记下的进展 */
+    /** Latest entry on the case timeline: progress recorded by the subagent */
     @Volatile private var caseProgress: String? = null
 
-    /** 待确认的会话切换：有子任务在跑，玩家点了切会话 */
+    /** Pending session switch: subtasks are running and the player asked to switch */
     @Volatile private var switchAsk: AgentSwitchAsk? = null
 
-    /** 子 Agent 在跑的时候，面板要看得见它在干啥：两秒读一次它的 transcript */
+    /** While a subagent runs the panel has to show what it is doing: read its transcript every two seconds */
     private var subagentWatch: Job? = null
 
     private var turn: Job? = null
 
-    /** 历史读过了没有：抽屉每次打开都会问一遍，读过就不再劳师动众。 */
+    /** Whether history has been read: the drawer asks every time it opens, and once read it does not bother again. */
     @Volatile private var historyLoaded = false
 
     init {
@@ -201,10 +202,10 @@ class AgentConversationState @Inject constructor(
     }
 
     /**
-     * 轮外的那一段：引擎在两轮之间说话（后台子 Agent 跑完了，主 Agent 接着讲）。
+     * The out-of-turn passage: the engine speaking between turns (a background subagent finished and the main agent continues).
      *
-     * 它到的时候玩家没有在问——但那正是玩家等着看的东西（子 Agent 的结论、方案写好了
-     * 没有），所以它自己是一条消息，实时地长出来。
+     * It arrives when the player is not asking — yet it is exactly what the player is waiting to see (the
+     * subagent's conclusion, whether the plan is written), so it is a message of its own, growing in real time.
      */
     private fun watchBackground() {
         scope.launch {
@@ -212,7 +213,7 @@ class AgentConversationState @Inject constructor(
             chat.backgroundEvents.collect { event ->
                 when (event) {
                     is AgentEvent.TextDelta -> {
-                        // 跟回答一样攒着走：逐字重排太慢
+                        // Buffered like the answer: re-laying out on every character is too slow
                         batch.add(event.text)
                         if (batch.due()) flushBackground(batch)
                     }
@@ -224,7 +225,7 @@ class AgentConversationState @Inject constructor(
                     is AgentEvent.Notification -> {
                         flushBackground(batch)
                         conversation.followUp(event)
-                        // 子 Agent 刚跑完：清单跟上，档案里的进展可能刚变了
+                        // A subagent just finished: update the list; the progress in the case file may have just changed
                         refreshSubagents()
                         refreshCaseProgress()
                         publish()
@@ -244,7 +245,7 @@ class AgentConversationState @Inject constructor(
         }
     }
 
-    /** 轮外那一段的缓冲也走了：它落在那条消息里。 */
+    /** The out-of-turn buffer flushed too: it lands in that message. */
     private fun flushBackground(batch: AgentTextBatch) {
         val text = batch.take()
         if (text.isEmpty()) return
@@ -273,7 +274,7 @@ class AgentConversationState @Inject constructor(
             usageTokens = usageTokens,
             usageWindow = usageWindow,
             sessionUsage = sessionUsage,
-            // 子代理那半是各次运行自己的用量加起来：数都是引擎写的，App 只做加法
+            // The subagent half is each run's own usage added up: the engine writes the numbers, the app only adds them
             subagentUsage = subagents.fold(AgentTokenUsage()) { acc, run -> acc + run.usage },
             profiles = profiles,
             activeProfileId = activeProfileId,
@@ -283,20 +284,21 @@ class AgentConversationState @Inject constructor(
             caseProgress = caseProgress,
             switchAsk = switchAsk,
         )
-        // markdown 的 AST 在这里备：读到的历史一落地就开始解析，首开抽屉时高度已经是最终值。
+        // The markdown AST is prepared here: parsing starts as soon as the fetched history lands, so the first drawer open already has final heights.
         markdownCache.ensureAll(conversation.messages, conversation.streamingId)
     }
 
     /**
-     * 抽屉打开时问一句：历史在吗？
+     * Asks when the drawer opens: is history there?
      *
-     * 第一次：从引擎读（指针上的那段，没有就最新的那段），引擎起进程那零点几秒由加载态
-     * 盖住。引擎没装则挂出引导，不算失败。
+     * First time: read from the engine (the session on the pointer, or the latest one if there is none), with
+     * a loading state covering the fraction of a second the engine process takes to start. If the engine is not
+     * installed, show the setup prompt; that is not a failure.
      */
     fun ensureHistory() {
         if (!gate.enabled) return
         if (historyLoaded || loading || conversation.running) return
-        if (!config.configured) return   // 模型没配：芯片会把玩家送去过设置，先不劳驾引擎
+        if (!config.configured) return   // No model configured: the chip takes the player to settings, so do not bother the engine yet
         load(prefer = null)
     }
 
@@ -334,21 +336,22 @@ class AgentConversationState @Inject constructor(
     }
 
     /**
-     * 切会话（新会话也算）：当前会话有正在跑的子任务时，先问玩家一句。
+     * Switch session (a new session counts too): when the current one has running subtasks, ask the player first.
      *
-     * 子代理跟着会话活——切走会把正在跑的那些掐掉，引擎那边不会为它们留下记录。所以这一步
-     * 是替玩家挡一下：要不要拿那几份正在干的活去换一段新对话，是他的决定，App 只把代价
-     * 说清楚。没有子任务在跑时不打扰，直接切。
+     * Subagents live with their session — switching away kills the running ones, and the engine leaves no
+     * record of them. So this step holds the player back: whether to trade that work for a new conversation
+     * is their decision, and the app only states the cost plainly. With no subtasks running there is no
+     * interruption; it switches straight away.
      *
-     * @param target 要切过去的会话文件；`null` 是「新会话」
+     * @param target the session file to switch to; `null` means "a new session"
      */
     fun requestSwitch(target: String?) {
-        if (conversation.running) return   // 引擎正忙着：现在切不了（切了也是乱的）
-        if (switchAsk != null) return     // 问过了：等玩家答
+        if (conversation.running) return   // The engine is busy: cannot switch now (switching would leave a mess)
+        if (switchAsk != null) return     // Already asked: waiting for the player's answer
         val path = activePath
         val calls = subagentCalls()
         scope.launch {
-            // 现场读一次，不用界面上那份：刚派出去的那个子代理也许还没进那份清单
+            // Read it live instead of using the UI's copy: the subagent just dispatched may not be in that list yet
             val runs = withContext(Dispatchers.IO) { subagentStore.list(path, calls).runs }
             if (!needsConfirmBeforeSwitch(runs)) {
                 doSwitch(target)
@@ -359,7 +362,7 @@ class AgentConversationState @Inject constructor(
         }
     }
 
-    /** 玩家确认了：切。 */
+    /** The player confirmed: switch. */
     fun confirmSwitch() {
         val ask = switchAsk ?: return
         switchAsk = null
@@ -367,14 +370,14 @@ class AgentConversationState @Inject constructor(
         doSwitch(ask.target)
     }
 
-    /** 玩家留下了：不切，那些子任务接着跑。 */
+    /** The player stayed: no switch, those subtasks keep running. */
     fun dismissSwitch() {
         if (switchAsk == null) return
         switchAsk = null
         publish()
     }
 
-    /** 真的切：新会话是空的一段对话，切过去是换一段对话。 */
+    /** Do the switch: a new session is an empty conversation; switching over is swapping conversations. */
     private fun doSwitch(target: String?) {
         if (target == null) newSession() else switchSession(target)
     }
@@ -384,7 +387,7 @@ class AgentConversationState @Inject constructor(
         if (conversation.running) return
         chat.reset()
         conversation.load(emptyList())
-        // 消息的 id 从头数了：旧对话排好的 AST 一条都不留（不然新回答会渲染成旧回答）
+        // Message ids restart from the beginning: drop every AST laid out for the old conversation (otherwise a new answer renders as an old one)
         markdownCache.clear()
         activePath = null
         activeTitle = ""
@@ -393,12 +396,12 @@ class AgentConversationState @Inject constructor(
         conversation.dismissFailure()
         usageTokens = 0L
         usageWindow = 0L
-        historyLoaded = true   // 空白即所需，第一问发出时引擎自会开新文件
+        historyLoaded = true   // Blank is what is needed; the engine opens a new file when the first prompt goes out
         refreshSessions()
         publish()
     }
 
-    /** 读一段历史：prefer 指定就是切过去读，为空就是指针上的（或最新的）。 */
+    /** Read a history: a given `prefer` means switch to it and read; empty means the pointer's (or the latest). */
     private fun load(prefer: String?) {
         loading = true
         engineMissing = false
@@ -408,7 +411,7 @@ class AgentConversationState @Inject constructor(
             loading = false
             result.onSuccess { history ->
                 conversation.load(history.messages)
-                // 换了一段对话：消息的 id 从头数了，旧 AST 一条都不留（不然新回答会渲染成旧回答）
+                // A different conversation: message ids restart from the beginning, so drop every old AST (otherwise a new answer renders as an old one)
                 markdownCache.clear()
                 usageTokens = history.contextTokens
                 usageWindow = history.contextWindow
@@ -419,7 +422,7 @@ class AgentConversationState @Inject constructor(
                 conversation.dismissFailure()
             }.onFailure { e ->
                 if (e is AgentEngineMissingException) engineMissing = true
-                historyLoaded = true   // 读不回来也不反复重试：引导玩家去处理
+                historyLoaded = true   // If it cannot be read back, do not retry in a loop: guide the player to deal with it
             }
             refreshSessions()
             refreshSubagents()
@@ -427,7 +430,7 @@ class AgentConversationState @Inject constructor(
         }
     }
 
-    /** 会话列表是磁盘上的目录：后台读，读回来刷新下拉。 */
+    /** The session list is a directory on disk: read it in the background and refresh the dropdown when it comes back. */
     private fun refreshSessions() {
         scope.launch {
             val listed = withContext(Dispatchers.IO) { catalog.list() }
@@ -438,9 +441,9 @@ class AgentConversationState @Inject constructor(
     }
 
     /**
-     * 拉一次主会话的累计用量：面板打开时来一下，拿到的是当下的数。
+     * Pull the main session's cumulative usage once: done when the panel opens, so the number is current.
      *
-     * 引擎那本账（`get_session_stats`）——App 不自己累加，重开一次也不会少算。
+     * The engine's ledger (`get_session_stats`) — the app does not add things up itself, so a restart does not undercount.
      */
     fun refreshUsage() {
         scope.launch {
@@ -451,10 +454,10 @@ class AgentConversationState @Inject constructor(
     }
 
     /**
-     * 子 Agent 的清单：会话文件里的记录（跑完的）+ 还在写的 transcript（在跑的）。
+     * The subagent list: records in the session file (finished ones) plus transcripts still being written (running ones).
      *
-     * 派生一次的工具调用带着那个子 Agent 的 prompt——它是工具调用与 transcript 之间唯一的
-     * 准确联系，靠它把类型和任务对上。
+     * The tool call that spawns a subagent carries that subagent's prompt — it is the only exact link between
+     * a tool call and a transcript, and the type and task are matched through it.
      */
     fun refreshSubagents() {
         val calls = subagentCalls()
@@ -465,20 +468,22 @@ class AgentConversationState @Inject constructor(
             }
             subagents = listed.runs
             subagentRuns = listed.byCall
-            // 子代理在跑的时候，档案上的进展也在变：两秒读一次，玩家看得见它干到哪了
+            // While a subagent runs, the progress in the case file changes too: read every two seconds so the player can see how far it has got
             readCaseProgress()
             publish()
         }
     }
 
     /**
-     * 引擎此刻在答的那一局的会话文件。
+     * The session file of the game the engine is answering right now.
      *
-     * 指针（`activePath`）是引擎在**一轮结束时**报上来的路径：第一轮派出的子 Agent 跑的时候
-     * 它还指着上一轮，面板就找不到这一轮子 Agent 的 transcript（空着）。所以跑着的时候读的是
-     * 「引擎此刻在写的那个玩家会话文件」——子 Agent 的会话文件同时在写，但它们不算玩家的会话。
-     * 闲下来时反过来：玩家在看的那一局，指针说了算（刚切过对话时，引擎还没往新文件上写，
-     * 最新的文件还是上一局的）。
+     * The pointer (`activePath`) is the path the engine reports at the **end of a turn**: while the subagent
+     * spawned by the first turn runs, it still points at the previous turn, so the panel cannot find this
+     * turn's subagent transcript (it is empty). So while running, read "the player session file the engine is
+     * writing right now" — subagent session files are being written at the same time, but they are not the
+     * player's session. When idle it is the other way round: the pointer decides which game the player is
+     * looking at (right after switching conversations the engine has not written to the new file yet, so the
+     * newest file is still the previous one).
      */
     private fun currentSessionPath(): String? {
         val pointed = activePath?.takeIf { File(it).isFile }
@@ -487,9 +492,9 @@ class AgentConversationState @Inject constructor(
     }
 
     /**
-     * 子 Agent 在跑的时候，面板要看得见它在干啥：两秒读一次它的 transcript。
+     * While a subagent runs the panel has to show what it is doing: read its transcript every two seconds.
      *
-     * 轮到结束、也没有在跑的，就停下来——不空转。
+     * When the turn ends with nothing running, stop — no idle spinning.
      */
     private fun watchSubagents() {
         if (subagentWatch?.isActive == true) return
@@ -508,23 +513,24 @@ class AgentConversationState @Inject constructor(
         }
     }
 
-    /** 这一轮派生过的子 Agent 调用（工具调用带的那条准确联系） */
+    /** Subagent calls spawned in this turn (via the exact link the tool call carries) */
     private fun subagentCalls(): List<AgentSubagentCall> = conversation.messages.flatMap { message ->
         message.tools.mapNotNull { it.subagent }
     }
 
     /**
-     * 档案时间线上的最新一条：子代理自己记下的进展（跑着的卡片上那一行字）。
+     * Latest entry on the case timeline: progress the subagent recorded itself (the line on the running card).
      *
-     * 只读——档案是子 Agent 写的，app 不碰它。这里只有进展，没有状态：
-     * 案例的状态是助手自己说的（回答里的 nx-case 块），app 不去档案里猜。
+     * Read-only — the subagent writes the case file and the app does not touch it. Only progress here, no
+     * status: the case status comes from the assistant (the nx-case block in its answer), and the app does
+     * not guess it from the file.
      */
     private suspend fun readCaseProgress() {
         val dir = withContext(Dispatchers.IO) { Gamespec.recentCaseDir(paths.nxHome) }
         caseProgress = dir?.let { Gamespec.latestTimeline(it) }
     }
 
-    /** 读一次档案的进展：回合结束时跟上。 */
+    /** Read the case progress once: updated at the end of a turn. */
     private fun refreshCaseProgress() {
         scope.launch {
             readCaseProgress()
@@ -532,7 +538,7 @@ class AgentConversationState @Inject constructor(
         }
     }
 
-    /** 子 Agent 的完整对话：它自己的会话文件（还在跑的就是它的 transcript）。 */
+    /** A subagent's full conversation: its own session file (while running, that is its transcript). */
     suspend fun subagentConversation(subagent: AgentSubagent): List<AgentMessage> =
         withContext(Dispatchers.IO) {
             val messages = subagentStore.conversation(subagent, currentSessionPath())
@@ -590,7 +596,7 @@ class AgentConversationState @Inject constructor(
         conversation.say(words)
         conversation.begin()
         publish()
-        // 子 Agent 可能这一轮就跑起来：看着它
+        // A subagent may start running in this very turn: watch it
         watchSubagents()
         turn = turnScope.launch {
             val batch = AgentTextBatch()
@@ -605,7 +611,7 @@ class AgentConversationState @Inject constructor(
                             if (batch.due()) flush(batch)
                         }
                         is AgentEvent.ThinkingDelta -> {
-                            // 思考过程也一样攒着走：它长得比回答还快，逐字重排更慢
+                            // Reasoning is buffered the same way: it grows even faster than the answer, and re-laying out per character is slower still
                             thoughts.add(event.text)
                             if (thoughts.due()) flushThoughts(thoughts)
                         }
@@ -624,9 +630,9 @@ class AgentConversationState @Inject constructor(
             } catch (e: CancellationException) {
                 throw e   // the stop button: the cancel stays visible to the scope
             } catch (e: Exception) {
-                // 先把缓冲里的字并进正在写的那条：它们本来也已经从模型流出来了。
-                // 反过来（先 Failed 后 flush）会造出一条"幽灵回答"——空壳删掉之后
-                // flush 又新建了一条。
+                // First merge the buffered text into the message being written: it has already streamed out of the model anyway.
+                // The other order (failed first, flush after) creates a "ghost answer" — after the empty shell is deleted,
+                // the flush creates a new one again.
                 flush(batch)
                 flushThoughts(thoughts)
                 apply(AgentEvent.Failed(AgentFailure.LOOP_ERROR))   // nothing the failure codes cover
@@ -640,10 +646,11 @@ class AgentConversationState @Inject constructor(
     }
 
     /**
-     * 停止：这一轮到此为止。
+     * Stop: this turn ends here.
      *
-     * 界面立刻解锁（不等引擎），引擎那边收到中止命令后停下手里的活——它不跑完这一轮，
-     * 进程也留着给下一轮。已写出的字留在这一轮的回答里。
+     * The UI unlocks immediately (without waiting for the engine); once the engine gets the abort it stops
+     * what it is doing — it does not finish the turn, and the process stays for the next one. The text already
+     * written stays in this turn's answer.
      */
     fun stop() {
         turn?.cancel()
@@ -669,14 +676,14 @@ class AgentConversationState @Inject constructor(
     private fun apply(event: AgentEvent) {
         conversation.apply(event)
         if (event is AgentEvent.TurnDone) {
-            // 这一轮可能开过新会话文件（新会话的第一问）：列表与指针都跟上
+            // This turn may have opened a new session file (the first prompt of a new session): update both the list and the pointer
             activePath = sessionStore.activePath()
             refreshSessions()
         }
-        // 子 Agent 可能刚跑完：清单跟着更新
+        // A subagent may have just finished: update the list too
         if (event is AgentEvent.Notification || event is AgentEvent.TurnDone) {
             refreshSubagents()
-            // 档案里的进展可能刚变了：读一下
+            // The progress in the case file may have just changed: read it
             refreshCaseProgress()
         }
         publish()
@@ -690,7 +697,7 @@ class AgentConversationState @Inject constructor(
         publish()
     }
 
-    /** 思考过程的缓冲也走了：它落在这一轮的回答里（折起来的那一段）。 */
+    /** The reasoning buffer flushed too: it lands in this turn's answer (the folded-away part). */
     private fun flushThoughts(batch: AgentTextBatch) {
         val text = batch.take()
         if (text.isEmpty()) return

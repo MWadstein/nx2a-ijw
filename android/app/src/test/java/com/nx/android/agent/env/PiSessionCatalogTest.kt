@@ -9,14 +9,14 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 /**
- * 引擎会话目录的读法：枚举、按时间排序、标题（会话名优先，读不到退回时间）。
+ * How the engine session directory is read: enumerate, sort by time, title (session name first, falling back to the time).
  */
 class PiSessionCatalogTest {
 
     @get:Rule
     val folder = TemporaryFolder()
 
-    /** 造一段会话文件：头部是会话头与若干条目，末尾可以带一条会话名。 */
+    /** Build a session file: the head is a session header and some entries, optionally ending with a session name line. */
     private fun session(dir: File, name: String, named: String? = null, userText: String = "为啥闪退"): File {
         dir.mkdirs()
         val f = File(dir, name)
@@ -30,7 +30,7 @@ class PiSessionCatalogTest {
         return f
     }
 
-    /** 子 Agent 自己的会话：文件头里写着它的父会话。 */
+    /** A sub-agent's own session: its parent session is written in the file head. */
     private fun subagentSession(dir: File, name: String, parent: String): File {
         dir.mkdirs()
         val f = File(dir, name)
@@ -88,7 +88,7 @@ class PiSessionCatalogTest {
         session(dir, "2026-11-22T10-33-53-596Z_a.jsonl")
         val title = PiSessionCatalog(home).list().first().title
         assertTrue(title.contains("11-22"))
-        assertTrue(title.contains("18:33"))   // 文件名里是 UTC，转成本地时间
+        assertTrue(title.contains("18:33"))   // The file name is in UTC, convert to local time
     }
 
     @Test

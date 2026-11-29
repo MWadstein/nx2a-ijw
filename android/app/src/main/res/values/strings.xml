@@ -640,7 +640,7 @@
     <string name="driver_fallback_text">%1$s last ran on the device\'s driver, not the one its pack names. The driver could not be loaded — rendering or frame rate may have changed. Check the game\'s log for details.</string>
     <string name="runtime_interrupted">The runtime update was interrupted. Retry, or port the game again from its original files in the game\'s details. Your game data is kept.</string>
 
-    <!-- 手柄中心（实体手柄）：手柄中心面板与抽屉里的那一组 -->
+    <!-- Gamepad center (physical gamepads): the gamepad center panel and the group in the drawer -->
     <string name="pad_center_title">Gamepad center</string>
     <string name="pad_center_devices">Controllers</string>
     <string name="pad_center_none">No controller is connected. Turn on Bluetooth and connect one.</string>
@@ -690,7 +690,7 @@
     <string name="pad_center_recovered">The saved profiles were broken; the ones that could be recovered are in use.</string>
     <string name="pad_center_temporary_profile">This controller cannot be identified on its own; the changes last for this connection only.</string>
     <string name="app_pad_center_connected">Controllers, %1$d connected</string>
-    <!-- 手柄导航的提示条 -->
+    <!-- Hint bar for gamepad navigation -->
     <string name="ui_nav_move">Move</string>
     <string name="ui_nav_details">Details</string>
     <string name="ui_nav_tabs">Tabs</string>
@@ -721,7 +721,7 @@
     <string name="drawer_players_note">Player 1 is the phone: the on-screen gamepad and the motion are its, and it takes the controllers nobody else plays (automatic). Lock it to one controller and the others sit out. A controller plays one player only. While a controller holds player 1 the on-screen gamepad steps aside; assign that controller to player 2 and the on-screen gamepad is player 1 (two players at once).</string>
     <string name="pad_center_player">Player %1$d</string>
     <string name="pad_center_idle">Idle</string>
-    <!-- 常见问题页 -->
+    <!-- FAQ page -->
     <string name="faq_title">FAQ</string>
     <string name="faq_empty">This page\'s content did not load. Restart the app and try again.</string>
     <string name="app_faq">FAQ</string>

@@ -1,28 +1,28 @@
 package com.nx.android.input
 
 /**
- * 查表规则：物理键 → 游戏键。
+ * Lookup rules: physical key → game key.
  *
- * 一只手的键怎么认，是**两个维度**拼出来的：
+ * How a hand's keys are recognised is built from **two dimensions**:
  *
- * - **上报方式**（手柄的固件说了算）：按位置上报（上面那颗报 307）还是按印字上报
- *   （印着 Y 的那颗报 308——代码名就是它印的字）。两种固件都存在，游戏里都常见。
- * - **模式**（玩家在手柄中心选的）：按位置（物理的上下左右 → NS 的 X/Y/A/B）还是
- *   按印字（手柄上印的字 → 同名的游戏键）。
+ * - **Reporting style** (decided by the pad's firmware): positional reporting (the top button reports 307) or label reporting
+ *   (the button printed Y reports 308 — the code name is the printed label). Both firmwares exist, and both are common in games.
+ * - **Mode** (chosen by the player in the gamepad centre): positional (physical up/down/left/right → the NS X/Y/A/B) or
+ *   by label (the label printed on the pad → the game key of the same name).
  *
- * 两个维度拼出四张面键的表（见下面的四张）。面键之外的那些键（肩键、扳机、加减）
- * 两种上报方式都一样，不必分表。
+ * The two dimensions give four face-button tables (see the four below). Keys other than the face buttons (shoulders, triggers, plus/minus)
+ * report the same either way and need no separate tables.
  *
- * 游戏嘴里的 A/B/X/Y 指的就是 **NS 手柄上的四个位置**：X 在上、Y 在左、A 在右、B 在下。
- * 手柄上印的字只是贴纸——想要「印字说了算」的玩家在手柄中心里选「按印字」。
+ * The A/B/X/Y a game talks about means **the four positions on an NS pad**: X on top, Y on the left, A on the right, B on the bottom.
+ * The labels printed on a pad are just stickers — players who want "the label decides" choose "by label" in the gamepad centre.
  *
- * 没有扫描码的键（十字键）按 Android 的 keyCode 兜底——那上面没有歧义。
+ * Keys with no scan code (the d-pad) fall back to Android's keyCode, where there is no ambiguity.
  *
- * 这份规则与宿主那边的一份是同一套（nxnative/dm/android/pad_map.h）：宿主按事件的 device 查同一张表。
+ * This rule set is the same one as on the host side (nxnative/dm/android/pad_map.h): the host looks up the same table by the event's device.
  */
 object PadMapping {
 
-    /** Android 的 keyCode（KeyEvent）：出厂字典用的就是它们。 */
+    /** Android's keyCode (KeyEvent): the factory dictionary uses these. */
     object Key {
         const val DPAD_UP = 19
         const val DPAD_DOWN = 20
@@ -42,7 +42,7 @@ object PadMapping {
         const val BUTTON_SELECT = 109
     }
 
-    /** Linux 手柄规范的扫描码：BTN_SOUTH 是下面那颗，BTN_EAST 右边，BTN_NORTH 上面，BTN_WEST 左边。 */
+    /** Scan codes from the Linux gamepad spec: BTN_SOUTH is the bottom button, BTN_EAST the right, BTN_NORTH the top, BTN_WEST the left. */
     object Scan {
         const val SOUTH = 304
         const val EAST = 305
@@ -58,7 +58,7 @@ object PadMapping {
         const val R3 = 318
     }
 
-    /** 面键之外的那些键：上报方式与模式都不影响它们。 */
+    /** Keys other than the face buttons: neither reporting style nor mode affects them. */
     private val TAIL: Map<Int, String> = mapOf(
         Scan.L1 to "l", Scan.R1 to "r", Scan.L2 to "zl", Scan.R2 to "zr",
         Scan.L3 to "ls", Scan.R3 to "rs",
@@ -66,49 +66,49 @@ object PadMapping {
     )
 
     /**
-     * 面键：按位置上报 · 按位置。上面那颗（307）就是 NS 的 X，左边（308）是 Y。
+     * Face buttons: positional reporting · positional. The top button (307) is the NS X, the left (308) is Y.
      *
-     * 这是绝大多数手柄的样子（Xbox 的 xpad 驱动、Switch Pro……）。
+     * That is how most pads are (Xbox's xpad driver, Switch Pro…).
      */
     private val FACE_POSITIONAL_POSITION: Map<Int, String> = mapOf(
         Scan.SOUTH to "b", Scan.EAST to "a", Scan.NORTH to "x", Scan.WEST to "y",
     )
 
     /**
-     * 面键：按位置上报 · 按印字。上面那颗在 Xbox 布局的手柄上印着 Y，它就是游戏的 Y。
+     * Face buttons: positional reporting · by label. The top button is printed Y on an Xbox-layout pad, so it is the game's Y.
      */
     private val FACE_POSITIONAL_LABEL: Map<Int, String> = mapOf(
         Scan.SOUTH to "a", Scan.EAST to "b", Scan.NORTH to "y", Scan.WEST to "x",
     )
 
     /**
-     * 面键：按印字上报 · 按位置。
+     * Face buttons: label reporting · positional.
      *
-     * 这种固件把「印着哪个字」直接编进代码里（印 X 的报 307、印 Y 的报 308），
-     * 于是左右那两颗要按 Xbox 布局对调：印 X 的那颗在左边，NS 的左边是 Y。
+     * This firmware encodes "which label" directly in the code (X prints 307, Y prints 308),
+     * so the left and right buttons must be swapped to the Xbox layout: the one printed X is on the left, and the NS's left is Y.
      */
     private val FACE_CODED_POSITION: Map<Int, String> = mapOf(
         Scan.SOUTH to "b", Scan.EAST to "a", Scan.NORTH to "y", Scan.WEST to "x",
     )
 
     /**
-     * 面键：按印字上报 · 按印字。代码名就是印字，信它：印 X 的报 307 → 游戏的 X。
+     * Face buttons: label reporting · by label. The code name is the label, so trust it: the one printed X reports 307 → the game's X.
      */
     private val FACE_CODED_LABEL: Map<Int, String> = mapOf(
         Scan.SOUTH to "a", Scan.EAST to "b", Scan.NORTH to "x", Scan.WEST to "y",
     )
 
-    /** 四张表（面键 + 其余的键）。 */
+    /** The four tables (face buttons + the other keys). */
     private val SCAN_POSITIONAL_POSITION = FACE_POSITIONAL_POSITION + TAIL
     private val SCAN_POSITIONAL_LABEL = FACE_POSITIONAL_LABEL + TAIL
     private val SCAN_CODED_POSITION = FACE_CODED_POSITION + TAIL
     private val SCAN_CODED_LABEL = FACE_CODED_LABEL + TAIL
 
     /**
-     * 没有扫描码时的兜底：**Android 的 keyCode → 游戏键**（按位置上报 · 按位置）。
+     * Fallback when there is no scan code: **Android's keyCode → game key** (positional reporting · positional).
      *
-     * 通用键位表（Generic.kl）按数字顺序起名：304→BUTTON_A、307→BUTTON_X、308→BUTTON_Y，
-     * 于是 BUTTON_X 是上面那颗、BUTTON_Y 是左边那颗。
+     * The generic key layout (Generic.kl) names them in numeric order: 304→BUTTON_A, 307→BUTTON_X, 308→BUTTON_Y,
+     * so BUTTON_X is the top button and BUTTON_Y is the left one.
      */
     private val KEY_POSITIONAL_POSITION: Map<Int, String> = mapOf(
         Key.BUTTON_A to "b", Key.BUTTON_B to "a", Key.BUTTON_X to "x", Key.BUTTON_Y to "y",
@@ -118,28 +118,28 @@ object PadMapping {
         Key.DPAD_UP to "up", Key.DPAD_DOWN to "down", Key.DPAD_LEFT to "left", Key.DPAD_RIGHT to "right",
     )
 
-    /** 兜底 · 按位置上报 · 按印字。 */
+    /** Fallback · positional reporting · by label. */
     private val KEY_POSITIONAL_LABEL: Map<Int, String> = KEY_POSITIONAL_POSITION + mapOf(
         Key.BUTTON_A to "a", Key.BUTTON_B to "b", Key.BUTTON_X to "y", Key.BUTTON_Y to "x",
     )
 
-    /** 兜底 · 按印字上报 · 按位置：名字就是印字，按 Xbox 布局换位。 */
+    /** Fallback · label reporting · positional: the name is the label, swapped to the Xbox layout. */
     private val KEY_CODED_POSITION: Map<Int, String> = KEY_POSITIONAL_POSITION + mapOf(
         Key.BUTTON_X to "y", Key.BUTTON_Y to "x",
     )
 
-    /** 兜底 · 按印字上报 · 按印字：名字就是印字，信它。 */
+    /** Fallback · label reporting · by label: the name is the label, so trust it. */
     private val KEY_CODED_LABEL: Map<Int, String> = KEY_POSITIONAL_LABEL + mapOf(
         Key.BUTTON_X to "x", Key.BUTTON_Y to "y",
     )
 
     /**
-     * 出厂字典：这个物理键是哪个游戏键（不是手柄键就是 null）。
+     * The factory dictionary: which game key this physical key is (null if it is not a pad key).
      *
-     * @param scanCode 这个键的扫描码（0：没有）
-     * @param keyCode Android 给它起的名字（只在没有扫描码时兜底）
-     * @param labels 面键按印字（true）还是按位置（false）
-     * @param printCoded 这只手按印字上报（true：代码名就是印字）还是按位置上报（false）
+     * @param scanCode this key's scan code (0: none)
+     * @param keyCode the name Android gives it (fallback only when there is no scan code)
+     * @param labels face buttons by label (true) or by position (false)
+     * @param printCoded whether this hand reports by label (true: the code name is the label) or by position (false)
      */
     fun defaultTarget(
         scanCode: Int,
@@ -164,7 +164,7 @@ object PadMapping {
         return byKey[keyCode]
     }
 
-    /** 这个物理键是哪个游戏键（出厂字典 + 这只手的两种约定）。 */
+    /** Which game key this physical key is (factory dictionary + this hand's two conventions). */
     fun resolveButton(
         labels: Boolean,
         printCoded: Boolean,
@@ -173,25 +173,25 @@ object PadMapping {
     ): String? = defaultTarget(scanCode, keyCode, labels, printCoded)
 
     /**
-     * 面键的**方位**：手柄上那四颗键各在哪儿。
+     * The face buttons' **positions**: where those four buttons sit on the pad.
      *
-     * Linux 的扫描码说的是位置（BTN_NORTH 是上面那颗），Android 的 keyCode 说的是它在那儿叫什么
-     * （BTN_NORTH 在 Android 那边叫 BUTTON_X）。方位是扫描码的事，所以面板上的菱形按它画。
+     * Linux scan codes describe position (BTN_NORTH is the top button), Android keyCodes describe what it is called there
+     * (BTN_NORTH is called BUTTON_X on the Android side). Position is the scan code's business, so the diamond in the panel is drawn from it.
      */
     object Face {
-        /** 上面那颗（打印 Y 的那颗在 Xbox 布局的手柄上）。 */
+        /** The top button (the one printed Y on an Xbox-layout pad). */
         const val TOP = Scan.NORTH
-        /** 左边那颗。 */
+        /** The left button. */
         const val LEFT = Scan.WEST
-        /** 右边那颗。 */
+        /** The right button. */
         const val RIGHT = Scan.EAST
-        /** 下面那颗。 */
+        /** The bottom button. */
         const val BOTTOM = Scan.SOUTH
 
-        /** 四颗面键的扫描码。 */
+        /** The scan codes of the four face buttons. */
         val CODES = intArrayOf(TOP, LEFT, RIGHT, BOTTOM)
 
-        /** 这是不是一颗面键。 */
+        /** Whether this is a face button. */
         fun isFace(scanCode: Int): Boolean = scanCode in CODES
 
         /** The code a physical position reports under this controller's firmware convention. */
@@ -212,10 +212,10 @@ object PadMapping {
             (if (labels) FACE_POSITIONAL_LABEL else FACE_POSITIONAL_POSITION)[scanCode]
 
         /**
-         * 那颗键在 Android 那边通常叫什么 keyCode（通用键位表：扫描码与 keyCode 是一对）。
+         * What keyCode that button is usually called on the Android side (the generic key layout: scan code and keyCode come in pairs).
          *
-         * 只是兜底：说了算的是位置（扫描码），而各家手柄的键位表不一定跟通用表一样
-         * （任天堂的手柄就把上面那颗叫 BUTTON_Y）。
+         * Only a fallback: position (scan code) is what counts, and each pad's key layout does not necessarily match the generic table
+         * (Nintendo pads call the top button BUTTON_Y).
          */
         fun keyCodeOf(scanCode: Int): Int = when (scanCode) {
             Scan.SOUTH -> Key.BUTTON_A

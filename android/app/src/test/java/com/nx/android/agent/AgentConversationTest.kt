@@ -137,7 +137,7 @@ class AgentConversationTest {
         c.begin()
         c.apply(AgentEvent.TextDelta("看日志"))
         c.apply(AgentEvent.Failed(AgentFailure.LOOP_ERROR))
-        // 迟到的字（缓冲里没刷出去的那一小段）：轮次已经结束，不许再补出新消息
+        // Late text (the small buffered segment not yet flushed): the turn has ended, so no new message may be added.
         c.appendText("迟到的字")
         assertEquals(1, c.messages.size)
         assertEquals("看日志", c.messages[0].text)
@@ -180,7 +180,7 @@ class AgentConversationTest {
         c.say("为啥闪退")
         c.begin()
         c.apply(AgentEvent.TextDelta("看日志"))
-        c.end()   // 玩家按了停止
+        c.end()   // The player pressed Stop.
         assertEquals(2, c.messages.size)
         assertEquals("看日志", c.messages[1].text)
         assertNull(c.failure)
@@ -236,7 +236,7 @@ class AgentConversationTest {
         c.begin()
         c.apply(AgentEvent.TextDelta("派了子 Agent"))
         c.apply(AgentEvent.TurnDone("派了子 Agent"))
-        // 轮外：子 Agent 跑完了，主 Agent 自己写下的那段话
+        // Outside the turn: the subagent finished, and the main agent wrote this passage itself.
         c.followUp(AgentEvent.TextDelta("查清了："))
         c.followUp(AgentEvent.TextDelta("跨 chunk 拷贝被丢弃。"))
         c.followUp(AgentEvent.FollowUp("查清了：跨 chunk 拷贝被丢弃。", tokens = 42L))
@@ -285,7 +285,7 @@ class AgentConversationTest {
         assertEquals("fixed", answer.caseStatus?.status)
         assertEquals("01007820196A6000", answer.caseStatus?.ids)
         assertEquals("片头后黑屏修好了", answer.caseStatus?.summary)
-        // 那个块不在正文里了：它变成了一张卡
+        // That block is no longer in the body: it became a card
         assertTrue(!answer.text.contains("nx-case"))
         assertTrue(answer.text.contains("修好了：第二个渲染器有自己的线程了。"))
     }

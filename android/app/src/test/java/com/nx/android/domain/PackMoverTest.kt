@@ -8,13 +8,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
-/** 把数据包搬到另一个卷：先写半成品、核对了才落位，落位成功后才删源包 */
+/** Move a data package to another volume: write a partial copy, verify it, then put it in place; delete the source package only after placement succeeds. */
 class PackMoverTest {
 
     private fun tmpDir(name: String): File =
         File.createTempFile("nx2a-move", "").let { f -> f.delete(); f.mkdirs(); f }
 
-    /** 一个假的数据包：清单 + 几个文件 */
+    /** A fake data package: a manifest + several files. */
     private fun fakePack(dir: File, name: String = "Game-data"): File {
         val pack = File(dir, name).apply { mkdirs() }
         File(pack, "RomFS").mkdirs()
@@ -43,12 +43,12 @@ class PackMoverTest {
         assertTrue(moved.isDirectory)
         assertTrue(File(moved, "RomFS/a.bin").isFile)
         assertTrue(File(moved, "nx2a-data.json").isFile)
-        assertFalse(pack.exists())          // 落位之后才删源包
-        assertEquals(4, r.files)            // 三个内容文件 + 清单
+        assertFalse(pack.exists())          // Delete the source package only after it is put in place.
+        assertEquals(4, r.files)            // Three content files + the manifest.
         assertEquals(1024L + 2048 + 512 + manifestBytes, r.bytes)
     }
 
-    /** 玩过的包：宿主写的日志、Vulkan 管线缓存、玩家改过的设置都在包里（清单里没有它们）——照样搬得走 */
+    /** A package that has been played: host-written logs, Vulkan pipeline cache, and player-modified settings are all in the package (but not in the manifest)—it can still be moved. */
     @Test
     fun `a pack that has been played moves as it is`() {
         val src = tmpDir("src"); val dst = tmpDir("dst")
@@ -83,7 +83,7 @@ class PackMoverTest {
     fun `the old pack on the card is replaced and its exported saves are kept`() {
         val src = tmpDir("src"); val dst = tmpDir("dst")
         val pack = fakePack(src)
-        // 卡上已经有一份旧包，里面带着玩家导出过的存档备份
+        // An old package already exists on the card and contains save backups exported by the player.
         val target = File(dst, "ports/Game-data").apply { mkdirs() }
         File(target, "saves").mkdirs()
         File(target, "saves/backup.zip").writeText("the player's backup")
@@ -91,7 +91,7 @@ class PackMoverTest {
         val r = PackMoverFiles.move(pack, File(dst, "ports"))
 
         assertTrue(r.failure ?: "", r.ok)
-        assertTrue(File(target, "saves/backup.zip").isFile)   // 导出存档留着
+        assertTrue(File(target, "saves/backup.zip").isFile)   // Keep the exported saves.
         assertFalse(File(dst, "ports/Game-data.saves-keep").exists())
     }
 
@@ -110,7 +110,7 @@ class PackMoverTest {
     fun `a pack that cannot be copied leaves the source alone`() {
         val src = tmpDir("src"); val dst = tmpDir("dst")
         val pack = fakePack(src)
-        // 一个读不了的文件：搬不成，源包原地不动
+        // One unreadable file: the move fails, and the source package stays untouched.
         val locked = File(pack, "RomFS/locked.bin")
         locked.writeBytes(ByteArray(16))
         locked.setReadable(false, false)
@@ -118,9 +118,9 @@ class PackMoverTest {
         val r = PackMoverFiles.move(pack, File(dst, "ports"))
 
         assertFalse(r.ok)
-        assertFalse(File(dst, "ports/Game-data").exists())     // 没有半成品冒充正名
+        assertFalse(File(dst, "ports/Game-data").exists())     // No partial package is left under the final name.
         assertFalse(File(dst, "ports/Game-data.partial").exists())
-        assertTrue(pack.exists())                              // 源包原地不动
+        assertTrue(pack.exists())                              // Source package stays untouched.
     }
 
     @Test
@@ -134,7 +134,7 @@ class PackMoverTest {
         assertTrue(pack.exists())
     }
 
-    /** 进度：每抄完一个文件报一次，最后一条是搬完了（卡上写入很慢，玩家要看得见还在动） */
+    /** Progress: report once after each file is copied, with the final update indicating completion (card writes are slow, so the player must see that progress is being made). */
     @Test
     fun `the move reports its progress as it goes`() {
         val src = tmpDir("src"); val dst = tmpDir("dst")
@@ -147,13 +147,13 @@ class PackMoverTest {
         assertTrue(r.failure ?: "", r.ok)
         assertTrue("the progress should be reported per file", seen.size >= 4)
         val first = seen.first()
-        assertEquals(0, first.bytes)               // 还没开始抄
-        assertEquals(total, first.totalBytes)      // 分母是源树的大小
+        assertEquals(0, first.bytes)               // Copying has not started yet.
+        assertEquals(total, first.totalBytes)      // The denominator is the size of the source tree.
         val last = seen.last()
-        assertEquals(total, last.bytes)             // 最后一条：搬完了
+        assertEquals(total, last.bytes)             // Final update: move complete.
         assertEquals(last.totalFiles, last.files)
         assertEquals(1f, last.fraction, 0.001f)
-        // 进度只增不减
+        // Progress never decreases.
         var lastBytes = -1L
         seen.forEach { assertTrue(it.bytes >= lastBytes); lastBytes = it.bytes }
     }

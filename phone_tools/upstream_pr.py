@@ -141,7 +141,7 @@ def main():
         'unreachable': unreachable,
     }
     if not results and unreachable:
-        # 没有结果而且一个仓库都没连上：网络的问题，一句话说清就停
+        # No results and no repositories connected: this is a network problem; stop after a one-line explanation.
         kinds = ', '.join(sorted({miss['kind'] for miss in unreachable}))
         if args.json:
             print(json.dumps(payload, indent=2, ensure_ascii=False, sort_keys=True))

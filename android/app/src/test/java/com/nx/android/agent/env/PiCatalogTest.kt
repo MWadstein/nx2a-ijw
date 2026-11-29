@@ -50,7 +50,7 @@ class PiCatalogTest {
         assertTrue(PiCatalog.engineManaged("minimax"))
         assertTrue(PiCatalog.engineManaged("deepseek"))
         assertTrue(PiCatalog.engineManaged("kimi"))
-        // 这几家引擎目录里没有：端点与模型清单是我们的事
+        // These providers are not in the engine's directory: the endpoint and model list are our concern
         assertFalse(PiCatalog.engineManaged("glm"))
         assertFalse(PiCatalog.engineManaged("doubao"))
         assertFalse(PiCatalog.engineManaged("custom"))
@@ -61,7 +61,7 @@ class PiCatalogTest {
         val json = PiCatalog.modelsJson(config("glm", "glm-4.5-air"))
 
         assertTrue(json!!.contains("\"id\": \"glm-4.5-air\""))
-        // 写死的那几个模型不在了：玩家选哪个就是哪个
+        // The hardcoded models are gone: whichever the player picks is the one
         assertFalse(json.contains("glm-4.6"))
     }
 

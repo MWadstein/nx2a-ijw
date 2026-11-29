@@ -75,7 +75,7 @@ class EnvCheckTest {
 
     @Test
     fun `the chip is a hint when the machine's firmware is not imported`() {
-        // 固件是可选的：缺了它 App 照样能用，所以是黄的，不是红的
+        // Firmware is optional: the app still works without it, so it is yellow, not red
         assertEquals(
             EnvCheck.Chip.HINT,
             EnvCheck.chip(envReady = true, keysOk = true, firmwareImported = false),
@@ -104,7 +104,7 @@ class EnvCheckTest {
 
     @Test
     fun `the chip is a hint when the game profiles are not imported`() {
-        // App 不带档案：更新过的玩家一个档案都没有，移植只能盲猜，所以是黄的，不是绿的
+        // The app ships no profiles: an updated player has no profile at all, so the port can only guess blindly — yellow, not green
         assertEquals(
             EnvCheck.Chip.HINT,
             EnvCheck.chip(envReady = true, keysOk = true, profilesImported = false),

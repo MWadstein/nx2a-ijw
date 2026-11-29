@@ -21,15 +21,15 @@ import com.nx.android.core.ui.LocalAppLocale
 import com.nx.android.core.ui.theme.NxPalette
 
 /**
- * 闪退的那个游戏：标题 ID 与名字（从账本里读回的「上一次启动」是谁）。
+ * The game that crashed: its title ID and name (the "last launch" read back from the ledger).
  */
 data class CrashReport(val titleId: String, val name: String, val detail: String = "")
 
 /**
- * 游戏闪退后的弹框：三条路，从轻到重。
+ * Dialog shown after a game crashes: three routes, from lightest to heaviest.
  *
- * 重新构建（重编运行库再进一次）→ 重新移植（回构建页）→ 反馈（去仓库的 issue）。
- * 弹框只负责把路摆出来，走哪条由玩家定。
+ * Rebuild (recompile the runtime and go back in) → Re-port (go to the build page) → Feedback (open a repo
+ * issue). The dialog only lays out the routes; which one to take is the player's call.
  */
 @Composable
 fun CrashDialog(
@@ -43,7 +43,7 @@ fun CrashDialog(
     val locale = LocalAppLocale.current
     AlertDialog(
         onDismissRequest = onClose,
-        // 小屏上平台默认的弹框宽度太窄：让它按可用宽度铺开、两侧留 16dp 边距；大屏上封顶 520dp
+        // Small screens: the platform's default dialog width is too narrow, so let it span the available width with 16dp margins on both sides; cap it at 520dp on large screens
         modifier = Modifier.padding(horizontal = 16.dp).widthIn(max = 520.dp).fillMaxWidth(),
         title = {
             Text(locale.str(R.string.crash_title), fontWeight = FontWeight.Bold)

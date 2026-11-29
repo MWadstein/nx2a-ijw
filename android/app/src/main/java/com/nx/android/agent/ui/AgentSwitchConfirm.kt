@@ -10,10 +10,10 @@ import androidx.compose.ui.text.font.FontWeight
 import com.nx.android.R
 
 /**
- * 切会话前的二次确认：当前会话有正在跑的子任务时，把代价说清楚再问一句。
+ * Confirmation before switching sessions: if the current session has running subtasks, explain the cost before asking.
  *
- * 子代理跟着会话活——切走会把正在跑的那些掐断。所以这里写明有几个在跑、切过去会中断
- * 它们，并给出两条路：仍要切换，或者留下（那些任务接着跑）。
+ * Subagents live with the session—switching away interrupts the running ones. State how many are running, warn that switching will interrupt them,
+ * and offer two choices: switch anyway, or stay (and let those tasks keep running).
  */
 @Composable
 internal fun AgentSwitchConfirmDialog(

@@ -36,10 +36,11 @@ import javax.inject.Inject
  * the process alive and mirrors the progress into the notification. Not sticky: the porter cannot resume, so a
  * killed service is an interrupted port, not one to restart half-made.
  *
- * 前台服务：在 app 退到后台或息屏时让移植继续活着——移植器跑在 app 自己的进程里，而 Android 会杀掉空闲的
- * 后台进程；这条服务的常驻通知说明「有移植在进行」，进程因此留下。它不持有状态：PortState 是唯一的真源，
- * 服务只负责让进程活着，并把进度映到通知里。它不是 sticky 的：移植器无法续跑，所以被杀掉的服务算一次
- * 中断的移植，而不是一个半成品要从头再来。
+ * Foreground service: keeps the port alive while the app is in the background or the screen is off — the porter
+ * runs in the app's own process, and Android kills idle background processes; this service's ongoing notification
+ * says "a port is running", so the process stays. It holds no state: PortState is the single source of truth; the
+ * service only keeps the process alive and mirrors progress into the notification. It is not sticky: the porter
+ * cannot resume, so a killed service counts as an interrupted port, not a half-made one to start over.
  */
 @AndroidEntryPoint
 class PortService : Service() {
@@ -61,11 +62,11 @@ class PortService : Service() {
         const val ALLOW_DAMAGED = "allowdamaged"
         const val PACK_DIR = "packDir"
         // The Intent's extras: the port's parameters, handed over from the UI to the service
-        // Intent 的 extra：移植的参数，从界面交到服务手里
+        // An Intent extra: the port's parameters, handed from the UI to the service
 
         /**
          * Starts a port: the state goes up first (the UI turns at once), the service keeps it alive
-         * 启动一次移植：状态先起来（界面立刻转向），服务负责让它活着
+         * Starts a port: the state comes up first (the UI switches immediately), and the service keeps it alive
          */
         fun start(
             ctx: Context, game: String, keys: String,
@@ -91,7 +92,7 @@ class PortService : Service() {
 
         /**
          * The stop from the UI: the porter and its tools die, the state marks the cancel
-         * 界面上的「停止」：移植器和它起的工具进程一起死，状态标记为已取消
+         * Stop from the UI: the porter and the tool processes it spawned die together, and the state is marked as cancelled
          */
         fun cancel(ctx: Context) {
             ctx.startService(Intent(ctx, PortService::class.java).setAction(ACTION_CANCEL))
@@ -117,14 +118,14 @@ class PortService : Service() {
     @Inject
     lateinit var paths: AppPaths
 
-    /** Nothing binds to it: the service is started with Intents only. 没有谁绑定它：服务只用 Intent 启动 */
+    /** Nothing binds to it: the service is started with Intents only. Nobody binds to it: the service is only ever started with Intents */
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         nm = getSystemService(NotificationManager::class.java)
         // The channel has to exist before the first notification: its name follows the UI language, low importance
-        // 通知渠道必须在第一条通知之前建好：名字跟着界面语言走，重要度低
+        // The notification channel must exist before the first notification: the name follows the UI language, importance low
         nm.createNotificationChannel(
             NotificationChannel(
                 CHANNEL,
@@ -136,7 +137,7 @@ class PortService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // The cancel comes as a plain Intent: kill the porter first, then mark the state, then end the service
-        // 取消是一条普通 Intent：先杀掉移植器，再标记状态，最后结束服务
+        // Cancel is an ordinary Intent: kill the porter first, then mark the state, then stop the service
         if (intent?.action == ACTION_CANCEL) {
             val cancelled = runner
             val cancelledId = port.buildId
@@ -144,7 +145,7 @@ class PortService : Service() {
             port.cancel()
             cancelled?.cancel()
             port.history.firstOrNull { it.id == cancelledId }?.let(completionCoordinator::complete)
-            // 通知也要跟着状态走：停止前的通知是「进行中」（不可划掉），停掉后还留着一条假的在进行
+            // The notification has to follow the state too: before stopping it is "in progress" (not dismissible); after stopping a fake "in progress" one would linger
             nm.notify(1, notification())
             stopShown()
             stopSelf(startId)
@@ -154,7 +155,7 @@ class PortService : Service() {
         if (port.running) return START_NOT_STICKY
         val keys = intent.getStringExtra(KEYS) ?: return stop()
         // The state goes up before the foreground notification: the UI turns at once
-        // 状态先起来，再挂前台通知：界面立刻转向
+        // Bring the state up first, then attach the foreground notification: the UI switches immediately
         val cfg = GameConfig(
             touch = intent.getBooleanExtra(TOUCH, false),
             fps60 = intent.getBooleanExtra(FPS60, false),
@@ -225,7 +226,7 @@ class PortService : Service() {
         return START_NOT_STICKY
     }
 
-    /** The extras are missing: there is nothing to start, so the service ends at once. 参数缺失：没什么可启动的，服务直接结束 */
+    /** The extras are missing: there is nothing to start, so the service ends at once. The parameters are missing: there is nothing to start, so the service ends immediately */
     private fun stop(): Int {
         stopSelf(); return START_NOT_STICKY
     }
@@ -247,7 +248,7 @@ class PortService : Service() {
      */
     private fun notification(): Notification {
         // Tapping it goes back to the app, on the tab where the port is shown
-        // 点它回到 app，落在显示移植的那一页
+        // Tapping it returns to the app, landing on the page that shows the port
         val tap = PendingIntent.getActivity(
             this, 0,
             Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_TAB, 1)
@@ -279,7 +280,7 @@ class PortService : Service() {
         }
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_launcher_foreground)   // the mark's shapes: the notification tints the silhouette
-            // 用标记的图形：通知会把剪影染成单色
+            // Use the marked graphic: the notification tints silhouettes to a single colour
             .setContentTitle(
                 if (port.gameFile.isEmpty()) locale.str(R.string.app_name) else GameIdentity.displayName(
                     File(port.gameFile)

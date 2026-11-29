@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * 用量面板上的写法：token 怎么写、成本怎么写。
+ * Formatting in the usage panel: how tokens and costs are displayed.
  */
 class AgentUsageFormatTest {
 

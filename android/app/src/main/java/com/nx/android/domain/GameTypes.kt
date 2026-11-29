@@ -3,7 +3,7 @@ package com.nx.android.domain
 import org.json.JSONObject
 import java.io.File
 
-/** porter 接受的游戏文件后缀（白名单，小写、不带点） */
+/** File extensions the porter accepts for a game (whitelist, lowercase, no dot) */
 val GAME_FILE_EXTENSIONS = setOf("nsp", "xci", "nsz", "xcz")
 
 /** A game card's status, and the port options a game carries — pure vocabulary, shared by the layers */
@@ -14,58 +14,58 @@ enum class GameStatus {
 }
 
 /**
- * 库里的一张卡：一个游戏（title ID）+ 它的三样东西——数据包、构建工作区、上次构建用的源文件。
+ * One card in the library: a game (title ID) + its three things — the data pack, the build workspace, and the source file used by the last build.
  *
- * 身份是 title ID，不是路径：源文件被挪走或删掉时，卡还在（包与工作区还在）。
+ * The identity is the title ID, not a path: when the source file is moved or deleted, the card stays (the pack and workspace stay).
  *
- * 导入的包是另一回事：它的身份是**它自己的路径**（[imported]），同一个游戏因此可以在库里
- * 有一份 App 自己做的和一份导入的，两份各跑各的。
+ * An imported pack is a different matter: its identity is **its own path** ([imported]), so the same game can have one the app made
+ * and one imported in the library, and each runs on its own.
  */
 data class GameEntry(
-    val titleId: String,        // 游戏的 title ID（每张卡都有）
-    val pack: Ported?,          // 数据包
-    val work: File?,            // 构建工作区
-    val sourcePath: String?,    // 上次构建用的源文件路径（文件可能已经不在了）
-    val imported: PortablePack.Imported? = null,   // 导入的包：路径就是它的身份
+    val titleId: String,        // The game's title ID (every card has one)
+    val pack: Ported?,          // The data pack
+    val work: File?,            // The build workspace
+    val sourcePath: String?,    // The source file path used by the last build (the file may be gone)
+    val imported: PortablePack.Imported? = null,   // An imported pack: the path is its identity
 ) {
-    /** 上次构建用的那个源文件：还在吗 */
+    /** The source file used by the last build: is it still there */
     val source: File? get() = sourcePath?.let { File(it) }?.takeIf { it.isFile }
 
-    /** 这张卡是导入的（不是 App 自己移植的） */
+    /** This card is imported (not ported by the app itself) */
     val isImported: Boolean get() = imported != null
 
     /**
-     * 这个游戏能不能导出成文件夹：导出的意义是把 App 自己做的移植写成可带走的文件夹
-     * （数据包 + 散装游戏文件）。导入的包已经是那个文件夹了，还是玩家自己的文件——
-     * 再导出只是把玩家自己的文件夹原样拷一遍，没有意义。
+     * Whether this game can be exported as a folder: exporting means writing the app's own port as a folder you can carry away
+     * (data pack + loose game files). An imported pack is already that folder, and the player's own files at that —
+     * exporting again would just copy the player's own folder verbatim, which is pointless.
      */
     val exportable: Boolean get() = pack != null && !isImported
 
-    /** 卡片的稳定标识：导入的卡按自己的路径认，本地的卡按 title ID 认 */
+    /** The card's stable identity: imported cards are identified by their own path, local cards by title ID */
     val key: String get() = imported?.path ?: titleId
 
-    /** 卡上的名字：包清单里的游戏名；导入的卡用登记时记下的名字；没有包就用记住的源路径中的文件名 */
+    /** The name on the card: the game name from the pack manifest; an imported card uses the name recorded at registration; without a pack, the file name from the remembered source path */
     val label: String get() = pack?.name?.trim()?.takeIf { it.isNotEmpty() }
         ?: imported?.name?.trim()?.takeIf { it.isNotEmpty() }
         ?: sourcePath?.let { GameIdentity.displayName(File(it)) }
         ?: titleId
 
     /**
-     * 数据包读的是工作区里的 RomFS（清单的 romfs_at 指进工作区）：工作区是游戏的一部分，
-     * 单独清构建缓存会让它跑不起来——那种卡不摆「清除构建缓存」。
+     * The data pack reads the RomFS in the workspace (the manifest's romfs_at points into the workspace): the workspace is part of the game,
+     * so clearing the build cache on its own would stop it running — such cards do not offer "clear build cache".
      */
     val romfsSharedWithWorkspace: Boolean
         get() = pack != null && GameCleanup.packReadsWorkspace(pack.romfsAt, work)
 
-    /** 游戏的文件就在包里（导入的文件夹自带 RomFS/；老的 PC 工具出的包也是） */
+    /** The game's files are inside the pack (imported folders bring their own RomFS/; packs from the old PC tool do too) */
     val romfsInside: Boolean
         get() = pack != null && File(pack.pack, PortablePack.ROMFS).isDirectory
 }
 
 
 /**
- * 额外地址空间（别名区）：-1 = Auto（不指定，由移植器按自己的规则决定：档案调通过的版本不加，
- * 没调通过的加 8 GB），0~48 GB 为玩家手动指定。它编译进宿主的内存布局，改了要重新构建。
+ * Extra address space (alias region): -1 = Auto (unspecified, left to the porter's own rule: not added for profiles that passed testing,
+ * 8 GB added for ones that did not), 0~48 GB for a player-chosen value. It is compiled into the host's memory layout, so changing it requires a rebuild.
  */
 const val ALIAS_AUTO = -1
 
@@ -74,21 +74,21 @@ data class GameConfig(
     val fps60: Boolean = false,
     val experimental: Boolean = false,
     val aliasHeadroom: Int = ALIAS_AUTO,
-    /** 玩家自己的系统字体（.ttf 的路径）：空 = 用 App 自带的那份（包里带 CJK 字形） */
+    /** The player's own system font (path to a .ttf): empty = use the one bundled with the app (includes CJK glyphs) */
     val sharedFont: String = "",
-    /** 多线程回放：游戏的 Vulkan 命令录到自己的线程上（热闹场景里更快；要关掉得重新移植） */
+    /** Multithreaded replay: the game's Vulkan commands are recorded on their own threads (faster in busy scenes; turning it off requires re-porting) */
     val mtReplay: Boolean = false,
-    /** 低内存模式：着色器翻译最多两个进程（慢一些，但内存紧张的机器不会被系统杀掉） */
+    /** Low memory mode: at most two shader translation processes (slower, but memory-tight devices will not be killed by the system) */
     val lowMem: Boolean = false,
-    /** 允许损坏的转储：NCA 哈希检查失败的文件也按原样写入（默认关闭，先按正常构建报出原因） */
+    /** Allow corrupt dumps: files that fail the NCA hash check are written as-is (off by default, so a normal build reports the cause first) */
     val allowDamaged: Boolean = false,
 )
 
 /**
- * 按游戏配置的存取：JSON 一个游戏一条。纯值，不碰 Android，测试跑在 JVM 上。
- * 旧版本存下的配置没有 "alias" 这一项，读出来是 Auto，构建行为与那时一致；
- * "font" / "mt" 同样是新加的，老配置读出来是"没填 / 关"。
- * 固件不是按游戏的：它是整机级的一份（环境里导入，移植时统一带上），所以不在这里。
+ * Per-game settings storage: one JSON entry per game. Pure values, no Android, tests run on the JVM.
+ * Configs saved by older versions have no "alias" entry; reading it gives Auto, and the build behaves as it did then;
+ * "font" / "mt" are likewise new, and old configs read as "empty / off".
+ * Firmware is not per-game: it is one machine-wide set (imported into the environment and applied to every port), so it is not here.
  */
 object GameConfigJson {
 
@@ -120,29 +120,29 @@ object GameConfigMigration {
 }
 
 /**
- * 一个完成的移植：数据包是唯一产物（手机线不再产出 APK），宿主程序（libdmplay.so）在包里，App 的
- * 玩家把它拷进私有目录后直接运行。「已完成」以包与宿主齐备为准。
+ * A finished port: the data pack is the only product (the phone pipeline no longer produces an APK); the host program (libdmplay.so) is in the pack, and the app's
+ * player copies it into the private directory and runs it directly. "Finished" means both the pack and the host are present.
  *
- * 新格式的包（清单没有 host 字段）：运行库不在包里——它在 App 私有统一目录（runtimes/<title ID 小写>），
- * 由目录侧的构建标记（build.json）说清这份运行库是按什么建的。旧格式（清单带 host）照旧可用，可在
- * 首次启动时晋升拷贝进统一目录。
+ * New-format packs (manifest has no host field): the runtime is not in the pack — it lives in the app's private shared directory (runtimes/<lowercase title ID>),
+ * and the build marker on the directory side (build.json) records what that runtime was built from. The old format (manifest with host) still works, and can be
+ * promoted by copying it into the shared directory on first launch.
  */
 data class Ported(
     val pack: File,        // <App>-data/
-    val host: File,        // 包内的宿主（默认 host/libdmplay.so，清单的 "host" 字段同名）；新格式的包里没有它
-    val icon: File?,       // 包内的图标（icon.png），没有为 null
-    val titleId: String,   // 清单里的 title id（存档、私有目录都按它分）
-    val name: String = "", // 清单里的游戏名
-    val status: String = "", // 清单里的档案状态（playable / wip / boots / experimental）：experimental 的移植提醒玩家它还没被正式调通
+    val host: File,        // The host inside the pack (default host/libdmplay.so, the same name as the manifest's "host" field); new-format packs do not have it
+    val icon: File?,       // The icon inside the pack (icon.png), null when there is none
+    val titleId: String,   // The title id from the manifest (saves and the private directory are split by it)
+    val name: String = "", // The game name from the manifest
+    val status: String = "", // The archive status from the manifest (playable / wip / boots / experimental): experimental ports warn the player that they have not been officially validated
     val playerApiRevision: Int = 0, // Missing or invalid revisions require a runtime update.
-    val display: String = "", // 清单里的显示版本（游戏自己的版本号，如 1.1.1）：老的数据包没有这一项
-    val romfsAt: String = "", // 清单里的 romfs_at：游戏的文件不在包里，在工作区（老的数据包没有这一项：它们自带 RomFS）
-    val graphics: String = "", // 清单里的 graphics：游戏自己用的图形接口（vulkan / gl / nvn，空 = 不知道；老的数据包没有这一项）
-    val lan: Boolean? = null, // 清单里的 lan：游戏能不能局域联机（null = 清单里没有这一项：老的数据包，由档案补上）
-    val hostDeclared: Boolean = true, // 清单里声明了 host（= 旧格式，运行库在包里；没有这个字段 = 新格式，运行库在统一目录）。默认 true：直接构造的场合按旧格式对待（包里带着宿主）
-    val noLsfg: Boolean? = null, // 清单里的 no_lsfg（构建指纹的一部分；老的数据包没有这一项）
-    val profileH: String = "", // 清单里的 profile_h（这个包的运行库按哪份档案编的）：与目录侧标记比对
-    val marker: RuntimeBuildMarker? = null, // 统一目录侧的构建标记（新格式才有；启动判断只读目录侧）
+    val display: String = "", // The display version from the manifest (the game's own version, e.g. 1.1.1): old data packs have no such entry
+    val romfsAt: String = "", // The manifest's romfs_at: the game's files are not in the pack but in the workspace (old data packs have no such entry: they bundle their own RomFS)
+    val graphics: String = "", // The manifest's graphics: the graphics API the game uses itself (vulkan / gl / nvn, empty = unknown; old data packs have no such entry)
+    val lan: Boolean? = null, // The manifest's lan: whether the game supports local wireless (null = the manifest has no such entry: an old data pack, filled in from the archive)
+    val hostDeclared: Boolean = true, // The manifest declares host (= old format, the runtime is in the pack; no such field = new format, the runtime is in the shared directory). Defaults to true: constructed directly, it is treated as the old format (the pack carries the host)
+    val noLsfg: Boolean? = null, // The manifest's no_lsfg (part of the build fingerprint; old data packs have no such entry)
+    val profileH: String = "", // The manifest's profile_h (which profile this pack's runtime was compiled against): compared with the directory-side marker
+    val marker: RuntimeBuildMarker? = null, // The build marker on the shared-directory side (new format only; the launch check reads only the directory side)
 ) {
     /** The pack has its runtime (a legacy pack's host file in place; a new-format one its folder marker): it is a port, not a leftover manifest. */
     val hasHost: Boolean get() = if (hostDeclared) host.isFile else marker != null
@@ -164,17 +164,17 @@ data class Ported(
     }
 
     /**
-     * 包的 RomFS 在工作区里（移植时没有复制一份进包）：那个文件夹没了，游戏就跑不起来 —— 要重新移植。
+     * The pack's RomFS is in the workspace (the port did not copy it into the pack): if that folder is gone the game cannot run — it needs re-porting.
      */
     val romfsMissing: Boolean get() = romfsAt.isNotEmpty() && !File(romfsAt).isDirectory
 }
 
 /**
- * 统一目录侧的构建标记（build.json）：这份运行库是按什么建的。启动前的指纹比对只读目录侧——
- * 目录升格为正本后，版本跟着正本走（旧包晋升时这份标记由 App 自己写）。
+ * The build marker on the shared-directory side (build.json): what this runtime was built from. The pre-launch fingerprint comparison reads only the directory side —
+ * once the directory is promoted to be the source of truth, the version follows the source of truth (the app writes this marker itself when an old pack is promoted).
  */
 data class RuntimeBuildMarker(
     val playerApiRevision: Int,
     val profileH: String,
-    val noLsfg: Boolean?,   // 旧包晋升出来的运行库不知道这一项（null = 没记，不参与比对）
+    val noLsfg: Boolean?,   // A runtime promoted from an old pack does not know this entry (null = unrecorded, not compared)
 )

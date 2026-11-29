@@ -8,7 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 手柄的指纹：同一只手柄在换手机后还是这只；同型号的两只同时插着时分不清，就退化成会话级的。
+ * Controller fingerprint: the same controller remains the same controller after changing phones; if two controllers of the same model are connected simultaneously and cannot be distinguished, fall back to session-level identity.
  */
 class PadProfileKeyTest {
 

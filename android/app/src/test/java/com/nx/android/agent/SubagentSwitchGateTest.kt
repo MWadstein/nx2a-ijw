@@ -5,9 +5,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 切会话前的闸：当前会话有正在跑的子任务时，要先问玩家一句。
+ * Gate before switching sessions: ask the player first if the current session has running subtasks.
  *
- * 子代理跟着会话活——切走会把正在跑的那些掐断。这道闸只认一件事：有没有还在跑的。
+ * Subagents live with the session—switching away interrupts the running ones. This gate checks only one thing:
+ * whether anything is still running.
  */
 class SubagentSwitchGateTest {
 
@@ -30,7 +31,7 @@ class SubagentSwitchGateTest {
 
     @Test
     fun `an interrupted one does not ask`() {
-        // 已经被掐断的那一次不再是在跑的事：它不会再动，也拦不住玩家去别处
+        // An interrupted run is no longer running: it will not do anything more and cannot stop the player from going elsewhere
         assertFalse(needsConfirmBeforeSwitch(listOf(run("interrupted"))))
     }
 

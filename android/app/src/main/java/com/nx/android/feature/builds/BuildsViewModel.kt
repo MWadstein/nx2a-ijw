@@ -72,8 +72,8 @@ class BuildsViewModel @Inject constructor(
     private val pack = ProfilesPack.of(app, File(paths.nxHome, "profiles"))
 
     /**
-     * 这一版的档案包里有这个游戏，玩家那一份里没有：玩家的档案包比游戏旧，移植器找不到它的档案。
-     * 只是一句提示（识别卡片下面），不拦着构建。
+     * This version's profile package includes the game, but the player's copy does not: the player's profile package is older than the game, so the porter cannot find its profile.
+     * This is only a notice (below the identification card) and does not block the build.
      */
     var packStale by mutableStateOf(false)
         private set
@@ -98,7 +98,7 @@ class BuildsViewModel @Inject constructor(
     var notice by mutableStateOf<BuildsNotice?>(null)
         private set
 
-    // Eagerly：这一页不在眼前时也跟着一份状态（切回来时第一帧就是选中的那个游戏，不是空的那一页）
+    // Eagerly: keep following a copy of the state even when this page is not visible (so the first frame after returning shows the selected game, not an empty page).
     val uiState: StateFlow<BuildsUiState> = snapshotFlow {
         BuildsUiState(
             target = library.buildsTarget?.absolutePath,
@@ -119,17 +119,17 @@ class BuildsViewModel @Inject constructor(
     }.stateIn(viewModelScope, SharingStarted.Eagerly, BuildsUiState())
 
     init {
-        // 每读完一次游戏信息就照着它做一次决定（读到的答案属于当前选中的那个文件）
+        // Make a decision based on each completed game-info read (the answer belongs to the currently selected file).
         viewModelScope.launch {
             snapshotFlow { gameInfo.reads }.collect { applyProfile(gameInfo.info) }
         }
-        // 档案包的时效（与上面那条并列，不动它）：换了游戏、或者玩家导入过档案包之后重算
+        // Profile-package freshness (parallel to the item above; do not change it): recalculate when the game changes or after the player imports a profile package.
         viewModelScope.launch {
             snapshotFlow { Pair(gameInfo.reads, envCheck.profilesRead) }.collect { checkPack() }
         }
     }
 
-    /** 这一版的档案包里有、玩家那一份里没有 */
+    /** Included in this version's profile package but missing from the player's copy. */
     private fun checkPack() {
         packStale = pack.stale(gameInfo.info?.titleId.orEmpty())
     }

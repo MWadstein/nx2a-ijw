@@ -86,7 +86,7 @@ class SaveRepositoryImpl @Inject constructor(
     }
 
     /**
-     * 删除这个游戏的存档。活存档与设备存档一起删，删掉了没有由存档备份层说了算。
+     * Delete this game's saves. Delete both the active save and the device save; the save backup layer decides whether the deletion can be undone.
      */
     override suspend fun erase(titleId: String): Result<Boolean> = runResult {
         withTitleLock(titleId) {

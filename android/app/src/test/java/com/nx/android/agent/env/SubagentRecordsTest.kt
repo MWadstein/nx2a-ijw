@@ -10,9 +10,9 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 /**
- * 子 Agent 的记录：会话文件里那些 `custom` 条目。
+ * Subagent records: the `custom` entries in the session file.
  *
- * 字段形状按真机抓的来（pi-subagents 0.26.2 写的记录）。
+ * The field shape follows a capture from a real device (records written by pi-subagents 0.26.2).
  */
 class SubagentRecordsTest {
 
@@ -112,7 +112,7 @@ class SubagentRecordsTest {
 
     @Test
     fun `the same agent twice is two runs`() {
-        // 续跑时引擎的 id 不变，但那是两次运行：各自留着
+        // On resume the engine's id stays the same, but these are two runs: keep each one.
         val file = folder.newFile("session.jsonl")
         file.writeText(
             listOf(

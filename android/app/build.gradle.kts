@@ -193,7 +193,7 @@ android {
         // the assistant's answers are markdown (ADR-009): full renderer — tables, links, nested lists
         implementation("com.mikepenz:multiplatform-markdown-renderer-m3:0.46.0")
         implementation("com.mikepenz:multiplatform-markdown-renderer-coil3:0.46.0")
-        // the agent drawer's frosted glass (磨砂): the page behind is captured and blurred (API 31+,
+        // the agent drawer's frosted glass: the page behind is captured and blurred (API 31+,
         // older devices fall back to the solid tint)
         implementation("dev.chrisbanes.haze:haze:2.1.0")
         implementation("dev.chrisbanes.haze:haze-blur:2.1.0")

@@ -5,35 +5,35 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * 活跃会话的指针：引擎的哪个会话文件是玩家此刻所在的那段对话。
+ * Pointer to the active session: which engine session file is the conversation the player is in right now.
  *
- * 会话的内容（消息、工具记录、统计）都在引擎那里，App 不再存第二份；「玩家最后在哪段
- * 会话」是 App 层的状态，所以这根指针留在这里。旧版本留下的会话 JSON 躺在同一个目录里
- * 不读不删。
+ * Session content (messages, tool records, stats) lives in the engine, and the app keeps no second copy;
+ * "which conversation the player was last in" is app-level state, so the pointer lives here. Session JSON
+ * left behind by older versions sits in the same directory, neither read nor deleted.
  */
 @Singleton
 class AgentSessionStore internal constructor(private val dir: File) {
 
-    /** 注入用的那个：指针住在助手的专属目录里。 */
+    /** The one used for injection: the pointer lives in the assistant's own directory. */
     @Inject
     constructor(workspace: AgentWorkspace) : this(File(workspace.root, "sessions"))
 
     private val activeFile: File get() = File(dir, "_active")
 
-    /** 玩家此刻所在的引擎会话文件；还没有过会话就是 null。 */
+    /** The engine session file the player is in right now; null when there has been no session yet. */
     fun activePath(): String? =
         activeFile.takeIf { it.isFile }?.readText()?.trim()?.takeIf { it.isNotBlank() }?.takeIf { it.endsWith(".jsonl") }
 
-    /** 指针落到某个引擎会话文件上。 */
+    /** The pointer lands on an engine session file. */
     fun setActive(path: String) {
-        // 引擎有时报来的是会话的 id（`s-…`），不是文件路径：那个值解析不出会话 id，
-        // 指针存了它，子 Agent 的面板就再也找不到这一局的 transcript。指针只收文件。
+        // The engine sometimes reports a session id (`s-…`) rather than a file path: no session id can be parsed from that value,
+        // and if the pointer stored it, the subagent panel could never find this session's transcript again. The pointer only accepts files.
         if (!path.endsWith(".jsonl")) return
         dir.mkdirs()
         activeFile.writeText(path)
     }
 
-    /** 新会话：指针先空着，第一轮问题发出时引擎会开新文件，那时再指过去。 */
+    /** New session: the pointer starts empty; the engine opens a new file when the first prompt goes out, and the pointer follows then. */
     fun clearActive() {
         runCatching { activeFile.delete() }
     }

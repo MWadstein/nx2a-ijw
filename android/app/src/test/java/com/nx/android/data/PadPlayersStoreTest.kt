@@ -9,7 +9,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 /**
- * 指派的那个文件：写进去再读出来是同一份；没有的文件就是没有指派；坏的文件也是没有指派。
+ * The assignment file: written and read back it is the same; a missing file means no assignment; a corrupt file also means no assignment.
  */
 class PadPlayersStoreTest {
 

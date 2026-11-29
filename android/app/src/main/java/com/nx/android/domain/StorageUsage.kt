@@ -15,56 +15,58 @@ import java.nio.file.attribute.BasicFileAttributes
 import kotlin.coroutines.coroutineContext
 
 /**
- * 占用统计的纯文件部分（spec app-storage-usage「存储」分区）。
+ * The pure file portion of storage accounting (the "Storage" section of spec app-storage-usage).
  *
- * 这个对象只做四件事：**量一棵目录树**（字节数与文件数）、**认一认这份内容变了没有**
- * （指纹）、**把一次统计的结果存成 JSON**、**决定要不要量**（当天复用）。它不认 Android、
- * 不认界面、也不知道「游戏」是什么——那些在 `appstate/StorageUsageState.kt` 里。所以它能
- * 在 JVM 上直接测。
+ * This object does only four things: **measure a directory tree** (bytes and file count),
+ * **detect whether its contents changed** (a fingerprint), **save a measurement result as JSON**,
+ * and **decide whether to measure** (reuse the result for the day). It knows nothing about Android,
+ * the UI, or what a "game" is—those live in `appstate/StorageUsageState.kt`. It can therefore be
+ * tested directly on the JVM.
  *
- * **模型**：一项 = 一个游戏（或那一堆没人管的东西），一项由若干「段」组成，一段 = 一段
- * 目录（工作区或数据包）。每段各有自己的状态与数字：卡不在时卡上那段够不着，它不是 0，
- * 是未知。
+ * **Model**: an item = one game (or a pile of unmanaged things); an item consists of several
+ * "segments", and a segment = a directory (a workspace or data pack). Each segment has its own
+ * state and figures: when the card is absent, its segment is inaccessible, not 0—it is unknown.
  *
- * 三条口径（面板上也要写出来）：
- * - 符号链接只计它自己（不跟随，不把它指向的内容算进来）；
- * - 硬链接按份累加（同一份内容链了几次就算几次）；
- * - 量到一半停下来的（预算触顶或被取消）⇒ 结果是**下界**，标为部分统计，不冒充完整数字。
+ * Three conventions (also shown in the panel):
+ * - Count symbolic links themselves only (do not follow them or include what they point to);
+ * - Count hard links per link (the same content linked N times counts N times);
+ * - A measurement stopped midway (budget reached or cancelled) ⇒ the result is a **lower bound**,
+ *   marked as partial rather than presented as a complete figure.
  */
 object StorageUsage {
 
     /** A short visit to the storage section should not start a directory walk. */
     const val SCAN_GATE_MS = 400L
 
-    /** 一段目录的角色 */
+    /** Role of a directory segment. */
     enum class Role {
-        /** 构建工作区（构建缓存） */
+        /** Build workspace (build cache). */
         WORKSPACE,
 
-        /** 数据包 */
+        /** Data pack. */
         PACK,
 
-        /** App 之外的文件（导入的包：它在玩家自己挑的目录里，App 不统计它） */
+        /** Files outside the App (imported packs: they are in a player-chosen directory and are not counted by the App). */
         OUTSIDE,
     }
 
-    /** 一段的状态 */
+    /** Segment state. */
     enum class State {
-        /** 还没轮到（刚进面板时的骨架） */
+        /** Not measured yet (the skeleton shown when the panel opens). */
         PENDING,
-        /** 正在量它 */
+        /** Being measured. */
         RUNNING,
-        /** 量完了，数字完整 */
+        /** Measured, with complete figures. */
         DONE,
-        /** 只量了一部分：数字是下界 */
+        /** Only partially measured: the figures are a lower bound. */
         PARTIAL,
-        /** 量不了（目录读不到） */
+        /** Cannot be measured (the directory is unreadable). */
         FAILED,
-        /** 够不着（东西在不在手机上的卷不在） */
+        /** Inaccessible (the volume containing it is not present on the phone). */
         UNKNOWN,
     }
 
-    /** 一项里的一段目录 */
+    /** A directory segment within an item. */
     data class Part(
         val role: Role,
         val path: String,
@@ -73,80 +75,82 @@ object StorageUsage {
         val state: State = State.PENDING,
     )
 
-    /** 一项 = 一个游戏，或那一堆没人管的包与残留 */
+    /** An item = a game, or unregistered packs and leftovers. */
     data class Item(
-        /** 稳定标识（游戏用 title ID 或源文件路径，兜底项固定） */
+        /** Stable identifier (title ID or source path for a game; fixed for the catch-all item). */
         val id: String,
-        /** 显示名（游戏名；兜底项是「未登记的包与残留」） */
+        /** Display name (the game title; the catch-all item is "Unregistered packs and leftovers"). */
         val name: String,
-        /** 封面（包里的 icon.png）：面板上给这一项画个缩略图 */
+        /** Cover (icon.png from the pack): draw a thumbnail for this item in the panel. */
         val icon: String = "",
         val parts: List<Part> = emptyList(),
-        /** 内容指纹：这一项变了没有（变了就重新量） */
+        /** Content fingerprint: whether this item changed (measure again if it did). */
         val fingerprint: String = "",
     ) {
-        /** 合计：够不着与量不了的那几段不算进来——那是未知，不是 0 */
+        /** Total: inaccessible and unmeasurable segments are excluded—they are unknown, not 0. */
         val bytes: Long
             get() = parts.filter { it.state == State.DONE || it.state == State.PARTIAL }.sumOf { it.bytes }
 
-        /** 合计的文件数 */
+        /** Total file count. */
         val files: Int
             get() = parts.filter { it.state == State.DONE || it.state == State.PARTIAL }.sumOf { it.files }
 
-        /** 这一项是不是有个下界之外的东西（够不着 / 量不了 / 只量了一半） */
+        /** Whether this item's true total may exceed the reported lower bound (inaccessible / unmeasurable / partially measured). */
         val partial: Boolean
             get() = parts.any { it.role != Role.OUTSIDE && (it.state == State.PARTIAL || it.state == State.UNKNOWN || it.state == State.FAILED) }
 
-        /** 这一项是不是导入的（文件在 App 之外，不计入合计） */
+        /** Whether this item was imported (its files are outside the App and excluded from the total). */
         val outside: Boolean
             get() = parts.any { it.role == Role.OUTSIDE }
     }
 
-    /** 一次统计的结果 */
+    /** Result of one measurement. */
     data class Snapshot(
         val items: List<Item> = emptyList(),
-        /** 统计完成的时间（0 = 从未统计过） */
+        /** Measurement completion time (0 = never measured). */
         val scannedAt: Long = 0L,
-        /** 统计进行中 */
+        /** Measurement in progress. */
         val scanning: Boolean = false,
         /**
-         * 上一次统计被中途打断了（玩家离开了分区）。
+         * The previous measurement was interrupted (the player left the section).
          *
-         * 半份结果不算「今天量过」：下次进分区要重新量。它只活在内存里——
-         * 没跑完的统计本来就不落盘。
+         * A partial result does not count as "measured today": the next visit must measure again.
+         * It lives only in memory—an incomplete measurement is never saved to disk.
          */
         val interrupted: Boolean = false,
     )
 
-    /** 单项统计的预算：文件数上限 */
+    /** Per-item measurement budget: file-count limit. */
     const val MAX_FILES = 500_000
 
-    /** 单项统计的预算：耗时上限（毫秒） */
+    /** Per-item measurement budget: time limit in milliseconds. */
     const val MAX_MILLIS = 20_000L
 
-    /** 每这么多文件查一次取消：检查本身有开销，节流后可以忽略 */
+    /** Cancellation-check interval in files: the check itself has overhead, but throttling makes it negligible. */
     private const val CANCEL_CHECK_EVERY = 512
 
-    /** 快照的 schema 版本：读不懂就丢掉重算 */
+    /** Snapshot schema version: discard and recalculate if it cannot be read. */
     const val SCHEMA = "nx2a.usage.v2"
 
-    /** 兜底那一项的标识：占了地方却不对应库里任何游戏的东西 */
+    /** Identifier of the catch-all item: things that take up space but do not correspond to any game in the library. */
     const val ORPHAN_ID = "orphan"
 
-    /** 量一棵树时累加的数（中途被取消时，里面已量到的部分就是下界） */
+    /** Counters accumulated while measuring a tree (if cancelled, the portion already measured is the lower bound). */
     class Acc {
         var bytes: Long = 0L
         var files: Int = 0
     }
 
     /**
-     * 量一棵目录树，累加到 [acc] 里。
+     * Measure a directory tree, accumulating into [acc].
      *
-     * - 目录不存在 ⇒ 什么都没有（[State.DONE]，字节 0）：不是失败；
-     * - 根目录读不了 ⇒ [State.FAILED]；
-     * - 中间的目录读不了、或统计期间被删 ⇒ 跳过，整体是下界（[State.PARTIAL]）；
-     * - 触达预算（文件数或耗时）⇒ 停下，下界（[State.PARTIAL]）；
-     * - 协程被取消 ⇒ 抛出取消异常，调用方把 [acc] 里已量到的部分留下当下界。
+     * - Directory does not exist ⇒ nothing to count ([State.DONE], 0 bytes): not a failure;
+     * - Root directory is unreadable ⇒ [State.FAILED];
+     * - An intermediate directory is unreadable or deleted during measurement ⇒ skip it; the whole
+     *   result is a lower bound ([State.PARTIAL]);
+     * - Budget reached (file count or time) ⇒ stop with a lower bound ([State.PARTIAL]);
+     * - Coroutine cancelled ⇒ throw the cancellation exception; the caller keeps the portion already
+     *   measured in [acc] as the lower bound.
      */
     suspend fun measure(
         dir: File,
@@ -163,8 +167,8 @@ object StorageUsage {
         val deadline = System.nanoTime() + maxMillis * 1_000_000L
         val pending = ArrayDeque<Path>()
         pending.addLast(root)
-        var partial = false       // 有一处读不了：数字是下界
-        var budgetHit = false     // 触了预算：停下，数字是下界
+        var partial = false       // One location is unreadable: the figures are a lower bound.
+        var budgetHit = false     // Budget reached: stop; the figures are a lower bound.
         while (pending.isNotEmpty() && !budgetHit) {
             coroutineContext.ensureActive()
             val current = pending.removeLast()
@@ -172,7 +176,7 @@ object StorageUsage {
                 Files.newDirectoryStream(current).use { it.toList() }
             } catch (e: IOException) {
                 if (current == root) return State.FAILED
-                // 中间的目录读不了（被删了或没权限）：跳过它，其余照量，整体是下界
+                // An intermediate directory is unreadable (deleted or no permission): skip it, measure the rest, and report a lower bound.
                 partial = true
                 continue
             }
@@ -184,7 +188,7 @@ object StorageUsage {
                 val attrs = try {
                     Files.readAttributes(path, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
                 } catch (e: IOException) {
-                    // 量的时候被删掉了或读不了：这一项跳过，整体是下界
+                    // Deleted or unreadable during measurement: skip this item; the overall result is a lower bound.
                     partial = true
                     continue
                 }
@@ -194,12 +198,12 @@ object StorageUsage {
                         acc.bytes += attrs.size()
                         acc.files++
                     }
-                    // 符号链接：只计它自己（NOFOLLOW_LINKS 下的 size 是链接自身的长度）
+                    // Symbolic link: count the link itself (under NOFOLLOW_LINKS, size is the link's own length).
                     attrs.isSymbolicLink -> {
                         acc.bytes += attrs.size()
                         acc.files++
                     }
-                    // 设备节点 / 管道等：不计
+                    // Device nodes, pipes, etc.: do not count them.
                     else -> Unit
                 }
                 if (acc.files % CANCEL_CHECK_EVERY == 0) coroutineContext.ensureActive()
@@ -209,13 +213,14 @@ object StorageUsage {
     }
 
     /**
-     * 这一段目录的内容指纹：顶层有哪些东西（名字 + 类型）。
+     * Content fingerprint for this directory segment: its top-level entries (name + type).
      *
-     * 只看顶层，而且是**名字**：新增或删掉一个数据包、一个构建目录，改的正是那一层，
-     * 顶层变了就是「多了一份没统计过的东西」。底下几十万文件的改动不惊动它——那不是
-     * 「多了一份」，当天不必重量（玩家想看最新的可以点「重新统计」）。
+     * Only the top level is examined, and only **names**: adding or removing a data pack or build
+     * directory changes exactly that level, meaning "there is one more thing we have not measured".
+     * Changes to hundreds of thousands of files below it do not trigger this—they are not "one more
+     * thing", so there is no need to measure again today (the player can tap "rescan" for the latest).
      *
-     * 目录不存在或读不了 ⇒ 空指纹。
+     * Directory missing or unreadable ⇒ empty fingerprint.
      */
     fun fingerprintOf(dir: File): String {
         val children = dir.listFiles() ?: return ""
@@ -226,7 +231,7 @@ object StorageUsage {
         return sb.toString()
     }
 
-    /** 这个时刻是不是今天（设备本地时区） */
+    /** Whether this timestamp is today (in the device's local timezone). */
     fun isToday(at: Long): Boolean {
         if (at <= 0L) return false
         val zone = ZoneId.systemDefault()
@@ -236,9 +241,9 @@ object StorageUsage {
     }
 
     /**
-     * 一天里这一项的指纹：它各段的指纹拼起来。
+     * The item's fingerprint for the day: assembled from its segments' fingerprints.
      *
-     * 够不着的那段（卡不在）没有指纹可言，跳过它。
+     * An inaccessible segment (card absent) has no fingerprint, so skip it.
      */
     suspend fun itemFingerprint(item: Item, fingerprintOf: suspend (File) -> String): String {
         val sb = StringBuilder()
@@ -251,9 +256,9 @@ object StorageUsage {
     }
 
     /**
-     * 存下来的指纹拆回「哪一段 → 什么名字」。
+     * Parse a stored fingerprint back into "which segment → which names".
      *
-     * 存的格式是一段一段的：`角色:路径=名字;名字2;|角色:路径=名字3;|`。
+     * The stored format is segment by segment: `role:path=name;name2;|role:path=name3;|`.
      */
     private fun parseFingerprint(fp: String): Map<String, String> {
         val out = HashMap<String, String>()
@@ -267,13 +272,15 @@ object StorageUsage {
     }
 
     /**
-     * 这一项的内容还是不是上次量过的那一份。
+     * Whether this item's contents are still the same as when last measured.
      *
-     * **只比够得着的那几段**：卡不在时卡上那一段算不出指纹，拿它去比存下来的
-     * 指纹只会永远对不上 ⇒ 玩家每次进分区都要把工作区重量一遍。够不着的那段
-     * 跳过就好（它本来也没有数字可对）。
+     * **Compare only accessible segments**: when the card is absent, no fingerprint can be computed
+     * for its segment, and comparing it with the stored fingerprint would never match ⇒ the player
+     * would remeasure the workspace every time they opened the section. Just skip the inaccessible
+     * segment (it has no figures to compare anyway).
      *
-     * 存的那份里多出来的段（玩家把数据包删了）不比：它已经不在清单上了。
+     * Extra segments in the stored record (the player deleted a data pack) are not compared: they
+     * are no longer in the inventory.
      */
     suspend fun fingerprintMatches(
         item: Item,
@@ -283,23 +290,25 @@ object StorageUsage {
         if (stored.isEmpty()) return false
         val storedParts = parseFingerprint(stored)
         for (p in item.parts) {
-            if (p.state == State.UNKNOWN) continue      // 够不着：无从比起
+            if (p.state == State.UNKNOWN) continue      // Inaccessible: there is nothing to compare.
             val key = p.role.name + ":" + p.path
-            val have = storedParts[key] ?: return false  // 存的那份里没有这一段 ⇒ 清单变了
+            val have = storedParts[key] ?: return false  // This segment is absent from the stored record ⇒ the inventory changed.
             if (have != fingerprintOf(File(p.path))) return false
         }
         return true
     }
 
     /**
-     * 量一遍（或者不量），量完落盘。
+     * Measure once (or skip it), then save the result to disk.
      *
-     * - 当天量过、且量的是现在这份内容 ⇒ 不遍历，直接用落盘的那份；
-     * - 跑完了才写文件：半份数字不算「今天量过」（被取消时不写）；
-     * - 逐段发布：量完一段就发一次（[publish]），不等全部量完。
+     * - Measured today and still the same content ⇒ do not traverse; use the saved result;
+     * - Write the file only after finishing: a partial figure does not count as "measured today"
+     *   (nothing is written when cancelled);
+     * - Publish segment by segment: publish each segment as soon as it is measured ([publish]),
+     *   without waiting for all of them.
      *
-     * [measureItem] 是量一段的动作，[fingerprintOf] 是认一份内容指纹的动作（两个都由调用
-     * 方放到后台线程上），[target] 是落盘的位置。
+     * [measureItem] measures one segment, [fingerprintOf] computes a content fingerprint (both are
+     * placed on a background thread by the caller), and [target] is the on-disk destination.
      */
     suspend fun scanAndSave(
         snapshot: Snapshot,
@@ -310,7 +319,7 @@ object StorageUsage {
         measureItem: suspend (File, Acc) -> State,
     ): Snapshot {
         if (!force && !snapshot.interrupted && snapshot.scannedAt > 0L && isToday(snapshot.scannedAt)) {
-            // 今天量过：看看量的是不是现在这份内容（清单里多了一个游戏 / 一份包 ⇒ 要重量）
+            // Measured today: check whether it was the current content (a new game / pack in the inventory ⇒ measure again).
             var same = true
             for (item in snapshot.items) {
                 if (item.parts.any { it.state == State.PENDING }) { same = false; break }
@@ -318,23 +327,23 @@ object StorageUsage {
             }
             if (same) return snapshot
         }
-        // 重新统计时旧数字先作废：这一轮的合计只由这一轮量出来的数累加，
-        // 上一轮的数字不冒充当前占用（够不着的那几段本来就没有数字，不动）。
+        // Before rescanning, invalidate the old figures: this round's total is accumulated only from this round's measurements,
+        // rather than presenting the previous round's figures as current usage (inaccessible segments have no figures and are left alone).
         var current = snapshot.resetMeasured().copy(scanning = true)
         publish(current)
         try {
             for (item in current.items) {
                 for (p in item.parts) {
-                    // 够不着的东西不量（卡不在）：如实标着「够不着，大小未知」
+                    // Do not measure inaccessible items (card absent): label them honestly as "inaccessible, size unknown".
                     if (p.state == State.UNKNOWN) continue
-                    // 开量这一段：先标「统计中」，面板上那一段跟着动
+                    // Start measuring this segment: mark it "measuring" first so that segment moves in the panel.
                     current = current.withPart(item.id, p.role, p.path) { it.copy(state = State.RUNNING) }
                     publish(current)
                     val acc = Acc()
                     val state = try {
                         measureItem(File(p.path), acc)
                     } catch (e: CancellationException) {
-                        // 面板被关掉了：把已经测出的那一段作为下界留下（半份，不落盘）
+                        // The panel was closed: keep the segment already measured as a lower bound (partial, not saved to disk).
                         current = current.withPart(item.id, p.role, p.path) {
                             it.copy(bytes = acc.bytes, files = acc.files, state = State.PARTIAL)
                         }
@@ -355,7 +364,7 @@ object StorageUsage {
             write(target, current)
             return current
         } catch (e: CancellationException) {
-            // 半份结果不算「今天量过」：下次进分区要重新量（这一版只活在内存里）
+            // A partial result does not count as "measured today": measure again on the next visit (this version lives only in memory).
             current = current.copy(scanning = false, interrupted = true)
             publish(current)
             throw e
@@ -367,11 +376,12 @@ object StorageUsage {
     }
 
     /**
-     * 换掉一项里的某一段（进度发布）。
+     * Replace one segment in an item (for progress publication).
      *
-     * **每次都换新的列表**：发布出去的快照必须是不可变的值。挂着一个还在被改的
-     * 列表会让「这一版比上一版新」这件事看不出来（两个快照看起来一样），界面于是
-     * 少更新一处——合计停在旧数上，各行却是新数。
+     * **Publish a new list every time**: the published snapshot must be an immutable value. Keeping a
+     * reference to a list that is still being mutated hides whether "this version is newer than the
+     * last" (the two snapshots look the same), so the UI skips an update—the total stays stale while
+     * the rows show new figures.
      */
     private fun Snapshot.withPart(id: String, role: Role, path: String, transform: (Part) -> Part): Snapshot =
         copy(items = items.map { item ->
@@ -381,7 +391,7 @@ object StorageUsage {
             })
         })
 
-    /** 把要量的几段退回「未统计」（重新统计时旧数字先作废） */
+    /** Reset the segments to be measured to "unmeasured" (invalidate old figures before rescanning). */
     private fun Snapshot.resetMeasured(): Snapshot =
         copy(items = items.map { item ->
             item.copy(parts = item.parts.map { p ->
@@ -389,11 +399,11 @@ object StorageUsage {
             })
         })
 
-    /** 换掉一项的指纹 */
+    /** Replace an item's fingerprint. */
     private fun Snapshot.withFingerprint(id: String, fingerprint: String): Snapshot =
         copy(items = items.map { if (it.id == id) it.copy(fingerprint = fingerprint) else it })
 
-    /** 把一次统计写成 JSON（落盘用） */
+    /** Write one measurement as JSON (for saving to disk). */
     fun render(snapshot: Snapshot): String {
         val root = JSONObject()
         root.put("schema", SCHEMA)
@@ -420,7 +430,7 @@ object StorageUsage {
         return root.toString()
     }
 
-    /** 读回落盘的统计（读不懂就当作没有） */
+    /** Read a saved measurement (treat an unreadable one as absent). */
     fun parse(text: String): Snapshot? = try {
         val root = JSONObject(text)
         if (root.optString("schema") != SCHEMA) null
@@ -457,12 +467,12 @@ object StorageUsage {
         null
     }
 
-    /** 把一次统计写到磁盘（读不懂就当作没有） */
+    /** Write one measurement to disk (treat an unreadable one as absent). */
     fun write(target: File, snapshot: Snapshot) {
         runCatching { target.writeText(render(snapshot)) }
     }
 
-    /** 从磁盘读回一次统计（没有就 null） */
+    /** Read one measurement from disk (null if absent). */
     fun read(target: File): Snapshot? {
         if (!target.isFile) return null
         val text = runCatching { target.readText() }.getOrNull() ?: return null

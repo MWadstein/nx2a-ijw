@@ -136,7 +136,7 @@ class AgentPlanterTest {
 
         plant(root)
 
-        // 素材里没有语言：助手的回答语言跟玩家写的语言走
+        // The source material does not specify a language: the assistant replies in the language the player writes in.
         val definition = File(root, "agent/.pi/agent/agents/gamespec.md").readText()
         assertTrue("the placeholder is gone", !definition.contains("{{player_language}}"))
 

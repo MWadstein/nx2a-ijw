@@ -1,9 +1,10 @@
 package com.nx.android.domain.porting
 
 /**
- * 构建自身的完成度：已结束的阶段 + 当前阶段自己的比例。移植器的 frac 只描述**当前阶段**（多数阶段没有
- * 计数，一直是 0），直接当总进度用，会长时间停在 0%、而这几个阶段恰恰最长；阶段结束时推进一格，条与
- * 卡片上的百分比才跟着构建走。
+ * The build's own completion: finished stages plus the current stage's own fraction. The porter's frac describes
+ * only the **current stage** (most stages have no count and stay at 0), so using it directly as overall progress
+ * would sit at 0% for a long time — and those stages are exactly the longest ones. Advance one notch when a stage
+ * ends, so the bar and the card's percentage follow the build.
  */
 object PortProgress {
 

@@ -81,8 +81,8 @@ class PiRunner @Inject constructor(
             val process = pb.start()
             val out = StringBuilder()
             val reader = Thread {
-                // 管道被拆的时候（超时结束进程）读会抛 IO 异常：那是正常收场，不是错误。
-                // 让它逃出去就是 App 进程自杀。
+                // When the pipe is torn down (process killed on timeout) reads throw an IO exception: that is a normal ending, not an error.
+                // Letting it escape means the app process kills itself.
                 try {
                     process.inputStream.use { stream ->
                         val buf = CharArray(4_096)

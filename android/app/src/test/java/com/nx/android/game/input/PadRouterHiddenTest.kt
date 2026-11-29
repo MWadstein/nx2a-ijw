@@ -4,12 +4,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * 藏起来的控件不回答触摸：它那片地方跟没有它一样，触摸归游戏。
- * （隐藏是玩家在编辑器里长按出来的；对局里手柄照旧画其余的控件。）
+ * Hidden controls do not respond to touch: their area acts as if the control were absent, and the touch goes to the game.
+ * (Controls are hidden by the player with a long press in the editor; the remaining controls are still drawn during gameplay.)
  */
 class PadRouterHiddenTest {
 
-    /** 一个方块按钮（在窗口高度的单位里占 0.1 见方） */
+    /** A square button (0.1 window-height units on each side) */
     private fun button(name: String, btn: Long, hidden: Boolean = false) = PadControl(
         name = name,
         kind = "button",
@@ -21,7 +21,7 @@ class PadRouterHiddenTest {
         hidden = hidden,
     )
 
-    /** 按下去一次（手指落在控件的正中间） */
+    /** Press once (with the finger at the exact center of the control) */
     private fun press(c: PadControl, H: Float = 100f): PadOutput {
         val out = PadOutput()
         PadRouter().route(
@@ -36,14 +36,14 @@ class PadRouterHiddenTest {
     fun `a visible control answers with its button`() {
         val out = press(button("zl", 1L shl 8))
         assertEquals(1L shl 8, out.buttons)
-        assertEquals(0, out.ids.size)   // 这次触摸是按键，不是游戏的触摸屏
+        assertEquals(0, out.ids.size)   // This touch is a button press, not a touch on the game's screen
     }
 
     @Test
     fun `a hidden control answers nothing`() {
         val out = press(button("zl", 1L shl 8, hidden = true))
         assertEquals(0L, out.buttons)
-        assertEquals(1, out.ids.size)   // 这次触摸交给游戏
+        assertEquals(1, out.ids.size)   // This touch goes to the game
     }
 
     @Test

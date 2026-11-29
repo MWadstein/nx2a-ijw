@@ -4,52 +4,52 @@ import org.json.JSONObject
 import java.io.File
 
 /**
- * 每个游戏的攻关档案：`gamespec/<title ID>/` 在玩家的 nx2android 文件夹里（环境重建不动它）。
+ * Per-game case profile: `gamespec/<title ID>/` in the player's nx2android folder (left untouched by environment rebuilds).
  *
- * 档案里的文件各有各的写者：App 只写运行事故的流水（events.jsonl，出事那一刻追加一行），
- * 攻关子 Agent 写攻关文档（spec.md）与修过的文件（files/ + fix.md）。谁也不跟谁抢同一个文件。
+ * Each file in the profile has its own writer: the App only writes the runtime incident log (events.jsonl, appending one line when an incident occurs),
+ * the case subagent writes the case document (spec.md) and patched files (files/ + fix.md). No two writers compete for the same file.
  *
- * 玩家没有委托过攻关的游戏没有这个目录：档案是攻关的产物，不是每个游戏的默认零件。
+ * Games the player has not requested troubleshooting for have no such directory: the case profile is a product of troubleshooting, not a default component of every game.
  */
 object Gamespec {
 
-    /** 事件的三种：进程异常退出、运行库重建、启动失败 */
+    /** Three event types: abnormal process exit, runtime rebuild, and startup failure. */
     const val EXIT = "process_exit"
     const val REBUILD = "runtime_rebuild"
     const val LAUNCH_FAILED = "launch_failed"
 
-    /** 流水的文件名 */
+    /** Log file name. */
     const val EVENTS_FILE = "events.jsonl"
 
-    /** 攻关文档的文件名（子 Agent 写它，app 只读） */
+    /** Case document file name (written by the subagent; read-only to the app). */
     const val SPEC_FILE = "spec.md"
 
     /**
-     * 方案待确认的标记。
+     * Marker for a plan awaiting approval.
      *
-     * 子 Agent 诊断完写下它（连同建议修法），玩家点了「按方案修复」之后它把状态改成已修/未修。
-     * app 读这个标记才知道该不该给玩家那个按钮——app 不写档案，只读。
+     * The subagent writes it after diagnosis (along with the suggested fix); after the player taps "Apply fix", it changes the status to fixed/not fixed.
+     * The app reads this marker to decide whether to show the player that button—the app does not write the case profile, only read it.
      *
-     * 标记是英文的：档案整个是英文的（它要交给上游看）。
+     * The marker is in English: the entire case profile is in English (it is intended for upstream review).
      */
     const val PLAN_PENDING = "(status: pending approval)"
 
-    /** 那局的攻关档案里待确认的方案：问题、根因、建议修法 */
+    /** The plan awaiting approval in that game's case profile: problem, root cause, and suggested fix. */
     data class Plan(
-        /** 那一条的标题（「### 2026-11-23 cross-chunk copy dropped (status: pending approval)」里的前半句） */
+        /** The entry title (the title portion of `### 2026-11-23 cross-chunk copy dropped (status: pending approval)`). */
         val headline: String,
-        /** 根因 */
+        /** Root cause. */
         val cause: String,
-        /** 建议修法 */
+        /** Suggested fix. */
         val fix: String,
     )
 
-    /** 那局档案的文件夹；[titleId] 是空的（这局说不清是哪个游戏）时返回的文件夹不要用 */
+    /** Case-profile folder for that game; do not use the returned folder when [titleId] is empty (the game cannot be identified). */
     fun dir(nxHome: File, titleId: String): File = File(File(nxHome, "gamespec"), titleId)
 
     /**
-     * 追加一行事故（时间、种类、细节）。只追加：已有的行原样留着，后来的排在后面。
-     * 写不进去就放着——记录事故这件事本身不该把谁绊倒。
+     * Append one incident (time, type, details). Append only: existing lines remain unchanged and later entries follow them.
+     * If writing fails, leave it be—recording an incident should not itself cause a failure.
      */
     fun appendEvent(
         nxHome: File,
@@ -71,7 +71,7 @@ object Gamespec {
         }
     }
 
-    /** 一局的事故流水（一行一个事件，按时间先后），读不出来（没攻关过）就是空的 */
+    /** Incident log for a game (one event per line, in chronological order); empty if it cannot be read (no case exists). */
     fun events(nxHome: File, titleId: String): List<JSONObject> {
         val file = File(dir(nxHome, titleId), EVENTS_FILE)
         if (!file.isFile) return emptyList()
@@ -86,9 +86,9 @@ object Gamespec {
     }
 
     /**
-     * 那局档案里待确认的方案：子 Agent 诊断完写下的那一条。
+     * The plan awaiting approval in that game's case profile: the entry written by the subagent after diagnosis.
      *
-     * 没有就是没有（没攻关过，或者方案已经修过了）。只读档案，app 不写它。
+     * None if there is none (no case exists, or its fix has already been applied). The app only reads the case profile and never writes it.
      */
     fun pendingPlan(caseDir: File): Plan? {
         val spec = File(caseDir, SPEC_FILE)
@@ -98,9 +98,9 @@ object Gamespec {
     }
 
     /**
-     * 最近动过的那一局档案：面板上「修好了，去跑一下」说的是它。
+     * The most recently modified game case profile: the one behind "Fixed—try it now" on the panel.
      *
-     * 最近写过的档案就是刚刚被攻关的那一局（子 Agent 写完 spec.md 才算数）。
+     * The most recently written case profile is the game just troubleshot (it only counts once the subagent finishes spec.md).
      */
     fun recentCaseDir(nxHome: File): File? {
         val root = File(nxHome, "gamespec")
@@ -110,7 +110,7 @@ object Gamespec {
             .maxByOrNull { runCatching { File(it, SPEC_FILE).lastModified() }.getOrDefault(0L) }
     }
 
-    /** 档案里最后一条待确认的方案（解析 spec.md 的正文） */
+    /** The last plan awaiting approval in the case profile (parsed from the body of spec.md). */
     fun parsePlan(text: String): Plan? {
         var plan: Plan? = null
         var headline = ""
@@ -119,7 +119,7 @@ object Gamespec {
         for (raw in text.lines()) {
             val line = raw.trim()
             if (line.startsWith("### ")) {
-                // 一条结束了：它带着待确认标记的话，它就是一条方案（后一条覆盖前一条）
+                // An entry has ended: if it carries the pending-approval marker, it is a plan (a later entry overrides an earlier one).
                 if (headline.contains(PLAN_PENDING)) {
                     plan = Plan(headline.substringBefore(PLAN_PENDING).trim(), cause, fix)
                 }
@@ -142,10 +142,10 @@ object Gamespec {
     }
 
     /**
-     * 档案时间线上的最新一条：子代理自己记下的进展。
+     * The latest entry in the case-profile timeline: progress recorded by the case subagent itself.
      *
-     * 它是玩家看得见的进度通道——子代理干活时往时间线上追加一行，这里把它读出来，
-     * 玩家不用发消息问「咋样」。
+     * It is the player-visible progress channel—the subagent appends a line to the timeline while working, and this reads it out,
+     * so the player does not have to ask "How is it going?".
      */
     fun latestTimeline(caseDir: File): String? {
         val spec = File(caseDir, SPEC_FILE)
@@ -154,7 +154,7 @@ object Gamespec {
         return latestTimelineOf(text)
     }
 
-    /** 正文时间线上的最后一行（没有就是没有）。 */
+    /** The last line in the body timeline (none if absent). */
     fun latestTimelineOf(text: String): String? {
         var inTimeline = false
         var latest: String? = null

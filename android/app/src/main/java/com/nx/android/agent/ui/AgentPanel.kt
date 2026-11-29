@@ -110,7 +110,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
- * The drawer's frosted glass (磨砂): the page behind is blurred at 28dp and washed with the warm
+ * The drawer's frosted glass: the page behind is blurred at 28dp and washed with the warm
  * white at 84% — the hero art bleeds through just enough to feel like glass, while ink text keeps a
  * ~12:1 contrast. Devices without backdrop blur (API < 31) get the solid ground instead.
  */
@@ -142,12 +142,12 @@ fun AgentDrawerHost(
     onCollapse: () -> Unit,
     onExpand: () -> Unit,
     onOpenSettings: () -> Unit = {},
-    /** 导出这局的攻关档案（只有游戏页给得起这个动作） */
+    /** Export this game's case history (an action available only from the game page). */
     onExportGamespec: (() -> Unit)? = null,
-    /** 修好了之后「去跑一下」：按 title ID 把那一局交到游戏页 */
+    /** "Try it now" after a fix: hand that game to the game page by title ID. */
     onRunGame: (String) -> Unit = {},
 ) {
-    // 0 = 抽屉在原位，1 = 抽屉整个滑到屏幕右边之外
+    // 0 = drawer in its original position, 1 = drawer slid entirely off the right edge of the screen.
     val slide = remember { Animatable(1f) }
     var scrimUp by remember { mutableStateOf(false) }
     LaunchedEffect(open) {
@@ -210,9 +210,9 @@ fun AgentPanel(
     onCollapse: () -> Unit,
     onExpand: () -> Unit,
     onOpenSettings: () -> Unit = {},
-    /** 导出这局的攻关档案（只有游戏页给得起这个动作） */
+    /** Export this game's case history (an action available only from the game page). */
     onExportGamespec: (() -> Unit)? = null,
-    /** 修好了之后「去跑一下」：按 title ID 把那一局交到游戏页 */
+    /** "Try it now" after a fix: hand that game to the game page by title ID. */
     onRunGame: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -221,9 +221,9 @@ fun AgentPanel(
     var toolsOverlay by remember { mutableStateOf<AgentMessage?>(null) }
     // the sub-agents overlay: the list of this chat's runs, and the one that is open
     var agentsOpen by remember { mutableStateOf(false) }
-    // 「贡献上游」的二次确认：导出前先问一句——玩家要拿这个包去上游提 issue
+    // Second confirmation for "Contribute upstream": ask before exporting—the player intends to report an issue upstream with this package.
     var exportConfirm by remember { mutableStateOf(false) }
-    // 这一局的用量：点头部那个占用数字才弹出来
+    // Usage for this game: appears only when the player taps the usage number in the header.
     var usageOpen by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val copiedWord = stringResource(R.string.agent_copied)
@@ -233,7 +233,7 @@ fun AgentPanel(
     }
 
     val last = state.messages.lastOrNull()
-    // 当前会话的名字：引擎报的那个优先，没有就用列表里那一条的标题
+    // Current session name: prefer the name reported by the engine; otherwise use the title of that entry in the list.
     val activeTitle = state.activeTitle.ifBlank {
         state.sessions.firstOrNull { it.path == state.activePath }?.title
             ?: stringResource(R.string.agent_action_new_session)
@@ -246,17 +246,17 @@ fun AgentPanel(
         if (!open) return@LaunchedEffect
         // the models are read again: the settings page may have changed them while this was closed
         conversation.refreshModels()
-        // 历史第一次打开就读：引擎起进程那零点几秒由加载态盖住
+        // Load history on first open: the loading state covers the few tenths of a second while the engine starts its process.
         conversation.ensureHistory()
     }
-    // 首开落在真底。这个开关只有一次机会，所以别在消息还没到的时候把它烧掉：
-    // 消息到了（哪怕抽屉这会儿正开着）就补上这一跟。
+    // First open lands at the true bottom. This switch gets only one chance, so do not consume it before messages arrive:
+    // once they arrive (even if the drawer is currently open), perform that scroll as well.
     LaunchedEffect(open, state.messages) {
         if (!shouldFollowToBottom(open, opened, state.messages.size)) return@LaunchedEffect
         opened = true
         followBottom = true
     }
-    // 攻关面板开着的时候清单跟着走：还在跑的子 Agent 会自己长大
+    // While the case panel is open, the checklist updates with it: subagents that are still running expand on their own.
     LaunchedEffect(agentsOpen) {
         if (!agentsOpen) return@LaunchedEffect
         while (agentsOpen) {
@@ -264,29 +264,29 @@ fun AgentPanel(
             delay(1200)
         }
     }
-    // markdown 提前在后台解析好：条目进屏时高度一次就对，滚动不再等解析
+    // Parse Markdown in the background ahead of time: the height is correct as soon as an item appears, and scrolling no longer waits for parsing.
     val mdStates by conversation.markdownCache.ready.collectAsStateWithLifecycle()
-    // 跟着底部走：markdown 是一条条排出来的，跳过去那一刻高度还不是最终值，
-    // 所以布局每变一次就再按一次底部，等它稳了（或者玩家自己上手了）就收手。
-    // 这里不再等「最后那条排好版」才开跟：排版慢了就多跟几轮，排版失败了就照常落底——
-    // 那个门槛一旦卡住（解析不出来的回答），首开就永远落不了底。
+    // Follow the bottom: Markdown is laid out item by item, and its height is not final at the moment of the jump,
+    // so snap to the bottom again after every layout change until it settles (or the player takes over).
+    // No longer wait for "the last item to finish laying out" before following: if layout is slow, follow for a few more rounds; if layout fails, still land at the bottom as usual—
+    // once that gate gets stuck (an answer that cannot be parsed), first open would never reach the bottom.
     FollowBottom(listState, follow = followBottom, onStop = { followBottom = false })
     // while it streams: stick to the bottom, but only while the player hasn't scrolled up to read
     val pinned = rememberPinnedToBottom(listState)
-    // 子 Agent 的状态变了也带到底部：它跑完了、又开始续跑——玩家贴着底就该看见
+    // Subagent status changes also bring the view to the bottom: when one finishes or starts running again, a player at the bottom should see the change.
     val subagentMark = state.subagents.joinToString(",") { "${it.runId}:${it.status}" }
     LaunchedEffect(state.messages.size, last?.text?.length, last?.tools?.size, state.running, subagentMark) {
         if (state.messages.isEmpty()) return@LaunchedEffect
-        if (!pinned.value) return@LaunchedEffect   // 玩家自己上去了：不跟他抢
+        if (!pinned.value) return@LaunchedEffect   // The player scrolled up: do not fight them for control.
         listState.scrollToBottom()
     }
-    // markdown 解析落地会改高度：还贴着底就再按一次底（玩家翻上去了就不动）
+    // Markdown parsing completion changes the height: snap to the bottom again if still at the bottom (leave it alone if the player scrolled up).
     LaunchedEffect(mdStates) {
         if (!pinned.value) return@LaunchedEffect
         listState.scrollToBottom()
     }
 
-    // 复制：把这条回答的原始 Markdown 放上剪贴板（围栏与缩进都在）
+    // Copy: put this answer's raw Markdown on the clipboard (including fences and indentation).
     val onCopy: (AgentMessage) -> Unit = { message ->
         clipboard?.setPrimaryClip(ClipData.newPlainText(copyLabel, copyPayloadOf(message)))
         Toast.makeText(context, copiedWord, Toast.LENGTH_SHORT).show()
@@ -362,7 +362,7 @@ fun AgentPanel(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        // 那个点一直在呼吸：助手还在环境里忙着
+                        // The dot keeps pulsing: the assistant is still busy in the environment.
                         val pulse by rememberInfiniteTransition(label = "agent-pulse").animateFloat(
                             initialValue = 0.35f,
                             targetValue = 1f,
@@ -413,14 +413,14 @@ fun AgentPanel(
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            // 引擎没就绪不给假数字：窗口还不知道就先省略号
+                            // Do not show fake numbers before the engine is ready: use an ellipsis while the window is still unknown.
                             if (state.usageWindow > 0) {
                                 formatTokens(state.usageTokens) + usagePct(state.usageTokens, state.usageWindow)
                             } else {
                                 "…"
                             },
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            // 它能点：颜色与下划线都告诉玩家这一点（点开看这一局的用量）
+                            // It is clickable: both the color and underline tell the player so (tap to view usage for this game).
                             color = AgentPalette.Accent,
                             textDecoration = TextDecoration.Underline,
                             modifier = Modifier
@@ -532,7 +532,7 @@ fun AgentPanel(
                                 color = AgentPalette.Ink2,
                             )
                         }
-                        // 有活儿在跑：那盏灯亮着
+                        // Work is running: the light is on.
                         if (state.subagents.any { it.running }) {
                             Box(
                                 Modifier
@@ -542,7 +542,7 @@ fun AgentPanel(
                             )
                         }
                     }
-                    // 贡献上游：把这局的档案打成 zip 交给系统分享，玩家拿去上游提 issue
+                    // Contribute upstream: zip this game's case history and hand it to the system share sheet so the player can report an issue upstream.
                     if (onExportGamespec != null) {
                         GlassChip(
                             modifier = Modifier.fillMaxWidth().height(32.dp),
@@ -566,8 +566,8 @@ fun AgentPanel(
                         }
                     }
                     // quick asks: they follow the page context and stay while the agent works.
-                    // 只有还没开聊的新会话才给它们——开了聊就不打扰了。
-                    // 没有配置模型时也不显示：点了只会报错，先让玩家把模型设置好。
+                    // Show these only for new sessions that have not started a conversation; once chatting has begun, do not interrupt.
+                    // Also hide them when no model is configured: tapping them would only produce an error; let the player configure a model first.
                     if (state.messages.isEmpty() && state.configured) {
                         Column(
                             Modifier
@@ -715,7 +715,7 @@ fun AgentPanel(
                 modifier = Modifier.matchParentSize(),
             )
         }
-        // 这一局的用量：上下文占用、主会话累计、子代理累计
+        // Usage for this game: context occupancy, main-session total, and subagent total.
         if (usageOpen) {
             AgentUsageDialog(
                 contextTokens = state.usageTokens,
@@ -726,13 +726,13 @@ fun AgentPanel(
                 onDismiss = { usageOpen = false },
             )
         }
-        // 切会话前的二次确认：有子代理在跑时，玩家先看一眼代价
+        // Second confirmation before switching sessions: when subagents are running, let the player check the cost first.
         AgentSwitchConfirmDialog(
             ask = state.switchAsk,
             onConfirm = { conversation.confirmSwitch() },
             onDismiss = { conversation.dismissSwitch() },
         )
-        // 「贡献上游」的二次确认：包里是这一局的档案，玩家要拿着它去上游提 issue
+        // Second confirmation for "Contribute upstream": the package contains this game's case history, and the player intends to report an issue upstream with it.
         if (exportConfirm) {
             AlertDialog(
                 onDismissRequest = { exportConfirm = false },
@@ -809,7 +809,7 @@ private fun ToolOverlay(message: AgentMessage, onDismiss: () -> Unit, modifier: 
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            message.tools.reversed().forEach { card ->   // 最后调用的在最上面：正在跑的那个
+            message.tools.reversed().forEach { card ->   // The most recently invoked one is at the top: the one currently running.
                 Column(Modifier.fillMaxWidth()) {
                     Text(
                         card.name.uppercase(),
@@ -992,7 +992,7 @@ private fun GlassMenuRow(
 }
 
 /**
- * 三个循环的点：助手还在环境里忙的时候，它一路走——像有人在敲键盘。
+ * Three looping dots: while the assistant is busy in the environment, they travel along—like someone typing.
  */
 @Composable
 private fun WorkingDots(color: Color) {
@@ -1004,7 +1004,7 @@ private fun WorkingDots(color: Color) {
     )
     Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
         repeat(3) { i ->
-            // 走得最远的那颗最亮
+            // The dot furthest along is brightest.
             val near = 1f - kotlin.math.abs(phase - (i + 1)).coerceIn(0f, 2f)
             Box(
                 Modifier
@@ -1045,7 +1045,7 @@ internal fun usagePct(context: Long, window: Long): String =
 /**
  * The true bottom: snap to the last item, then keep going until the list cannot scroll any more.
  *
- * The last item's own height is not the end of the content — the bottom padding (the留白 below the
+ * The last item's own height is not the end of the content — the bottom padding (the whitespace below the
  * last message) is, and that is where the copy button lives. Stopping at the item's edge cuts it
  * off, so we scroll the rest of the way.
  */
@@ -1053,7 +1053,7 @@ internal suspend fun LazyListState.scrollToBottom() {
     val n = layoutInfo.totalItemsCount
     if (n == 0) return
     scrollToItem(n - 1)
-    // 滚到不能再滚为止：scrollBy 自己会夹在合法范围内
+    // Scroll until no further scrolling is possible: scrollBy clamps itself to the valid range.
     repeat(4) {
         if (!canScrollForward) return@repeat
         scrollBy(100_000f)
@@ -1061,9 +1061,9 @@ internal suspend fun LazyListState.scrollToBottom() {
 }
 
 /**
- * 贴底的开关：正文一长就把玩家按回底部——但玩家自己往上拖了就不跟了，拖回底部才恢复。
+ * Follow-bottom toggle: as the body grows, keep the player pinned to the bottom—but stop if they drag upward, and resume only when they drag back to the bottom.
  *
- * 判据是"一次滚动停下来时玩家停在哪儿"：贴着底就继续跟，拖上去了就放他走。
+ * The criterion is "where the player stops when a scroll ends": continue following if at the bottom, and let go if they scroll up.
  */
 @Composable
 internal fun rememberPinnedToBottom(listState: LazyListState): MutableState<Boolean> {
@@ -1079,17 +1079,17 @@ internal fun rememberPinnedToBottom(listState: LazyListState): MutableState<Bool
 }
 
 /**
- * 首开要不要跟到底：抽屉开着、还没跟过、有消息——三个条件都满足才跟。
+ * Should first open follow all the way to the bottom? Follow only when all three conditions are met: the drawer is open, following has not happened yet, and messages exist.
  *
- * 单独拿出来是因为这个判断只有一次机会：早一步把它用掉（消息还没到就标记「跟过了」），
- * 首开就永远落不了底，而那正是玩家第一次看到这段对话的时刻。
+ * This is separate because the check gets only one chance: consuming it too early (marking "already followed" before messages arrive)
+ * means first open can never reach the bottom, even though that is when the player first sees the conversation.
  */
 internal fun shouldFollowToBottom(open: Boolean, followed: Boolean, messageCount: Int): Boolean =
     open && !followed && messageCount > 0
 
 /**
- * 跟着底部走：markdown 是一条条排版出来的，跳过去那一刻最后一项的高度还不是最终值——
- * 一次滚动落在消息中间。布局每变一次就再按一次底部，等它稳了（或者玩家自己上手了）就收手。
+ * Follow the bottom: Markdown is laid out item by item, and the last item's height is not final when the jump happens—
+ * a single scroll can land in the middle of a message. Snap to the bottom again after every layout change until it settles (or the player takes over).
  */
 @Composable
 internal fun FollowBottom(
@@ -1099,7 +1099,7 @@ internal fun FollowBottom(
 ) {
     LaunchedEffect(listState, follow) {
         if (!follow) return@LaunchedEffect
-        // 玩家一拖就收手：阅读的位置还给玩家
+        // Stop as soon as the player drags: give control of the reading position back to them.
         val player = launch {
             listState.interactionSource.interactions
                 .filterIsInstance<DragInteraction.Start>()
@@ -1109,13 +1109,13 @@ internal fun FollowBottom(
             var last = -1
             var stable = 0
             var rounds = 0
-            // 最多跟三秒：排版再慢也不至于更久
+            // Follow for at most three seconds: even slow layout should not take longer than that.
             while (rounds < 25 && stable < 1) {
                 rounds++
                 listState.scrollToBottom()
                 delay(120)
                 val size = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.size ?: -1
-                // 只有"到底了"且高度不再变，才算落定：内容还在下面长着就继续跟
+                // Settled only means "at the bottom" and the height has stopped changing: keep following while content is still growing below.
                 val atEnd = !listState.canScrollForward
                 stable = if (size == last && atEnd) stable + 1 else 0
                 last = size

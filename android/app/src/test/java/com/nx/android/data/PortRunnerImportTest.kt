@@ -9,13 +9,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * 导入档案包：跑完了只说一次，带上它自己的退出码。
+ * Import an archive pack: report exactly once when it finishes, carrying its own exit code.
  *
- * 这个回调以前会被叫两次（一次带真正的退出码，一次带 0）：玩家的屏幕上弹两次提示，失败的导入还会被说成成功。
+ * This callback used to be called twice (once with the real exit code, once with 0): the player got two toasts, and a failed import was reported as a success.
  */
 class PortRunnerImportTest {
 
-    /** 导入一次，回收它说过的每一句（退出码） */
+    /** Import once, collecting every exit code it reports */
     private fun import(code: Int, lines: String = ""): List<Int> {
         val launcher = object : GuestProcessLauncher {
             override fun guestEnv() = mutableMapOf<String, String>()
@@ -65,7 +65,7 @@ class PortRunnerImportTest {
         assertEquals(listOf("imported 183 profile(s)"), said)
     }
 
-    /** 环境这一层与导入无关：这里只跑客机程序 */
+    /** The environment layer is unrelated to import: only the guest program runs here */
     private class NullEnvironment : EnvironmentSetup {
         override val ready = true
         override val lastCheck = ""

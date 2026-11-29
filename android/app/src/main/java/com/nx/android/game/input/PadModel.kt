@@ -9,35 +9,37 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
- * 虚拟手柄的模型：布局、命中判定与触摸路由。
+ * Virtual gamepad model: layout, hit testing, and touch routing.
  *
- * 命中判定原来在宿主里（front_player.c 的 ctl_at）：圆角矩形的距离、触摸可达范围、两��控件时谁更深。
- * 现在 App 自己判，用的是同一套数——宿主把每个控件的圆角半径与可达范围一起给了（dm_pad_layout_json），
- * App 不再自己推导，于是两边的判定逐一致。
+ * Hit testing used to live in the host (ctl_at in front_player.c): rounded-rectangle distance,
+ * touch reach, and which control is deeper when two overlap. The App now does it itself using the
+ * same values—the host supplies each control's corner radius and reach together
+ * (dm_pad_layout_json), so the App no longer derives them and both sides make identical decisions.
  *
- * 长度一律以「窗口高度」为单位（布局自己的单位）：宿主按它的窗口算好，App 按自己的视图高度乘一遍。
+ * All lengths use the window height as their unit (the layout's own unit): the host calculates them
+ * for its window, and the App multiplies them by its own view height.
  */
 
-/** 一个控件：名字、种类、按键位、位置与大小 */
+/** One control: name, type, button bits, position, and size. */
 data class PadControl(
     val name: String,
     val kind: String,          // stick / dpad / button / menu
     val btn: Long,
-    val cx: Float, val cy: Float,   // 中心（窗口高度为单位）
-    val hw: Float, val hh: Float,   // 半宽、半高
-    val r: Float,               // 圆角半径
-    val reach: Float,           // 边缘外还接住触摸的范围
-    val s: Float,               // 玩家自己的大小系数（1 = 布局的）
-    val hidden: Boolean = false,   // 玩家在编辑器里把它藏起来了（还在控件表里，只是对局里不出现）
+    val cx: Float, val cy: Float,   // Center (in window-height units).
+    val hw: Float, val hh: Float,   // Half-width and half-height.
+    val r: Float,               // Corner radius.
+    val reach: Float,           // Touch capture range beyond the edges.
+    val s: Float,               // Player's size multiplier (1 = the layout's size).
+    val hidden: Boolean = false,   // The player hid it in the editor (it remains in the control table but does not appear during play).
 ) {
     val isMenu: Boolean get() = kind == "menu"
     val isStick: Boolean get() = kind == "stick"
     val isDpad: Boolean get() = kind == "dpad"
-    /** 最小的那一半：可达范围与圆角都从它算 */
+    /** The smaller half-size: reach and corner radius are derived from it. */
     val m: Float get() = min(hw, hh)
 }
 
-/** 布局：控件们、窗口的宽高、缩放系数与版本号（宿主给的） */
+/** Layout: controls, window width and height, scale factor, and version (supplied by the host). */
 data class PadLayout(
     val name: String = "tablet",
     val ver: Int = -1,
@@ -48,7 +50,7 @@ data class PadLayout(
     val controls: List<PadControl> = emptyList(),
 ) {
     companion object {
-        /** 宿主给的布局（JSON，见 front_player.c 的 dm_pad_layout_json） */
+        /** Layout supplied by the host (JSON; see dm_pad_layout_json in front_player.c). */
         fun parse(json: String): PadLayout {
             val o = JSONObject(json)
             val arr = o.optJSONArray("controls") ?: return PadLayout()
@@ -83,13 +85,13 @@ data class PadLayout(
     }
 }
 
-/** 控件的大小系数（相对布局自己的大小）的上下限：宿主从前也是这两个数（OVE_SCALE_MIN/MAX） */
+/** Lower and upper bounds for a control's size multiplier relative to the layout: the same two values the host used before (OVE_SCALE_MIN/MAX). */
 const val PAD_SIZE_MIN = 0.5f
 const val PAD_SIZE_MAX = 2.0f
 
 /**
- * 一个被拖动的控件的中心：留在屏幕上（长度都是窗口高度）。
- * 与宿主原来的 ov_drag_pos 同一套规矩：控件整个留在屏幕内。
+ * Center of a control being dragged: keep it on screen (all lengths use the window height).
+ * Follows the same rules as the host's original ov_drag_pos: keep the whole control on screen.
  */
 fun padDragPos(p: Float, half: Float, extent: Float): Float {
     val lo = min(half, extent / 2); val hi = extent - lo
@@ -97,13 +99,13 @@ fun padDragPos(p: Float, half: Float, extent: Float): Float {
 }
 
 /**
- * 命中判定：圆角矩形的距离（负数在里面）与触摸可达范围
+ * Hit testing: rounded-rectangle distance (negative inside) and touch reach.
  *
- * 它只管几何：藏起来的控件照样命中（编辑器要能点到它们，才能把它找回来），
- * 「藏起来的控件不回答」这件事在对局的路由里判（PadRouter.route）。
+ * It handles geometry only: hidden controls are still hit so the editor can select them and bring
+ * them back; "hidden controls do not respond" is decided in the gameplay routing (PadRouter.route).
  */
 object PadHit {
-    /** (x, y) 落在哪个控件上（-1 = 没有）；H 是视图的高度（像素），布局的数都是窗口高度 */
+    /** Which control (x, y) lands on (-1 = none); H is the view height in pixels, and layout values use the window height. */
     fun at(ctrls: List<PadControl>, x: Float, y: Float, H: Float): Int {
         var best = -1
         var bd = Float.MAX_VALUE
@@ -116,7 +118,7 @@ object PadHit {
             val px = max(qx, 0f); val py = max(qy, 0f)
             val d = sqrt(px * px + py * py) + min(max(qx, qy), 0f) - rad
             val m = min(hw, hh)
-            // 落在可达范围内，且比别的控件「陷得更深」（按它的大小折算）
+            // Within reach and "deeper" than other controls in the overlap (normalized by size).
             if (d < reach) {
                 val score = (d + m) / (m + reach)
                 if (score < bd) { bd = score; best = i }
@@ -127,8 +129,9 @@ object PadHit {
 }
 
 /**
- * 一个控件换了大小系数（或是被拖到了别处）之后的样子：宽、高、圆角与可达范围都跟着走
- * （可达范围要看布局的密度系数，与宿主 ov_reach 同一套规矩）。
+ * A control's appearance after its size multiplier changes or it is dragged: width, height, corner
+ * radius, and reach all follow (reach uses the layout's density factor, following the same rules as
+ * the host's ov_reach).
  */
 fun padResized(c: PadControl, size: Float, scale: Float, cx: Float = c.cx, cy: Float = c.cy): PadControl {
     val old = if (c.s > 0f) c.s else 1f
@@ -139,7 +142,7 @@ fun padResized(c: PadControl, size: Float, scale: Float, cx: Float = c.cx, cy: F
     return c.copy(cx = cx, cy = cy, hw = hw, hh = hh, r = c.r * f, reach = reach, s = size)
 }
 
-/** 一次触摸路由的结果：按键位、两个摇杆、属于游戏的触点（数组是复用的：调用方立刻就用掉） */
+/** Result of one touch routing pass: button bits, two sticks, and game-owned touch points (the array is reused: the caller consumes it immediately). */
 class PadOutput {
     var buttons = 0L
     var lx = 0; var ly = 0; var rx = 0; var ry = 0
@@ -154,31 +157,32 @@ class PadOutput {
 }
 
 /**
- * 触摸路由：每一根手指按下去时记住它落在哪个控件上，直到抬起；控件上的手指变成按键位与摇杆量，
- * 其余的照旧是游戏的触摸屏。多余的手指（超过 16 根）宿主那边也只收 16 根。
+ * Touch routing: remember which control each finger lands on when pressed, until it is lifted;
+ * fingers on controls become button bits and stick values, while the rest remain the game's
+ * touchscreen. Extra fingers (more than 16) are also limited to 16 by the host.
  */
 class PadRouter {
 
-    /** 按住的手指：pointer id → 控件下标（-1 = 游戏的触摸屏） */
+    /** Held fingers: pointer id → control index (-1 = the game's touchscreen). */
     private val held = HashMap<Int, Int>()
-    /** 摇杆的原点：手指按下的那一点（pointer id → 落点）。偏移从落点算起，不用控件中心 */
+    /** Stick origin: the point where the finger went down (pointer id → touch point). Offset is measured from there, not from the control center. */
     private val stickOx = HashMap<Int, Float>()
     private val stickOy = HashMap<Int, Float>()
-    /** 按住的控件（画的时候用） */
+    /** Held controls (used for drawing). */
     private val pressed = LinkedHashSet<Int>()
-    /** 两个摇杆的帽（-1..1，窗口坐标，向下为正） */
+    /** Caps for the two sticks (-1..1, window coordinates, positive downward). */
     val knobs = floatArrayOf(0f, 0f, 0f, 0f)
 
-    /** 菜单按钮：按下的手指、拖动了吗、按下的位置与手指相对按钮中心的偏移 */
+    /** Menu button: the pressed finger, whether it was dragged, the press position, and the finger's offset from the button center. */
     var menuPointer = -1
         private set
     var menuDragged = false
         private set
-    /** 菜单按钮被点按了（不是拖动）：App 开自己的抽屉 */
+    /** The menu button was tapped (not dragged): the App opens its own drawer. */
     var menuTapped = false
         private set
 
-    /** 取走「菜单按钮被点按了」这个信号（取过就没有了） */
+    /** Take the "menu button tapped" signal (once taken, it is gone). */
     fun takeMenuTap(): Boolean {
         val t = menuTapped
         menuTapped = false
@@ -189,25 +193,25 @@ class PadRouter {
     private var menuOffX = 0f
     private var menuOffY = 0f
 
-    /** 上一次路由出来的结果（App 自己知道按住了什么） */
+    /** The result of the last routing pass (so the App knows what is being held). */
     var buttons: Long = 0
         private set
 
-    /** 十字键此刻按着的方向（按键位）：画它的高亮用（斜向是两个位） */
+    /** Directions currently held on the D-pad (as button bits), used to draw highlights (a diagonal is two bits). */
     var dpadDir = 0L
         private set
 
     fun pressedControls(): Set<Int> = pressed
 
-    /** 路由的中间量：复用的数组（一次触摸只填一次，不分配） */
+    /** Routing scratch space: reused arrays (filled once per touch, with no allocation). */
     private val knob = FloatArray(4)
     private val gids = IntArray(16)
     private val gxs = FloatArray(16)
     private val gys = FloatArray(16)
 
     /**
-     * 处理一次触摸：action 与所有指针（MotionEvent 的快照，n 个）。
-     * 结果填进 out（复用的）：给游戏的结果（按键位、摇杆、游戏的触点）。
+     * Process one touch: the action and all pointers (a snapshot of MotionEvent, n pointers).
+     * Fill the result into out (reused): the game's result (button bits, sticks, and game touch points).
      */
     fun route(action: Int, actionIndex: Int, ids: IntArray, xs: FloatArray, ys: FloatArray, n: Int,
               ctrls: List<PadControl>, H: Float, out: PadOutput) {
@@ -218,7 +222,7 @@ class PadRouter {
             val x = if (actionIndex < n) xs[actionIndex] else 0f
             val y = if (actionIndex < n) ys[actionIndex] else 0f
             val hit = PadHit.at(ctrls, x, y, H)
-            // 藏起来的控件不回答：它那片地方跟没有它一样，触摸归游戏
+            // Hidden controls do not respond: their area behaves as if they were absent, and touches go to the game.
             val c = if (hit >= 0 && ctrls[hit].hidden) -1 else hit
             held[id] = c
             if (c >= 0) {
@@ -229,7 +233,7 @@ class PadRouter {
                     menuOffX = ctrls[c].cx * H - x
                     menuOffY = ctrls[c].cy * H - y
                 } else if (ctrls[c].isStick) {
-                    // 摇杆的原点是手指按下的那一点（夹在摇杆的圆内）：手指落在摇杆边缘也算数，从落点起算偏移
+                    // The stick origin is where the finger went down (clamped inside the stick's circle): touching the edge still counts, and offset is measured from that point.
                     val k = ctrls[c]
                     val hw = k.hw * H; val hh = k.hh * H
                     stickOx[id] = x.coerceIn(k.cx * H - hw, k.cx * H + hw)
@@ -242,7 +246,7 @@ class PadRouter {
             stickOx.remove(id); stickOy.remove(id)
             if (c >= 0) pressed.remove(c)
             if (id == menuPointer) {
-                if (c >= 0 && c < ctrls.size && ctrls[c].isMenu && !menuDragged) menuTapped = true   // 点按：开抽屉
+                if (c >= 0 && c < ctrls.size && ctrls[c].isMenu && !menuDragged) menuTapped = true   // Tap: open the drawer.
                 menuPointer = -1
             }
         } else if (action == ACTION_CANCEL) {
@@ -252,23 +256,23 @@ class PadRouter {
             return
         }
 
-        // 每一根按着的手指：它按住的控件给什么
+        // Each held finger: what the control it holds provides.
         var btn = 0L
-        var dpad = 0L   // 十字键自己按着的方向（画它的高亮用）
+        var dpad = 0L   // Directions held on the D-pad itself (used to draw highlights).
         var lx = 0; var ly = 0; var rx = 0; var ry = 0
         knob[0] = 0f; knob[1] = 0f; knob[2] = 0f; knob[3] = 0f
         var gn = 0
         for (i in 0 until n) {
-            if (up && i == actionIndex) continue   // 抬起的手指不算了
+            if (up && i == actionIndex) continue   // Lifted fingers no longer count.
             val id = ids[i]
             val x = xs[i]; val y = ys[i]
             val c = held[id] ?: -1
-            if (c < 0 || c >= ctrls.size) {   // 游戏的触摸屏
+            if (c < 0 || c >= ctrls.size) {   // The game's touchscreen.
                 if (gn < 16) { gids[gn] = id; gxs[gn] = x; gys[gn] = y; gn++ }
                 continue
             }
             val k = ctrls[c]
-            if (k.isMenu) continue   // 菜单按钮不发给游戏
+            if (k.isMenu) continue   // The menu button is not sent to the game.
             val hw = k.hw * H
             val dx = (x - k.cx * H) / hw; val dy = (y - k.cy * H) / hw
             val m = sqrt(dx * dx + dy * dy)
@@ -277,29 +281,29 @@ class PadRouter {
                 k.isDpad -> {
                     if (m > 0.25f) {
                         val a = atan2(dy, dx)
-                        val s = ((a / (Math.PI / 4)).roundToInt()) and 7   // 八个方向，0 = 右，顺时针（y 向下）
+                        val s = ((a / (Math.PI / 4)).roundToInt()) and 7   // Eight directions: 0 = right, clockwise (y points down).
                         btn = btn or DPAD_DIRS[s]
-                        dpad = dpad or DPAD_DIRS[s]   // 斜向是两个方向（宿主也是两个位）
+                        dpad = dpad or DPAD_DIRS[s]   // A diagonal is two directions (the host also uses two bits).
                     }
                 }
-                else -> {   // 摇杆
+                else -> {   // Sticks.
                     val right = if (k.name == "stick_r") 1 else 0
-                    // 偏移从手指落下的那一点算起（不是从控件中心）：手指按在摇杆边缘也有输出
+                    // Offset is measured from the finger-down point, not the control center: pressing on the stick's edge still produces output.
                     val ox = stickOx[id] ?: k.cx * H
                     val oy = stickOy[id] ?: k.cy * H
                     val sx0 = (x - ox) / hw; val sy0 = (y - oy) / hw
                     val mm = sqrt(sx0 * sx0 + sy0 * sy0)
                     var ux = 0f; var uy = 0f
                     if (mm > STICK_DEAD) {
-                        // 落点周围 5% 是死区；出了死区按剩下的行程重标定，摇杆的边缘是满量程
+                        // The 5% around the touch point is a dead zone; beyond it, recalibrate over the remaining travel, with the stick's edge at full scale.
                         var v = min((mm - STICK_DEAD) / (1f - STICK_DEAD), 1f)
-                        if (right == 1) v *= 0.7f + 0.3f * v   // 右摇杆在外圈更精细
+                        if (right == 1) v *= 0.7f + 0.3f * v   // The right stick is more precise in its outer ring.
                         ux = sx0 / mm * v; uy = sy0 / mm * v
-                        // 除法与 sqrt 的舍入会让它差一点点出界，夹住（游戏收到的是 16 位的整数值）
+                        // Rounding in division and sqrt can push the value slightly out of range; clamp it (the game receives a 16-bit integer).
                         if (ux > 1f) ux = 1f else if (ux < -1f) ux = -1f
                         if (uy > 1f) uy = 1f else if (uy < -1f) uy = -1f
                     }
-                    knob[right * 2] = ux; knob[right * 2 + 1] = uy   // 画的是游戏收到的那个值
+                    knob[right * 2] = ux; knob[right * 2 + 1] = uy   // Draw the value the game receives.
                     val sx = (ux * STICK_MAX).toInt(); val sy = (-uy * STICK_MAX).toInt()
                     if (right == 1) { rx = sx; ry = sy } else { lx = sx; ly = sy }
                 }
@@ -309,7 +313,7 @@ class PadRouter {
         dpadDir = dpad
         knobs[0] = knob[0]; knobs[1] = knob[1]; knobs[2] = knob[2]; knobs[3] = knob[3]
         out.buttons = btn; out.lx = lx; out.ly = ly; out.rx = rx; out.ry = ry
-        // 游戏的触点：数组的长度就是个数（JNI 照它读），个数没变就复用
+        // Game touch points: the array length is the count (JNI reads it); reuse the array when the count is unchanged.
         if (gn == 0) {
             out.ids = PadOutput.EMPTY_IDS; out.xs = PadOutput.EMPTY_F; out.ys = PadOutput.EMPTY_F
         } else {
@@ -320,7 +324,7 @@ class PadRouter {
         }
     }
 
-    /** 菜单按钮：手指拖过了吗（拖过就是挪按钮，不是开抽屉） */
+    /** Menu button: whether the finger has dragged (dragging moves the button instead of opening the drawer). */
     fun menuMoved(x: Float, y: Float, H: Float): Boolean {
         if (menuPointer < 0) return false
         val dx = x - menuX0; val dy = y - menuY0
@@ -329,17 +333,17 @@ class PadRouter {
         return true
     }
 
-    /** 菜单按钮的新位置（窗口的分数）：手指按下的位置与按钮中心的偏移保持不变，整个按钮留在屏幕内 */
+    /** New menu-button position (as a fraction of the window): preserve the offset from the press point to the button center, and keep the whole button on screen. */
     fun menuPosition(x: Float, y: Float, ctl: PadControl, W: Float, H: Float): Pair<Float, Float> {
         val px = dragPos(x + menuOffX, ctl.hw * H, W)
         val py = dragPos(y + menuOffY, ctl.hh * H, H)
         return Pair(px / W, py / H)
     }
 
-    /** 一个被拖动的控件的中心：留在屏幕上（长度都是窗口高度） */
+    /** Center of a control being dragged: keep it on screen (all lengths use the window height). */
     fun dragPos(p: Float, half: Float, extent: Float): Float = padDragPos(p, half, extent)
 
-    /** 手指抬起时收尾（菜单按钮的拖动结束） */
+    /** Cleanup on finger lift (end of a menu-button drag). */
     fun release() {
         held.clear(); pressed.clear()
         stickOx.clear(); stickOy.clear()
@@ -350,8 +354,8 @@ class PadRouter {
 
     companion object {
         const val STICK_MAX = 32767
-        const val STICK_DEAD = 0.05f    // 摇杆落点周围的死区（占摇杆半径的比例）
-        const val DRAG_SLOP = 0.02f      // 手指按在菜单按钮上又走了这么远（窗口高度的比例），就是拖动而不是点按
+        const val STICK_DEAD = 0.05f    // Dead zone around the stick's touch point (as a fraction of the stick radius).
+        const val DRAG_SLOP = 0.02f      // If a finger on the menu button moves this far (as a fraction of window height), it is a drag rather than a tap.
         const val ACTION_DOWN = 0
         const val ACTION_UP = 1
         const val ACTION_MOVE = 2
@@ -359,16 +363,16 @@ class PadRouter {
         const val ACTION_POINTER_DOWN = 5
         const val ACTION_POINTER_UP = 6
         private val DPAD_DIRS = longArrayOf(
-            1L shl 14,                                     // 右
-            (1L shl 14) or (1L shl 15),                    // 右下
-            1L shl 15,                                     // 下
-            (1L shl 15) or (1L shl 12),                    // 左下
-            1L shl 12,                                     // 左
-            (1L shl 12) or (1L shl 13),                    // 左上
-            1L shl 13,                                     // 上
-            (1L shl 13) or (1L shl 14),                    // 右上
+            1L shl 14,                                     // Right
+            (1L shl 14) or (1L shl 15),                    // Down-right
+            1L shl 15,                                     // Down
+            (1L shl 15) or (1L shl 12),                    // Down-left
+            1L shl 12,                                     // Left
+            (1L shl 12) or (1L shl 13),                    // Up-left
+            1L shl 13,                                     // Up
+            (1L shl 13) or (1L shl 14),                    // Up-right
         )
-        /** 十字键的方向名 → 它的按键位（主题贴图里的方向名，与 DPAD_DIRS 一样） */
+        /** D-pad direction name → its button bits (direction names in theme textures, the same as DPAD_DIRS). */
         val DPAD_BITS = mapOf("right" to (1L shl 14), "down" to (1L shl 15), "left" to (1L shl 12), "up" to (1L shl 13))
     }
 }

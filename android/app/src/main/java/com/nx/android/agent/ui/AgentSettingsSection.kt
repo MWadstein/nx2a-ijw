@@ -145,7 +145,7 @@ fun AgentSettingsSection(viewModel: AgentSettingsViewModel) {
             listModels = { providerId, apiKey -> viewModel.listModels(providerId, apiKey) },
             onDismiss = { adding = false },
             onSave = {
-                // 存不上就留在框里：玩家看得见哪里出了错，不用重新填一遍
+                // If saving fails, leave it in the field: the player can see what went wrong without filling it in again.
                 if (viewModel.saveModel(it)) adding = false
             },
         )

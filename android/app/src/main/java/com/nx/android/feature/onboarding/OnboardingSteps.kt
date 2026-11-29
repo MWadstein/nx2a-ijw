@@ -30,9 +30,9 @@ import com.nx.android.domain.ObFacts
 import com.nx.android.domain.ObStep
 
 /**
- * 引导的四个步骤：欢迎（权限、空间与后台运行）、环境、keys、好了。
+ * The four onboarding steps: welcome (permissions, storage, and background operation), environment, keys, and done.
  *
- * 都是无状态的：看到的东西从 [OnboardingUiState] 来，要做的事是外面给的回调。
+ * All are stateless: displayed content comes from [OnboardingUiState], and actions are callbacks supplied from outside.
  */
 
 @Composable
@@ -77,7 +77,7 @@ internal fun WelcomeStep(facts: ObFacts, onAskStorage: () -> Unit, onAskBattery:
     }
 }
 
-/** 预览：还没拿到「所有文件访问」（红点与授予按钮） */
+/** Preview: "All files access" has not yet been granted (red dot and grant button) */
 @Preview(name = "Step, storage not granted", widthDp = 1280, heightDp = 420, showBackground = true)
 @Composable
 private fun WelcomeStepPreview() {
@@ -92,7 +92,7 @@ private fun WelcomeStepPreview() {
     }
 }
 
-/** 预览：还没拿到电池豁免（黄点与设置按钮） */
+/** Preview: battery exemption has not yet been granted (yellow dot and settings button) */
 @Preview(name = "Step, battery not exempt", widthDp = 1280, heightDp = 520, showBackground = true)
 @Composable
 private fun WelcomeStepBatteryPreview() {
@@ -142,7 +142,7 @@ internal fun EnvStep(uiState: OnboardingUiState, onUnpack: () -> Unit) {
     Hint(stringResource(R.string.onb_unpack_once))
 }
 
-/** 预览：正在解包（转圈 + 进度条 + 当前那一步） */
+/** Preview: unpacking (spinner + progress bar + current step) */
 @Preview(name = "Step, unpacking", widthDp = 1280, heightDp = 300, showBackground = true)
 @Composable
 private fun EnvStepUnpackingPreview() {
@@ -156,7 +156,7 @@ private fun EnvStepUnpackingPreview() {
     }
 }
 
-/** 预览：解包失败（红字与重试的提示） */
+/** Preview: unpacking failed (red text and a retry prompt) */
 @Preview(name = "Step, unpack failed", widthDp = 1280, heightDp = 300, showBackground = true)
 @Composable
 private fun EnvStepErrorPreview() {
@@ -204,8 +204,8 @@ internal fun KeysStep(
             }
         }
         Hint(stringResource(R.string.onb_keys_common_places))
-        // 固件（可选）：整机级的一份。读主机系统数据的游戏才需要它，导入了就用，不导入也能过
-        // 这一行不显示清除按钮：引导页里它没有可用的动作，导入的那份由设置页去清
+        // Firmware (optional): one system-wide copy. Only games that read console system data need it; use it if imported, and onboarding can be completed without it
+        // No clear button on this row: it has no available action in onboarding; the imported copy is cleared from the settings page
         FirmwareRow(
             imported = firmware,
             onImport = onChooseFirmwareFile,
@@ -220,7 +220,7 @@ internal fun KeysStep(
 //    }
 }
 
-/** 预览：正在检查那个文件（转圈） */
+/** Preview: checking that file (spinner) */
 @Preview(name = "Step, checking the keys", widthDp = 1280, heightDp = 300, showBackground = true)
 @Composable
 private fun KeysStepCheckingPreview() {
@@ -235,7 +235,7 @@ private fun KeysStepCheckingPreview() {
     }
 }
 
-/** 预览：那个文件不行（红点与说明） */
+/** Preview: that file is invalid (red dot and explanation) */
 @Preview(name = "Step, the keys file is wrong", widthDp = 1280, heightDp = 320, showBackground = true)
 @Composable
 private fun KeysStepWrongPreview() {

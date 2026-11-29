@@ -7,12 +7,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
-/** 删除一个游戏的构建数据：数据包、工作区、半成品包；游戏源文件是玩家的，不碰 */
+/** Delete a game's build data: data pack, workspace, and partial pack; the game's source files belong to the player and are left untouched. */
 class GameCleanupTest {
 
     private fun tmpDir(): File = File.createTempFile("nx2a-clean", "").let { f -> f.delete(); f.mkdirs(); f }
 
-    /** 一棵假的私有目录：ports/ 与 work/ */
+    /** A fake private directory: ports/ and work/. */
     private class Tree {
         val root = File.createTempFile("nx2a-clean", "").let { f -> f.delete(); f.mkdirs(); f }
         val ports = File(root, "ports").apply { mkdirs() }
@@ -37,7 +37,7 @@ class GameCleanupTest {
         assertTrue(plan.targets.any { it.kind == GameCleanup.Kind.PACK })
         assertTrue(plan.targets.any { it.kind == GameCleanup.Kind.WORKSPACE })
         assertTrue(plan.targets.any { it.kind == GameCleanup.Kind.PARTIAL })
-        assertTrue(ws.exists() && partial.exists())   // 计划只是计划，还没删
+        assertTrue(ws.exists() && partial.exists())   // The plan is only a plan; nothing has been deleted yet.
     }
 
     @Test
@@ -56,7 +56,7 @@ class GameCleanupTest {
         assertFalse(pack.exists())
         assertFalse(ws.exists())
         assertFalse(partial.exists())
-        assertTrue(game.exists())        // 源文件是玩家的，不碰
+        assertTrue(game.exists())        // The source files belong to the player; leave them alone
     }
 
     @Test
@@ -68,11 +68,11 @@ class GameCleanupTest {
         val plan = GameCleanup.plan("0100000000010000", listOf(pack), null, emptyList())
         GameCleanupFiles.delete(plan)
 
-        assertTrue(partial.exists())    // 另一个构建正在写它，不能删
+        assertTrue(partial.exists())    // Another build is writing to it, cannot delete
         assertFalse(pack.exists())
     }
 
-    /** 清构建缓存：数据包不在清单里（不碰它），游戏照常能玩 */
+    /** Clear build cache: the data pack is not in the manifest (leave it alone); the game still plays */
     @Test
     fun `clearing the cache leaves the data pack alone`() {
         val t = Tree()
@@ -84,7 +84,7 @@ class GameCleanupTest {
         assertFalse(plan.targets.any { it.kind == GameCleanup.Kind.PACK })
         GameCleanupFiles.delete(plan)
 
-        assertTrue(pack.exists())       // 数据包与存档不动
+        assertTrue(pack.exists())       // Data packs and saves are left untouched
         assertFalse(ws.exists())
         assertFalse(partial.exists())
     }
@@ -105,7 +105,7 @@ class GameCleanupTest {
         assertEquals(null, GameCleanup.workspaceOf(null, t.work))
     }
 
-    /** 多个卷：私有的与卡上的包一起删，卡上搬了一半留下的半成品也清 */
+    /** Multiple volumes: delete private and on-card packs together, and also clear the half-finished leftovers from an interrupted move on the card */
     @Test
     fun `the packs on every volume go with the game`() {
         val t = Tree()
@@ -115,7 +115,7 @@ class GameCleanupTest {
         val cardPartial = File(card, "Game-data.partial").apply { mkdirs() }
 
         val plan = GameCleanup.plan("0100000000010000", listOf(private, onCard), null, listOf(cardPartial))
-        assertEquals(3, plan.targets.size)      // 两个包 + 卡上的半成品
+        assertEquals(3, plan.targets.size)      // Two packs + a half-finished leftover on the card
         GameCleanupFiles.delete(plan)
 
         assertFalse(private.exists())
@@ -123,7 +123,7 @@ class GameCleanupTest {
         assertFalse(cardPartial.exists())
     }
 
-    /** 包的 RomFS 在工作区里：单独清工作区会让游戏跑不起来，计划里要带着这个事实 */
+    /** The pack's RomFS lives in the workspace: clearing the workspace alone would stop the game from running, so the plan must carry that fact */
     @Test
     fun `the plan says when the work folder holds the game's files`() {
         val t = Tree()
@@ -133,10 +133,10 @@ class GameCleanupTest {
         assertTrue(used.workspaceInUse)
 
         val own = GameCleanup.plan("0100000000010000", emptyList(), ws, emptyList())
-        assertFalse(own.workspaceInUse)   // 老的包自带 RomFS：工作区随便删
+        assertFalse(own.workspaceInUse)   // The old pack has built-in RomFS, so the workspace can be deleted freely.
     }
 
-    /** 共用 RomFS 的新包：romfs_at 指进工作区；老包自带 RomFS（没有 romfs_at）：工作区随便删 */
+    /** A new pack with shared RomFS: romfs_at points into the workspace; an old pack has built-in RomFS (no romfs_at), so its workspace can be deleted freely. */
     @Test
     fun `a pack reading the work folder's romfs is told apart from an old self-contained one`() {
         val t = Tree()
@@ -144,12 +144,12 @@ class GameCleanupTest {
         val romfs = File(ws, "extract/v1/RomFS").apply { mkdirs() }
 
         assertTrue(GameCleanup.packReadsWorkspace(romfs.absolutePath, ws))
-        assertFalse(GameCleanup.packReadsWorkspace("", ws))              // 老的包自带 RomFS
-        assertFalse(GameCleanup.packReadsWorkspace("/elsewhere/RomFS", ws))  // 指向工作区以外
-        assertFalse(GameCleanup.packReadsWorkspace(romfs.absolutePath, null)) // 工作区不知道
+        assertFalse(GameCleanup.packReadsWorkspace("", ws))              // The old pack bundles its own RomFS
+        assertFalse(GameCleanup.packReadsWorkspace("/elsewhere/RomFS", ws))  // Points outside the workspace
+        assertFalse(GameCleanup.packReadsWorkspace(romfs.absolutePath, null)) // Workspace unknown
     }
 
-    /** 卡片知道自己的包是不是读着工作区里的 RomFS：那种卡不摆「清除构建缓存」 */
+    /** The card knows whether its pack reads RomFS from the workspace: such a card does not offer "Clear build cache" */
     @Test
     fun `a card knows when its pack shares the romfs with the work folder`() {
         val t = Tree()
@@ -163,7 +163,7 @@ class GameCleanupTest {
 
         val own = Ported(pack, File(pack, "host/libdmplay.so"), null, "0100000000010000")
         assertFalse(GameEntry("0100000000010000", own, ws, null).romfsSharedWithWorkspace)
-        assertFalse(GameEntry("0100000000010000", shared, null, null).romfsSharedWithWorkspace) // 工作区不知道
-        assertFalse(GameEntry("0100000000010000", null, ws, null).romfsSharedWithWorkspace)         // 没有包
+        assertFalse(GameEntry("0100000000010000", shared, null, null).romfsSharedWithWorkspace) // Workspace unknown
+        assertFalse(GameEntry("0100000000010000", null, ws, null).romfsSharedWithWorkspace)         // No packs
     }
 }

@@ -70,11 +70,11 @@ internal fun AgentRunCard(
     progress: String? = null,
 ) {
     val call = card.subagent ?: return
-    // 状态看的是那一次运行，不是派生这个动作：派生完就返回了，子代理还在那儿干活
+    // Status refers to that particular run, not the action that spawned it: the spawn action returns while the subagent is still working.
     val interrupted = run?.status == "interrupted"
     val state = if (run?.running == true) AgentToolState.RUNNING else card.state
     val (tint, stateWord) = when {
-        // 被掐断的那一次：App 死了，它不会再动——说清楚，别让它看着像还在跑
+        // That run was interrupted: the App died, so it will not move again—make this clear rather than letting it look like it is still running.
         interrupted -> AgentPalette.Danger to stringResource(R.string.agent_subagents_interrupted)
         else -> when (state) {
             AgentToolState.RUNNING -> AgentPalette.Working to stringResource(R.string.agent_tool_running)
@@ -120,7 +120,7 @@ internal fun AgentRunCard(
         }
         if (call.description.isNotBlank()) {
             Text(
-                // 卡片自己的那一行字是固定词表，跟着玩家的语言走；模型写的那句是它的事
+                // The card's own line uses a fixed vocabulary localized for the player; the sentence written by the model is the model's responsibility.
                 "${stringResource(R.string.agent_subagent_run)} · ${call.description}",
                 style = MaterialTheme.typography.bodyMedium,
                 color = AgentPalette.Ink,
@@ -128,9 +128,9 @@ internal fun AgentRunCard(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        // 还在跑：它当前这一步（面板上要看得见它在干啥，不只是「在跑」）
+        // Still running: show its current step (the panel must show what it is doing, not just "Running").
         if (state == AgentToolState.RUNNING) {
-            // 跑了多久、干了多少活：玩家不用发一条消息去问「咋样」
+            // How long it has run and how much it has done: the player does not need to send a message asking "How's it going?"
             val elapsed = run?.let { System.currentTimeMillis() - it.startedAt }?.takeIf { it > 0 }
             val uses = run?.toolUses ?: 0
             if (elapsed != null || uses > 0) {
@@ -160,7 +160,7 @@ internal fun AgentRunCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            // 案例档案里的最新一条时间线：它写下的进展（子代理自己记的）
+            // Latest timeline entry in the case history: the progress it recorded (written by the subagent itself).
             progress?.takeIf { it.isNotBlank() }?.let { note ->
                 Text(
                     note,
@@ -171,7 +171,7 @@ internal fun AgentRunCard(
                 )
             }
         }
-        // 结果的预览：跑完的那次，它自己的答案；还在跑的就是工具回的那段
+        // Result preview: for a completed run, its own answer; for a running one, the tool's response.
         val preview = run?.result?.takeIf { it.isNotBlank() } ?: card.resultSummary
         preview?.takeIf { it.isNotBlank() }?.let { result ->
             Text(
@@ -197,7 +197,7 @@ internal fun previewOf(result: String): String {
     } else {
         text
     }
-    // 第一段：摘要通常就在开头
+    // First paragraph: the summary is usually at the beginning.
     val paragraph = body.split("\n\n").firstOrNull { it.isNotBlank() }?.trim()
     return paragraph?.takeIf { it.isNotBlank() } ?: body
 }
@@ -296,10 +296,10 @@ private fun notificationStatus(status: String): String {
 }
 
 /**
- * 案例状态：助手自己说的那一条。
+ * Case status: the statement made by the assistant itself.
  *
- * 助手在回答末尾写一个 nx-case 块，App 认这个格式就在这儿显示它——修好了就亮出「去跑一下」，
- * 玩家不必去聊天记录里翻那句「你现在可以做的」。助手没写这个块，就什么也不显示。
+ * The assistant writes an nx-case block at the end of its answer; when the App recognizes the format, it displays it here—if fixed, show "Try it now"
+ * so the player does not have to search the chat history for "what you can do now." If the assistant omits this block, nothing is shown.
  */
 @Composable
 internal fun CaseStatusCard(
@@ -334,7 +334,7 @@ internal fun CaseStatusCard(
             style = MaterialTheme.typography.bodySmall,
             color = AgentPalette.Ink2,
         )
-        // 助手自己写的那句话（玩家自己的语言）：它比「修好了」三个字有用
+        // The sentence written by the assistant itself (in the player's own language): it is more useful than the words "Fixed."
         if (status.summary.isNotBlank()) {
             Text(
                 status.summary,

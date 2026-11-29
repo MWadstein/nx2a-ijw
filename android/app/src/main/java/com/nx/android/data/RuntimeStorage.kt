@@ -11,11 +11,11 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * 运行库的统一目录（filesDir/runtimes/<title ID 小写>）：每游戏一份（构建选项编进宿主，不同选项编出来的
- * 宿主不是同一个东西）。目录里的 build.json 是构建标记——启动前的指纹比对只读它；移植、重建、旧包晋升
- * 三个写点都要更新它（标记最后写：没有标记的运行库会被判定为要重建，不会被半知半解地加载）。
+ * The shared runtime directory (filesDir/runtimes/<lowercase title ID>): one per game (build options are compiled into the host, so hosts built with
+ * different options are not the same thing). build.json in this directory is the build marker—the pre-launch fingerprint check reads only it;
+ * all three write paths (porting, rebuilding, and promotion of an old package) update it (the marker is written last: a runtime without a marker is treated as needing a rebuild rather than loaded with incomplete information).
  *
- * 共享存储 noexec：.so 必须落在私有目录才能被 dlopen。启动零拷贝——游戏直接加载目录里这一份。
+ * Shared storage is noexec: .so files must live in a private directory to be dlopen'ed. Startup is zero-copy—the game loads this copy directly from the directory.
  */
 @Singleton
 class RuntimeStorage @Inject constructor(private val paths: AppPaths) {

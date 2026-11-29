@@ -48,7 +48,7 @@ class PiModelListTest {
 
     @Test
     fun anotherProvidersRowsAreLeftAlone() {
-        // 模糊匹配会把国际版那家也带出来：只留自己要的那一家
+        // Fuzzy matching also brings in the international variant: keep only the intended provider
         val models = PiModelList.parse(table, "moonshotai-cn")
 
         assertEquals(false, models.any { it.id == "moonshot-v1-8k" })

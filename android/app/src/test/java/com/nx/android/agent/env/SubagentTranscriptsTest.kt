@@ -11,14 +11,14 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 /**
- * transcript 的尾巴：只读最后几行完整的，半行不算，坏行跳过。
+ * The transcript tail: read only the last few complete lines, exclude partial lines, and skip bad lines.
  */
 class SubagentTranscriptsTest {
 
     @get:Rule
     val folder = TemporaryFolder()
 
-    /** 一行 transcript 的样子：外层是壳，里面是引擎自己的消息。 */
+    /** What a transcript line looks like: an outer wrapper containing the engine's own message. */
     private fun line(role: String, text: String) = JSONObject().apply {
         put("isSidechain", true)
         put("agentId", "abc")
@@ -26,7 +26,7 @@ class SubagentTranscriptsTest {
         put("message", JSONObject().put("role", role).put("content", text))
     }.toString()
 
-    /** 一条工具调用：面板上数「干了多少活」数的就是它。 */
+    /** One tool call: this is what the panel counts for "how much work was done". */
     private fun toolCall(name: String, argument: String) = JSONObject().apply {
         put("isSidechain", true)
         put("agentId", "abc")
@@ -80,7 +80,7 @@ class SubagentTranscriptsTest {
     @Test
     fun `a half line at the front is not read`() {
         val file = folder.newFile("a.output")
-        // 比一块还大：读文件头的时候第一行被切开了
+        // Larger than a chunk: the first line is cut while reading the file header.
         file.writeText(line("user", "x".repeat(200_000)) + "\n" + line("assistant", "hi") + "\n")
         val messages = SubagentTranscripts.tail(file, 10)
         assertEquals(1, messages.size)
@@ -115,7 +115,7 @@ class SubagentTranscriptsTest {
 
     @Test
     fun `the task of the agent is read from the head of the file`() {
-        // 一次长活：尾部早就滚过去了，任务还在开头
+        // One long session: the tail scrolled away long ago, the task is still at the start
         val file = folder.newFile("a.output")
         file.writeText(
             listOf(line("user", "the first task"), line("assistant", "working")).joinToString("\n") + "\n" +
@@ -167,7 +167,7 @@ class SubagentTranscriptsTest {
         assertEquals(1, first.runs)
         assertEquals(2, first.toolUses)
 
-        // 第二轮开始：这一轮自己的调用数从零算起
+        // Second round begins: this round's own call count starts from zero
         file.appendText(line("user", "second task") + "\n")
         file.appendText(toolCall("bash", "grep") + "\n")
         val second = counter.count(file)
@@ -177,7 +177,7 @@ class SubagentTranscriptsTest {
 
     @Test
     fun `a running agent's whole conversation is read from the head`() {
-        // 一次长活：任务在开头，尾部早就滚过去了（面板只读尾部）
+        // A long run: the task is at the beginning, and the tail has long since rolled off (the panel reads only the tail).
         val file = folder.newFile("long.output")
         file.writeText(line("user", "the task") + "\n")
         repeat(400) { file.appendText(line("assistant", "step $it") + "\n") }
@@ -188,7 +188,7 @@ class SubagentTranscriptsTest {
             messages = SubagentTranscripts.tail(file, 200),
             file = file,
         )
-        // 尾部里没有那条 user 消息了：只读尾部，界面就什么都读不出来
+        // That user message is no longer in the tail: tail-only reading gives the UI nothing.
         assertTrue(transcript.messages.none { it.optString("role") == "user" })
 
         val whole = SubagentConversations.ofRunning(transcript)

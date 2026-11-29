@@ -6,21 +6,21 @@ import com.nx.android.R
 import java.io.File
 
 /**
- * 可浏览的存储卷：内部存储在前，SD 卡卷按 `/storage` 下的卷 ID 在后。
+ * Browsable storage volumes: internal storage first, then SD card volumes by their volume ID under `/storage`.
  *
- * 枚举 SD 卡卷的通用手法：`getExternalFilesDirs(null)` 的第一个元素是内部卷
- * （`/storage/emulated/0/Android/data/<pkg>/files`），其余元素裁掉 `/Android/data/<pkg>/files`
- * 前缀就是各卷的根。全文件访问在手，java.io 直读畅通。
+ * The standard way to enumerate SD card volumes: the first element of `getExternalFilesDirs(null)` is the internal volume
+ * (`/storage/emulated/0/Android/data/<pkg>/files`); trimming the `/Android/data/<pkg>/files` prefix from the rest gives
+ * each volume's root. With all-files access in hand, plain java.io reads work fine.
  */
 object StorageVolumes {
 
     /**
-     * 可移动卷（SD 卡）上 App 自己的端口目录：卷名 → 那个目录
-     * （`<卡>/Android/data/<包名>/files/ports`，和私有存储里的那个同构：端口目录下面才是数据包）。
+     * The app's own ports directory on a removable volume (SD card): volume name → that directory
+     * (`<card>/Android/data/<package>/files/ports`, the same shape as the one in private storage: the data packs live under the ports directory).
      *
-     * 枚举 SD 卡卷的通用手法：`getExternalFilesDirs(null)` 的第一个元素是内部卷
-     * （`/storage/emulated/0/Android/data/<pkg>/files`），其余元素裁掉 `/Android/data/<pkg>/files`
-     * 前缀就是各卷的根。全文件访问在手，java.io 直读畅通。
+     * The standard way to enumerate SD card volumes: the first element of `getExternalFilesDirs(null)` is the internal volume
+     * (`/storage/emulated/0/Android/data/<pkg>/files`); trimming the `/Android/data/<pkg>/files` prefix from the rest gives
+     * each volume's root. With all-files access in hand, plain java.io reads work fine.
      */
     fun removablePortsDirs(ctx: Context): List<Pair<String, File>> {
         val primary = Environment.getExternalStorageDirectory().absolutePath
@@ -29,14 +29,14 @@ object StorageVolumes {
             val path = dir?.path ?: continue
             if (!path.startsWith("/storage/")) continue
             val root = path.substringBefore("/Android/data")
-            if (root == primary) continue          // 内置存储：包放在那儿是 FUSE，比私有目录慢，不作为落点
-            if (!File(root).isDirectory) continue  // 卡不在了
+            if (root == primary) continue          // Internal storage: packs there go through FUSE, slower than the private directory, so it is not a landing spot
+            if (!File(root).isDirectory) continue  // The card is gone
             out[root.substringAfterLast('/')] = File(dir, "ports")
         }
         return out.toList()
     }
 
-    /** 卷名 → 卷根目录（内部存储在前） */
+    /** Volume name → volume root (internal storage first) */
     fun list(ctx: Context, locale: AppLocale): List<Pair<String, File>> {
         val out = mutableListOf<Pair<String, File>>()
         val internal = Environment.getExternalStorageDirectory()

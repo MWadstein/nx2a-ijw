@@ -19,18 +19,18 @@ import com.nx.android.input.PadTestInput
 import java.io.File
 
 /**
- * 手柄中心的状态：档案、当前看哪只手柄。
+ * Controller-center state: profiles and the controller currently being viewed.
  *
- * 中心从首页顶栏打开；游戏进程也读同一份档案（每只手柄一份，存在 App 自己的目录里）。
- * 没有持久身份的临时档案只留在当前 App 会话里，首页启动游戏时随 intent 交给游戏进程。
+ * The center opens from the home top bar; the game process reads the same profiles (one per controller, stored in the App's own directory).
+ * Temporary profiles without a persistent identity live only in the current App session and are passed to the game process with the intent when a game is launched from home.
  *
- * 手柄的键怎么认，**只有布局这一个选择**：按位置（NS 的四个位置：上 X、左 Y、右 A、下 B）
- * 或按印字（手柄上印的 A/B/X/Y）。这与上游的做法一致（那边是一个 `labels` 位，
- * 环境变量 `DM_PAD_LABEL` 还是默认值）；逐键改键没有了——怪手柄靠布局选对就行，
- * 实在不行换一只印法合的手柄。
+ * There is **only one layout choice** for recognizing controller buttons: by position (the four NS positions: top X, left Y, right A, bottom B)
+ * or by printed label (the A/B/X/Y printed on the controller). This matches upstream's approach (a single `labels` bit there,
+ * with the environment variable `DM_PAD_LABEL` still at its default); per-key remapping is gone—an unusual controller just needs the right layout,
+ * or, failing that, a replacement with compatible labels.
  *
- * 改完档案 [onChanged] 会被叫一次：游戏里那次要把新表推给宿主（改完即时生效，不用重启游戏）；
- * 首页那次没有宿主可推，存下就好（游戏下次起来自己读）。
+ * After a profile change, [onChanged] is called once: in-game, the new table must be pushed to the host (taking effect immediately without restarting the game);
+ * from home, there is no host to push to, so simply save it (the game will read it the next time it starts).
  */
 class PadCenterController(
     private val store: PadProfileStore,
@@ -46,19 +46,19 @@ class PadCenterController(
         })
     }
 
-    /** 每只手柄一份档案（键 → 档案）。 */
+    /** One profile per controller (key → profile). */
     var profiles by mutableStateOf(loaded.profiles)
         private set
 
-    /** 档案坏了、被救回来的：面板上要说一句（玩家的改动可能没在）。 */
+    /** A profile was corrupted and recovered: the panel must mention this (the player's changes may be missing). */
     var recovered by mutableStateOf(loaded.recoveredFromCorruption)
         private set
 
-    /** 面板上正看着哪只手柄。 */
+    /** The controller currently being viewed in the panel. */
     var selectedId by mutableStateOf<Int?>(null)
         private set
 
-    /** 这只手柄的档案（没有就是空的那一份）。 */
+    /** This controller's profile (the default one if none exists). */
     fun profile(info: GamepadScan.Info): PadProfileStore.Profile {
         // A prompt can outlive a peer change; resolve the same physical device's current identity.
         val current = devices().firstOrNull { it.id == info.id } ?: info
@@ -66,23 +66,23 @@ class PadCenterController(
             ?: PadProfileStore.Profile(current.profileKey, persistent = current.profilePersistent)
     }
 
-    /** 面板上看哪一只。 */
+    /** Which controller the panel is viewing. */
     fun select(id: Int?) {
         selectedId = id
-        if (probing) probing = false   // 换了一只，认的那只就不是它了
+        if (probing) probing = false   // After switching controllers, the recognized one is no longer this one.
     }
 
     /**
-     * 面键怎么认：按位置（false）或按印字（true）。
+     * How to recognize face buttons: by position (false) or by printed label (true).
      *
-     * 存的是档案里的那一个位（`labels`），宿主那边按它选字典（`pad_default_bit` 的两套：
-     * 位置与印字）。即存即生效——游戏里推新表，首页存下。
+     * Store the profile's `labels` bit; the host uses it to select a dictionary (`pad_default_bit` has two sets:
+     * position and printed label). Changes take effect immediately—push the new table in-game, or just save it from home.
      */
     fun setLayout(info: GamepadScan.Info, byLabel: Boolean): Boolean {
         val profile = profile(info)
         if (profile.labels == byLabel && profile.layoutConfirmed) return true
         val saved = save(profile.copy(labels = byLabel, layoutConfirmed = true))
-        if (saved) PadTestInput.clearPressed()   // 按着的键算出来的目标键变了：面板上的亮格重来
+        if (saved) PadTestInput.clearPressed()   // The target key derived from the held key changed: redraw the highlighted cell in the panel.
         return saved
     }
 
@@ -121,10 +121,10 @@ class PadCenterController(
     }
 
     /**
-     * 这只手的面键**怎么上报**：按位置（false）还是按印字（true）。
+     * **How this controller reports** face buttons: by position (false) or by printed label (true).
      *
-     * 固件说了算：按印字上报的手柄把「印着哪个字」编进了代码里（印 X 的报 307、
-     * 印 Y 的报 308），同一份「按位置/按印字」表对它就不对了。
+     * The firmware decides: a label-reporting controller encodes "which label is printed" in its code (the one labeled X reports 307,
+     * the one labeled Y reports 308), so the same "by position/by label" table does not work for it.
      */
     fun setPrintCoded(info: GamepadScan.Info, printCoded: Boolean) {
         val profile = profile(info)
@@ -133,7 +133,7 @@ class PadCenterController(
         PadTestInput.clearPressed()
     }
 
-    /** 正在等玩家按「印着 Y 的那颗键」吗（面板上要显示这句话）。 */
+    /** Is the panel waiting for the player to press "the key labeled Y"? (This prompt must be displayed.) */
     var probing by mutableStateOf(false)
         private set
 
@@ -141,30 +141,30 @@ class PadCenterController(
     fun detectPrintCoded(scanCode: Int, keyCode: Int): Boolean? = when {
         scanCode == PadMapping.Scan.WEST -> true
         scanCode == PadMapping.Scan.NORTH -> false
-        // 没有扫描码时按 keyCode：通用键位表把 308 起名叫 BUTTON_Y
+        // When there is no scan code, use keyCode: the common key table names 308 BUTTON_Y.
         scanCode == 0 && keyCode == PadMapping.Key.BUTTON_Y -> true
         scanCode == 0 && keyCode == PadMapping.Key.BUTTON_X -> false
         else -> null
     }
 
-    /** 开始认这只手的上报方式。 */
+    /** Start detecting this controller's reporting mode. */
     fun startProbe() {
         probing = true
         AppLog.line("pad: the probe waits for the button printed Y (selected=$selectedId)")
     }
 
-    /** 不认了。 */
+    /** Stop detecting. */
     fun cancelProbe() {
         probing = false
     }
 
     /**
-     * 认键：玩家按下的那一颗（扫描码，没有就按 keyCode）。
+     * Detect a key: the one pressed by the player (scan code, or keyCode if unavailable).
      *
-     * 按印字上报的手柄：印着 Y 的那颗报 308；按位置上报的：报 307。
-     * 别的码认不出来（就当按位置上报——那是绝大多数手柄的样子）。
+     * Label-reporting controllers: the key labeled Y reports 308; position-reporting controllers: 307.
+     * Other codes are unrecognized (assume position reporting—the behavior of the vast majority of controllers).
      *
-     * @return true：这个键被认走了（不该再进游戏）。
+     * @return true: this key was consumed (it must not also be sent to the game).
      */
     fun probeKey(deviceId: Int, scanCode: Int, keyCode: Int): Boolean {
         if (!probing) return false
@@ -184,17 +184,17 @@ class PadCenterController(
         return true
     }
 
-    /** 校准（死区与扳机阈值）。 */
+    /** Calibration (dead zone and trigger thresholds). */
     fun setCalibration(info: GamepadScan.Info, calibration: PadCalibration) {
         val profile = profile(info)
         save(profile.copy(calibration = calibration))
     }
 
     /**
-     * 手柄的增减：拔掉的那只从面板上消失。
+     * Controllers added or removed: an unplugged controller disappears from the panel.
      *
-     * 面板上没有选中项时它显示第一只设备——那这里也把它选上：状态要跟着显示走，
-     * 否则「认上报方式」那种要对着**当前这只**手柄做的事会落空。
+     * When the panel has no selection, it displays the first device—so select it here as well: state must follow what is displayed,
+     * otherwise actions such as "detect reporting mode," which must target the **current** controller, would fail.
      */
     fun devicesChanged(devices: List<GamepadScan.Info>) {
         val ids = devices.mapTo(mutableSetOf()) { it.id }
@@ -203,8 +203,8 @@ class PadCenterController(
     }
 
     /**
-     * 这个物理键（deviceId 的那只）现在是哪个游戏键：出厂字典（按这只手的布局与上报方式）。
-     * 示波画的就是这一层——玩家按了手柄上印着 A 的那颗，按印字时亮的是 A，按位置时亮的是 B。
+     * Which game key this physical key (from deviceId) currently maps to: the factory mapping (based on this controller's layout and reporting mode).
+     * This is the layer drawn by the oscilloscope—when the player presses the controller button labeled A, A lights up in label mode and B lights up in position mode.
      */
     fun resolveTarget(
         deviceId: Int,
@@ -214,7 +214,7 @@ class PadCenterController(
         printCoded: Boolean? = null,
     ): String? {
         val info = device(deviceId)
-        // 列表里没有这只设备（它刚重连，设备 id 变了）：按它自己算档案键
+        // This device is not in the list (it just reconnected and its device id changed): compute the profile key from the device itself.
         val key = info?.profileKey
             ?: InputDevice.getDevice(deviceId)?.let { PadProfileKey.forDevice(it).key }
             ?: return null
@@ -227,11 +227,11 @@ class PadCenterController(
         )
     }
 
-    /** 这只手柄的死区（示波画的是游戏收到的那一份：死区里的偏移算 0）。 */
+    /** This controller's dead zone (the oscilloscope shows the copy received by the game: offsets inside the dead zone count as 0). */
     fun deadzoneOf(info: GamepadScan.Info): Float =
         profiles[info.profileKey]?.calibration?.deadzone ?: PadCalibration.DEFAULT_DEADZONE
 
-    /** 档案存下：持久档案写文件，会话档案只留在内存；再叫外面（游戏里推新表）。 */
+    /** Save the profile: write persistent profiles to disk, keep session profiles only in memory; then notify the outside world (push the new table in-game). */
     private fun save(profile: PadProfileStore.Profile): Boolean {
         val next = profiles + (profile.key to profile)
         if (profile.persistent && !PadProfileKey.isTemporaryKey(profile.key) &&
@@ -245,7 +245,7 @@ class PadCenterController(
         return true
     }
 
-    /** 从磁盘重读一遍档案；当前会话的临时档案不跨游戏丢掉。 */
+    /** Reload profiles from disk; do not lose temporary profiles for the current session when switching games. */
     fun reload() {
         val fresh = store.load()
         val session = profiles.filter { (key, profile) -> isSessionProfile(key, profile) }
@@ -262,14 +262,14 @@ class PadCenterController(
         devices().firstOrNull { it.id == deviceId }
 
     companion object {
-        /** 这个 App 里的手柄档案（游戏与首页用的是同一个文件）。 */
+        /** Controller profiles in this App (the game and home screen use the same file). */
         fun forContext(context: Context): PadCenterController = PadCenterController(
             PadProfileStore(File(context.filesDir, "pads/${PadProfileStore.FILE_NAME}")),
         )
     }
 }
 
-/** 测振动：设备马达优先，机身兜底（蓝牙手柄常常没有马达）。 */
+/** Measure vibration: prefer the controller's motor, with the phone itself as a fallback (Bluetooth controllers often have no motor). */
 fun vibratePad(context: Context, info: GamepadScan.Info) {
     val manager = context.getSystemService(InputManager::class.java)
     val device = manager?.getInputDevice(info.id)
@@ -280,6 +280,6 @@ fun vibratePad(context: Context, info: GamepadScan.Info) {
     if (vibrator?.hasVibrator() == true) {
         vibrator.vibrate(effect)
     } else {
-        context.getSystemService(Vibrator::class.java)?.vibrate(effect)   // 没有马达：机身
+        context.getSystemService(Vibrator::class.java)?.vibrate(effect)   // No motor: use the phone itself.
     }
 }

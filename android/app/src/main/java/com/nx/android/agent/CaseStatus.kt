@@ -3,44 +3,44 @@ package com.nx.android.agent
 import org.json.JSONObject
 
 /**
- * 案例状态：pi agent 自己发的那一条。
+ * Case status: the message emitted by the pi agent itself.
  *
- * 助手在回答的末尾写一个 nx-case 围栏块：
+ * The assistant writes an nx-case fenced block at the end of its answer:
  *
  * ```nx-case
- * {"status": "fixed", "ids": "0100E8B028B54000", "summary": "空之轨迹 1st 的黑屏修好了"}
+ * {"status": "fixed", "ids": "0100E8B028B54000", "summary": "The Legend of Heroes: Trails in the Sky 1st Chapter  black-screen issue is fixed"}
  * ```
  *
- * App 认这个格式，就把它渲染成一条提示（「已修好——去跑一下」那种）；助手没写这个块，
- * 就什么都没有——这张卡是助手说的，不是 App 猜的。
+ * The App recognizes this format and renders it as a notice (such as "Fixed—Try it now"); if the assistant does not write this block,
+ * nothing appears—this card reports what the assistant said, not something the App inferred.
  *
- * 约定写在指令里（assets/nx2a/AGENTS.md 与 gamespec.md）：案例状态变了、玩家该看见时，
- * 才带这个块。
+ * The convention is documented in the instructions (assets/nx2a/AGENTS.md and gamespec.md): include this block
+ * only when the case status changes and the player should see it.
  */
 data class AgentCaseStatus(
-    /** fixed（修好了）/ not-fixed（试过没成）/ open（还开着）；待确认走确认门，不走这里。 */
+    /** fixed (fixed) / not-fixed (tried but did not work) / open (still open); pending confirmation goes through the confirmation gate, not here. */
     val status: String,
-    /** 那局的 title ID：「去跑一下」要知道跑哪一局。 */
+    /** That game's title ID: "Try it now" needs to know which game to launch. */
     val ids: String = "",
-    /** 一句话：修好了什么、还差什么（玩家自己的语言）。 */
+    /** One sentence: what was fixed and what remains (in the player's own language). */
     val summary: String = "",
 )
 
-/** 助手发的那个块：从一段文字里把它取出来，正文留下，状态带走。 */
+/** The block sent by the assistant: extract it from a piece of text, leave the body, and take the status. */
 object CaseStatusFormat {
 
-    /** 围栏块的名字：助手写 ```nx-case */
+    /** Name of the fenced block: the assistant writes ```nx-case. */
     const val FENCE = "nx-case"
 
-    /** 助手会说的三种状态。别的（待确认、没写）都不算。 */
+    /** The three statuses the assistant can report. Others (pending confirmation, omitted) do not count. */
     val STATUSES = setOf("fixed", "not-fixed", "open")
 
     private val BLOCK = Regex("```$FENCE[ \\t]*\\r?\\n(.*?)```", RegexOption.DOT_MATCHES_ALL)
 
     /**
-     * 从一段文字里取出案例状态。
+     * Extract the case status from a piece of text.
      *
-     * @return 正文（那个块被剥掉了）与状态（没有就是 null）。有多个块时，最后一个算数。
+     * @return The body (with the block removed) and the status (null if absent). If there are multiple blocks, the last one wins.
      */
     fun extract(text: String): Pair<String, AgentCaseStatus?> {
         var status: AgentCaseStatus? = null
@@ -52,7 +52,7 @@ object CaseStatusFormat {
         return stripped.trimEnd() to status
     }
 
-    /** 块里的那几行：一段 JSON。读不出来就不是状态。 */
+    /** The lines inside the block: a piece of JSON. If it cannot be parsed, it is not a status. */
     private fun parse(body: String): AgentCaseStatus? {
         val json = runCatching { JSONObject(body.trim()) }.getOrNull() ?: return null
         val state = json.optString("status").trim().lowercase()

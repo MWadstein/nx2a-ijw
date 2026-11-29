@@ -130,7 +130,7 @@ object LibraryFileScanner {
     }
 
     /**
-     * The volume a path is on: `/storage/<卷 ID>/…` → `/storage/<卷 ID>`（the removable card's root）。
+     * The volume a path is on: `/storage/<volume ID>/…` → `/storage/<volume ID>` (the removable card's root).
      * The card is gone when that folder is not there.
      */
     fun volumeRootOf(path: File): File? {

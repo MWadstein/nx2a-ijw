@@ -50,11 +50,13 @@ import kotlinx.coroutines.delay
 import java.io.File
 
 /**
- * 游戏库：主机式行视图——横向瓦片（88/128dp），选中的放大，选中游戏铺满背景并在左下给出详情面板（大标题、
- * 状态、▶ 构建、配置与安装的圆钮）。移植配置从右侧全高滑入。
+ * Game library: console-style row view—horizontal tiles (88/128dp), the selected one enlarged, with
+ * the selected game filling the background and a detail panel at the lower left (large title,
+ * status, ▶ Build, and round Configure and Install buttons). Port configuration slides in from the
+ * right at full height.
  *
- * 这一层是有状态的（它读库、读移植、读正在玩的游戏）；画的那部分在 [LibraryContent] 里，是无状态的，
- * 所以预览可以单独看它。
+ * This layer is stateful (it reads the library, ports, and the game being played); the drawing lives
+ * in [LibraryContent], which is stateless so it can be previewed on its own.
  */
 @Composable
 fun LibraryScreen(lib: LibraryState, port: PortState, actions: AppActions,
@@ -64,7 +66,7 @@ fun LibraryScreen(lib: LibraryState, port: PortState, actions: AppActions,
     // a port ends: the cards' statuses are re-read
     LaunchedEffect(port.phase) { viewModel?.refresh() ?: lib.rescan() }
 
-    // 构建中：工作区是构建开始之后才有的，过一会儿再看一次，那张「构建中」的卡才会出现
+    // Building: the workspace exists only after the build starts, so check again later for the "Building" card to appear.
     LaunchedEffect(port.running) {
         while (port.running) {
             viewModel?.refresh() ?: lib.rescan()
@@ -78,12 +80,13 @@ fun LibraryScreen(lib: LibraryState, port: PortState, actions: AppActions,
 
     val locale = LocalAppLocale.current
 
-    // 手柄接着吗：接上了才在页面底部给按键提示（插上就淡入，拔掉就淡出）
+    // Controller connected? Show key hints at the bottom only when connected (fade in on connection, fade out on disconnection).
     val padDevices by GamepadScan.devices.collectAsStateWithLifecycle()
     val padConnected = padDevices.isNotEmpty()
 
     /**
-     * 开始构建：源文件在就直接带过去；不在了（玩家把它挪走腾空间去了）就请他重新选一个。
+     * Start a build: pass the source file directly if it still exists; if not (the player moved it
+     * to free space), ask them to select another one.
      */
     fun build(e: GameEntry) {
         val src = e.source
@@ -111,7 +114,7 @@ fun LibraryScreen(lib: LibraryState, port: PortState, actions: AppActions,
         onBuild = { e -> build(e) },
         onRun = { e -> e.pack?.let { actions.onRun(it.pack, e.label) } },
         onViewBuild = { e ->
-            // 正在构建：去构建页看进度（第一次构建还没有源文件的记忆，就带着正在跑的那个）
+            // Building: open the build page to see progress (the first build has no remembered source file, so bring the active one).
             val target = e.source ?: port.gameFile.takeIf { port.running }?.let { File(it) }
             viewModel?.setBuildTarget(target) ?: run { lib.buildsTarget = target }
             onGoBuilds()
@@ -120,7 +123,7 @@ fun LibraryScreen(lib: LibraryState, port: PortState, actions: AppActions,
     )
 
     /**
-     * 移动选中的游戏：库里没有游戏时不动（不越界，也不崩）。
+     * Move the selected game: do nothing when the library is empty (no out-of-bounds access and no crash).
      */
     fun moveHero(delta: Int) {
         if (visible.isEmpty()) return
@@ -128,13 +131,14 @@ fun LibraryScreen(lib: LibraryState, port: PortState, actions: AppActions,
         viewModel?.selectHero(next, visible.size) ?: lib.selectHero(next, visible.size)
     }
 
-    /** 这个游戏的状态 */
+    /** This game's status. */
     fun statusOf(e: GameEntry): GameStatus = lib.statusOf(e)
 
     /**
-     * 主动作：把选中的游戏跑起来 / 去构建 / 看构建的进度。
+     * Primary action: launch the selected game / start a build / view build progress.
      *
-     * 与左下角那个主按钮同一条路（`mainActionOf`）。占用不在这里拦：点了会被门拒绝并说明。
+     * Uses the same path as the primary button at the lower left (`mainActionOf`). Occupancy is not
+     * checked here: the gate rejects the action and explains why.
      */
     fun runMainAction() {
         val entry = visible.getOrNull(heroIndex) ?: return
@@ -146,10 +150,11 @@ fun LibraryScreen(lib: LibraryState, port: PortState, actions: AppActions,
     }
 
     /**
-     * 手柄导航：左右移动选中的游戏，确认键打开它的配置面板。
+     * Controller navigation: move the selected game left or right; Confirm opens its configuration panel.
      *
-     * 走的是库里已有的那套：移动就是改 heroIndex（瓦片行的滚动与放大都跟着它），
-     * 确认就是主按钮那个动作，Start 就是「点已选中的那个瓦片」——手柄与手指走同一条路。
+     * This uses the library's existing path: moving changes heroIndex (the tile row's scrolling and
+     * zoom follow it), Confirm triggers the primary button action, and Start is "tap the selected
+     * tile"—controller and touch input follow the same path.
      */
     OnNavKey(enabled = navActive) { key ->
         when (key) {
@@ -172,7 +177,7 @@ fun LibraryScreen(lib: LibraryState, port: PortState, actions: AppActions,
         padConnected = padConnected,
     )
 
-    // 配置面板不在这里画：它要盖住顶栏，所以由页面的根（MainScreen）在最上层画（见 ui/App.kt）
+    // The configuration panel is not drawn here: it must cover the top bar, so the page root (MainScreen) draws it on the top layer (see ui/App.kt).
 }
 
 @Composable
@@ -185,7 +190,7 @@ fun LibraryRoute(viewModel: LibraryViewModel, port: PortState,
         navActive = navActive)
 }
 
-/** 页面上的动作：选一个游戏、构建、运行、看正在跑的构建、开配置 */
+/** Page actions: select a game, build, run, view the active build, and open configuration. */
 internal data class LibraryActions(
     val onSelect: (Int) -> Unit,
     val onBuild: (GameEntry) -> Unit,
@@ -195,10 +200,11 @@ internal data class LibraryActions(
 )
 
 /**
- * 库页画的那一层：空态、瓦片行、左下详情。
+ * The library page's drawing layer: empty state, tile row, and lower-left details.
  *
- * 无状态——只有列表、选中项、状态与动作；状态从哪来（库里、还是在构建）与动作要做什么（跳构建页、
- * 跑起来），都由外面给。所以预览可以拿假数据单独看它。
+ * Stateless—only the list, selection, state, and actions; where the state comes from (the library or
+ * an active build) and what the actions do (open the build page, launch) are supplied from outside.
+ * Previews can therefore show it with fake data.
  */
 @Composable
 internal fun LibraryContent(
@@ -212,16 +218,16 @@ internal fun LibraryContent(
     padConnected: Boolean = false,
 ) {
     val sel = entries.getOrNull(heroIndex)
-    // 提示条上确认键那一项写的文案：与左下角主按钮完全一样（同一个 mainActionOf）
+    // The Confirm item's hint text is exactly the same as the lower-left primary button (the same mainActionOf).
     val mainLabel = sel?.let { e -> mainActionLabel(mainActionOf(statusOf(e))) }
 
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().padding(horizontal = 24.dp)) {
         if (entries.isEmpty()) {
-            // 空态：架子上的几个空位、一句提示、支持的格式。没有按钮——加游戏的路只有构建页那一条
-            // 插画在左、文案在右（这 app 只横屏）。竖排的话中间那一小坨浮在一大片黑里，
-            // 两边全是空的；并排之后整块内容占住画面的一半，架子也看得清。
-            // 窗口窄到并排放不下（分屏）时，退回竖排居中。
+            // Empty state: a few empty shelf slots, a message, and supported formats. No button—the only way to add a game is through the build page.
+            // Illustration on the left, text on the right (this app is landscape-only). In portrait, the small block would float in a large black area,
+            // with empty space on both sides; side by side, the content fills half the screen and the shelf stays visible.
+            // When the window is too narrow for side-by-side layout (split-screen), fall back to centered portrait layout.
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val wide = maxWidth > maxHeight * 1.25f
                 Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
@@ -263,8 +269,8 @@ internal fun LibraryContent(
         }
         Spacer(Modifier.height(18.dp))
     }
-    // 按键提示：接了手柄才浮出来，靠右下角（不占地方：插上手柄时页面别的东西也不挪）。
-    // 这一角只有它：助手的入口在顶栏，所以提示条落在最底下，不会顶到左边的游戏名。
+    // Key hints: appear only with a controller connected, at the bottom right (no layout shift: connecting a controller does not move anything else).
+    // This corner contains only the hints: the assistant entry is in the top bar, so the hints sit at the very bottom without colliding with the game title on the left.
     AnimatedVisibility(
         visible = navActive && padConnected && entries.isNotEmpty(),
         modifier = Modifier.align(Alignment.BottomEnd).padding(24.dp),
@@ -273,7 +279,7 @@ internal fun LibraryContent(
         NavHintBar(
             listOfNotNull(
                 NavHint("←→", stringResource(R.string.ui_nav_move)),
-                // 确认键那一项写的与主按钮一样：运行 / 构建 / 查看构建 / 更新运行库
+                // The Confirm item reads the same as the primary button: run / build / view build / update runtime.
                 mainLabel?.let { NavHint("A", it) },
                 NavHint("Start", stringResource(R.string.ui_nav_details)),
                 NavHint("L/R", stringResource(R.string.ui_nav_tabs)),
@@ -283,7 +289,7 @@ internal fun LibraryContent(
     }
 }
 
-/** 预览：有游戏的库页（选中第二个：构建中的那个） */
+/** Preview: a non-empty library (the second game, which is building, is selected). */
 @Preview(name = "Library with games", widthDp = 1280, heightDp = 800, showBackground = true)
 @Composable
 private fun LibraryContentPreview() {
@@ -298,7 +304,7 @@ private fun LibraryContentPreview() {
     }
 }
 
-/** 预览：空库（架子上几个空位）——平板横放，并排 */
+/** Preview: an empty library (a few empty shelf slots)—tablet in landscape, side by side. */
 @Preview(name = "Library empty", widthDp = 1280, heightDp = 800, showBackground = true)
 @Composable
 private fun LibraryEmptyPreview() {
@@ -313,7 +319,7 @@ private fun LibraryEmptyPreview() {
     }
 }
 
-/** 预览：手机竖屏上的空库——竖排 */
+/** Preview: an empty library on a phone in portrait—stacked layout. */
 @Preview(name = "Library empty portrait", widthDp = 420, heightDp = 860, showBackground = true)
 @Composable
 private fun LibraryEmptyPortraitPreview() {
@@ -328,7 +334,7 @@ private fun LibraryEmptyPortraitPreview() {
     }
 }
 
-/** 预览：横屏手机上的空库——并排，插画与文案都在屏内 */
+/** Preview: an empty library on a phone in landscape—side by side, with illustration and text on screen. */
 @Preview(name = "Library empty landscape", widthDp = 780, heightDp = 360, showBackground = true)
 @Composable
 private fun LibraryEmptyLandscapePreview() {

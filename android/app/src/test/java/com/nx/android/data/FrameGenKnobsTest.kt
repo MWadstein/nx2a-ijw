@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
-/** 帧生成的旋钮：夹取、env 行的形状（DLL 行只在有私有副本时给），与 DLL 的表层校验 */
+/** Frame-generation knobs: clamping, the shape of env lines (the DLL line is supplied only with a private copy), and surface validation of the DLL. */
 class FrameGenKnobsTest {
 
     @Test

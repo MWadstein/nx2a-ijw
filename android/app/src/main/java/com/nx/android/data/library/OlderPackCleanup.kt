@@ -5,18 +5,18 @@ import com.nx.android.domain.OlderPackAction
 import java.io.File
 
 /**
- * 同一个游戏、同一个 title ID，却有两个包：包名取自档案的 ipa 键，游戏先用临时档案构建过
- * （包名随档案的 ipa 变），后来换成正式档案，旧包就留在了那里。库里只显示一个包（按 title ID
- * 归并），旧的那个玩家看不见；删除又是按 title ID 的，会把两个一起删。所以新包落盘之后，
- * 把旧包收走：没有存档就直接删，有存档就先搬进新包。两边都有存档就都不动——
- * 玩家的数据不静默销毁。
+ * Two packages for the same game and title ID: the package name is taken from the profile's ipa key, and the game was first built with a temporary profile
+ * (the package name changes with the profile's ipa), then switched to the official profile, leaving the old package behind. The library shows only one package (merged by title ID),
+ * so the old one is invisible to the player; deletion is also by title ID and would remove both. Therefore, once the new package is on disk,
+ * clean up the old package: delete it directly if it has no saves, or move its saves into the new package first. If both have saves, leave both alone—
+ * the player's data must not be silently destroyed.
  */
 object OlderPackCleanup {
 
     /**
-     * 新包落盘之后，把同 title ID 的旧包收走。→ 给玩家看的每一句话。
+     * Once the new package is on disk, clean up old packages with the same title ID. -> Every message shown to the player.
      *
-     * 旧包在哪个卷上都算（玩家把包搬到卡上时，新旧两个可能在不同的卷）。
+     * An old package counts regardless of which volume it is on (when the player moves a package to a card, the old and new packages may be on different volumes).
      */
     fun removeOlderPacks(newPack: File, portsDirs: List<File>): List<String> {
         val out = ArrayList<String>()

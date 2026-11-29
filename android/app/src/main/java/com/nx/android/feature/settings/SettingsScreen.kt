@@ -82,22 +82,24 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 /**
- * 设置页：左边一栏分区，右边一栏内容。
+ * Settings page: sections in the left column, content in the right.
  *
- * 它是一整页，盖住顶栏与下面的页面（从顶栏的设置图标进来，关掉才回到底下的页面）。
- * 分区固定五个（见 [SettingsSection]），顺序不变，内容按分区给。左栏选中的那一个在右边
- * 展开，右边自己滚；分区换了，右边的滚动位置回到顶上。
+ * It is a whole page that covers the top bar and the page below (entered from the settings icon in the top bar;
+ * closing it returns to that page). There are always five sections (see [SettingsSection]), in a fixed order, with
+ * content supplied per section. The section selected on the left expands on the right, and the right side scrolls
+ * on its own; switching sections sends the right side's scroll position back to the top.
  *
- * 设置的内容还是原来那些：环境的状态与准备/重置、prod.keys 的路径、Vulkan 驱动（装/删/
- * 下载/导入）、帧生成的 Lossless.dll、版本与检查更新、界面语言、重跑引导。每一项占一行
- * （见 `ui/components/SettingsRows.kt` 的行）。日志不在这里：构建那一次的在构建页该次任务
- * 的详情里，游戏的在游戏详情抽屉的「分享日志」里。存储占用是第五个分区（见
- * `ui/settings/StorageSection.kt`）：它只报数字。
+ * The settings themselves are the same as before: environment status and prepare/reset, the prod.keys path, Vulkan
+ * drivers (install/delete/download/import), frame generation's Lossless.dll, version and check for updates,
+ * interface language, rerun onboarding. Each item takes one row (the rows in `ui/components/SettingsRows.kt`). Logs
+ * are not here: a build's are in the detail of that task on the build page, and a game's are under "Share log" in
+ * the game detail drawer. Storage usage is the fifth section (see `ui/settings/StorageSection.kt`): it only reports
+ * numbers.
  *
- * 分区是外面给的状态（[section] 与 [onSelectSection]）：关掉这一页再打开，玩家上次看的
- * 那一区还在；从别处带着一个分区进来也可以。
+ * Sections are state supplied from outside ([section] and [onSelectSection]): close the page and open it again and
+ * the section the player last viewed is still there; entering from elsewhere with a section given also works.
  *
- * 驱动下载页盖住整屏，它在更上面组合（App.kt），所以这个页面只请它。
+ * The driver download page covers the whole screen and is composed further up (App.kt), so this page only asks for it.
  */
 enum class SettingsSection(@StringRes val title: Int) {
     ENVIRONMENT(R.string.env_section),
@@ -118,12 +120,12 @@ fun SettingsScreen(ob: OnboardingState, build: EnvBuildState, drivers: List<Driv
     val scroll = rememberPageScroll()
     LaunchedEffect(section) { scroll.scrollTo(0) }
     BackHandler { onClose() }
-    // 手柄的返回键：跟系统的返回键一条路（这一页只做「能关掉」）
+    // The gamepad's back key: same route as the system back key (this page only does "can be closed")
     OnNavKey(enabled = navActive) { key ->
         if (key == NavKey.Back) onClose()
     }
 
-    // 它是一页，不是一个浮在上面的东西：整块盖住，连边框圆角都不留
+    // It is a page, not something floating above: it covers everything, keeping not even rounded corners
     Box(Modifier.fillMaxSize().background(NxPalette.Surface)) {
         // A tap that misses the page's own controls stops here, not on the library's Run button.
         PageScrim()
@@ -131,7 +133,7 @@ fun SettingsScreen(ob: OnboardingState, build: EnvBuildState, drivers: List<Driv
             Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // 页头：这一页自己的名字与出去的入口
+            // Page header: this page's own name and the way out
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     stringResource(R.string.app_tab_settings),
@@ -142,7 +144,7 @@ fun SettingsScreen(ob: OnboardingState, build: EnvBuildState, drivers: List<Driv
                 CloseIcon(onClose)
             }
             Row(Modifier.fillMaxSize()) {
-                // 左栏：分区条目（圆角 10，选中是奶油底 + 深色字，与 App 里的选择药丸同一套）
+                // Left column: section entries (10dp corners; selected is a cream fill + dark text, the same set as the app's selection pills)
                 Column(
                     Modifier.width(150.dp).fillMaxHeight(),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -171,7 +173,7 @@ fun SettingsScreen(ob: OnboardingState, build: EnvBuildState, drivers: List<Driv
     }
 }
 
-/** 左栏的一个分区条目 */
+/** One section entry in the left column */
 @Composable
 private fun RailItem(label: String, selected: Boolean, onClick: () -> Unit) {
     Text(
@@ -190,9 +192,10 @@ private fun RailItem(label: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 /**
- * 环境：移植环境的状态、准备与重置、prod.keys 的路径。
+ * Environment: the porting environment's status, prepare and reset, and the prod.keys path.
  *
- * 环境检查的入口是顶栏的胶囊（另有一处），这一行是设置页里改路径的地方。
+ * The entry point for the environment check is the capsule in the top bar (there is another place too); this row is
+ * where the path is changed in settings.
  */
 @Composable
 private fun EnvironmentSection(ob: OnboardingState, build: EnvBuildState, actions: AppActions, onRequest: (PickerRequest) -> Unit) {
@@ -220,7 +223,7 @@ private fun EnvironmentSection(ob: OnboardingState, build: EnvBuildState, action
         enabled = !build.running,
     ) { ob.unpack() }
     KeysRow(actions, onRequest)
-    // 固件：整机级的一份（可选）。导入 zip 解到 App 的私有目录，移植时统一带给移植器
+    // Firmware: one copy for the whole device (optional). An imported zip is extracted into the app's private directory and passed to the porter as a whole during porting
     FirmwareRow(
         imported = actions.firmware(),
         onImport = {
@@ -230,7 +233,7 @@ private fun EnvironmentSection(ob: OnboardingState, build: EnvBuildState, action
         onClear = { actions.onClearFirmware() },
     )
     FirmwareHint()
-    // 金手指：玩家导入的一份（App 不带金手指：社区的 Atmosphère 文件由玩家自己导入）
+    // Cheats: one copy imported by the player (the app ships no cheats: Atmosphère files from the community are imported by the player)
     CheatsRow(
         games = actions.cheatGames(),
         files = actions.cheatFiles(),
@@ -243,7 +246,7 @@ private fun EnvironmentSection(ob: OnboardingState, build: EnvBuildState, action
     CheatsHint()
 }
 
-/** prod.keys 的路径行：状态点 + 路径 + 修改 */
+/** The prod.keys path row: status dot + path + change */
 @Composable
 private fun KeysRow(actions: AppActions, onRequest: (PickerRequest) -> Unit) {
     val locale = LocalAppLocale.current
@@ -262,8 +265,8 @@ private fun KeysRow(actions: AppActions, onRequest: (PickerRequest) -> Unit) {
 }
 
 /**
- * Vulkan 驱动：设备级的驱动在这里装、删、下载。游戏用哪一个驱动是每个游戏自己的事，在库页的
- * 抽屉里选（那里写的是数据包的 env.txt）。
+ * Vulkan drivers: device-level drivers are installed, deleted and downloaded here. Which driver a game uses is up
+ * to each game, chosen in the library drawer (written into the pack's env.txt).
  */
 @Composable
 private fun DriversSection(drivers: List<Driver>, repository: DriverRepository, actions: AppActions, onRequest: (PickerRequest) -> Unit,
@@ -272,7 +275,7 @@ private fun DriversSection(drivers: List<Driver>, repository: DriverRepository, 
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
-    // 装好的驱动。App 自带的那一个也在这里：它是 App 的一部分，没有「装上」这一步，也删不掉
+    // Installed drivers. The one bundled with the app is here too: it is part of the app, has no "install" step and cannot be deleted
     for (d in drivers) {
         InfoRow(
             title = d.label,
@@ -316,8 +319,8 @@ private fun DriversSection(drivers: List<Driver>, repository: DriverRepository, 
 }
 
 /**
- * 画面：帧生成（Lossless.dll）。设备级的一次性配置，状态以私有副本为准，
- * 选择后校验并复制（不内置、不下载）。
+ * Display: frame generation (Lossless.dll). A one-off device-level setting; the state follows the private copy,
+ * and a selection is verified and copied (nothing bundled, nothing downloaded).
  */
 @Composable
 private fun DisplaySection(actions: AppActions, onRequest: (PickerRequest) -> Unit) {
@@ -326,8 +329,8 @@ private fun DisplaySection(actions: AppActions, onRequest: (PickerRequest) -> Un
     var model by remember { mutableStateOf(LosslessDll.ensure(context)?.absolutePath) }
 
     SubtitleRow(stringResource(R.string.fg_section))
-    // 一行：状态 + 一个动作（挑一个装上，或换一个）。没有「重新发现」那个按钮：
-    // 私有副本在每次进游戏前、每次进这一区时都会自己刷新一遍。
+    // One row: state + one action (pick one to install, or swap it). There is no "rediscover" button:
+    // the private copy refreshes itself before every game launch and on every entry into this section.
     InfoRow(
         title = "Lossless.dll",
         note = if (model != null) stringResource(R.string.fg_ready, model!!) else stringResource(R.string.fg_not_found),
@@ -346,30 +349,31 @@ private fun DisplaySection(actions: AppActions, onRequest: (PickerRequest) -> Un
 }
 
 /**
- * 关于：版本号（点一下去 GitHub 仓库）、检查更新、界面的语言、重跑引导。
+ * About: version number (tap to open the GitHub repo), check for updates, interface language, rerun onboarding.
  *
- * 语言是 App 自己的语言，跟游戏自己的语言是两件事：游戏的语言在库页的抽屉里，一个游戏一个。
+ * The language here is the app's own, a different thing from each game's language: a game's language is in the
+ * library drawer, one per game.
  */
 @Composable
 private fun AboutSection(ob: OnboardingState, update: UpdateViewModel, actions: AppActions, onFaq: () -> Unit) {
     val ctx = LocalContext.current
     val locale = LocalAppLocale.current
-    // 文件管理器能不能看见 App 的私有目录（运行时、存档、日志）。这一份跟着设置走。
+    // Whether a file manager can see the app's private directory (runtimes, saves, logs). This one follows the setting.
     var fileProviderOn by remember { mutableStateOf(actions.fileProvider()) }
 
-    // 版本号点一下去 GitHub 仓库
+    // Tap the version number to open the GitHub repo
     InfoRow(title = stringResource(R.string.set_version), value = actions.version(), onClick = { openRepo(ctx) })
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-    // 有没有新版本：玩家自己查一次，结果当场摆出来
+    // Whether there is a new version: the player checks once and the result is shown right there
     UpdateCheckRow(update)
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-    // 常见问题：原来在顶栏，现在收进设置里，顶栏让给助手与环境状态
+    // FAQ: used to be in the top bar, now collected into settings; the top bar is given over to the assistant and environment status
     ActionRow(
         title = stringResource(R.string.app_faq),
         label = stringResource(R.string.set_open),
     ) { onFaq() }
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-    // 界面语言：玩家选的那个，没选就是跟随系统。换了立刻生效（整棵树读的资源换一份）
+    // Interface language: the player's choice, or follow the system when unset. Changing it takes effect immediately (the whole tree re-reads its resources)
     val modes = AppLocale.Mode.entries.toList()
     ChoiceRow(
         title = stringResource(R.string.set_language_title),
@@ -379,8 +383,8 @@ private fun AboutSection(ob: OnboardingState, update: UpdateViewModel, actions: 
         onNext = { locale.pick(step(modes, locale.mode, +1)) },
     )
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-    // 私有目录交给文件管理器：系统文档提供器把 App 的目录挂成一个根，玩家能在文件管理器里
-    // 看见运行时、存档、日志，也能自己改。关掉它，那一个根就消失。
+    // Hand the private directory to file managers: the system documents provider mounts the app's directory as a root, so in a file manager the player can
+    // see the runtimes, saves and logs, and edit them. Turn it off and that root disappears.
     SwitchRow(
         title = stringResource(R.string.set_file_provider_title),
         checked = fileProviderOn,
@@ -397,7 +401,7 @@ private fun AboutSection(ob: OnboardingState, update: UpdateViewModel, actions: 
     ) { ob.open() }
 }
 
-/** 语言那一行中间的值：当前是哪一档 */
+/** The value in the middle of the language row: which option is current */
 @Composable
 private fun languageLabel(mode: AppLocale.Mode): String = when (mode) {
     AppLocale.Mode.SYSTEM -> stringResource(R.string.set_language_system)

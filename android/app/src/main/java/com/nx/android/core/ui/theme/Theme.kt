@@ -75,13 +75,13 @@ private val NxTypography = Typography(
 @Composable
 fun NxTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = NxColors, typography = NxTypography) {
-        // 页面自己画背景（不用 Surface），默认的文字颜色在这里给足：没写 color 的 Text 才不会黑字落黑底
-        // 水波纹全关：Material3 的主题波纹读 LocalRippleConfiguration，给 null 就不再画。
-        // 组件自己的 ripple() 与裸 Modifier.clickable 都走这一条路（MaterialTheme 把 LocalIndication
-        // 指向了那个节点），所以这一行关掉的是全 app 的波纹。
-        // 为什么不要：抽屉画在跑着的游戏之上，水波纹那层按住的每一帧都要重绘整个界面层，
-        // 跟游戏抢 GPU（120Hz 的屏上就是每秒 120 次）。而这层反馈本来就看不见——选中、开关
-        // 都是元素自己的颜色在说话。
+        // The page draws its own background (without Surface), so supply a sufficient default text color here: Text without an explicit color will not render black on black.
+        // Disable all ripples: Material3 themes read LocalRippleConfiguration; setting it to null stops them from being drawn.
+        // A component's own ripple() and a bare Modifier.clickable both use this path (MaterialTheme points LocalIndication
+        // to that node), so this line disables ripples across the entire app.
+        // Why disable them: the drawer is drawn over a running game, and every frame the ripple layer holds down requires redrawing the entire interface layer,
+        // competing with the game for GPU time (120 times per second on a 120Hz screen). And this feedback is already invisible—selection and toggles
+        // are communicated by the elements' own colors.
         CompositionLocalProvider(
             LocalContentColor provides NxColors.onBackground,
             LocalRippleConfiguration provides null,

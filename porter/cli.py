@@ -230,7 +230,7 @@ def cmd_rebuild_runtime(a):
     except KeyboardInterrupt:
         emit('[RED] Runtime update cancelled. Check the game status before retrying.'); return 130
     except ProfileDrift as error:
-        # 档案对不上：App 拿这条事件知道「玩家还可以用当前档案再来一次」
+        # Profile mismatch: this event tells the app "the player can try again with the current profile"
         if a.progress == 'json': print(json.dumps({'ev': 'profile-drift', 'msg': str(error)}), flush=True)
         else: emit('Port the game again from its original files, or use --allow-profile-drift to rebuild with the profile the game has now.')
         emit(f'[RED] {error}'); return 1

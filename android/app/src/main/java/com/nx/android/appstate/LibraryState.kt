@@ -52,18 +52,18 @@ class LibraryState @Inject constructor(private val port: PortState,
                    private val profiles: ProfileReader,
                    private val snapshot: LibrarySnapshot) {
 
-    /** 库里的卡：一个游戏一张 */
+    /** Card in the library: one per game */
     var games by mutableStateOf(listOf<GameEntry>()); private set
 
     var scanning by mutableStateOf(false); private set
 
-    /** 行视图里选中的游戏（hero），随列表伸缩 */
+    /** Game selected in the row view (hero), following list expansion and collapse */
     var heroIndex by mutableStateOf(0); private set
 
-    /** 打开配置面板的游戏 */
+    /** Game whose configuration panel is open */
     var selected by mutableStateOf<GameEntry?>(null)
 
-    /** 构建页聚焦的游戏：库的「▶ 构建」把它带过去（NX2Apple 的 activeBuildID 对应物） */
+    /** Game focused by the build page: the library's "▶ Build" takes the player there (the counterpart to NX2Apple's activeBuildID) */
     var buildsTarget by mutableStateOf<File?>(null)
 
     private val scanExecutor = Executors.newSingleThreadExecutor { Thread(it, "library-scan") }
@@ -83,66 +83,66 @@ class LibraryState @Inject constructor(private val port: PortState,
         onFailure = { AppLog.line("Library scan failed: ${it.message}") },
     )
 
-    /** 行视图选中一个游戏（带过滤后的列表，越界收回） */
+    /** Select a game in the row view (using the filtered list; clamp an out-of-range selection) */
     fun selectHero(index: Int, count: Int) {
         heroIndex = if (count > 0) index.coerceIn(0, count - 1) else 0
     }
 
-    // ---- 扫库（包与工作区，按 title ID 合成卡） ----------------------------------------------------------------------
+    // ---- Scan the library (packages and workspaces, merged into cards by title ID) ----------------------------------------------------------------------
 
     /**
-     * 扫一遍：包（App 自己的目录）与工作区（移植器建的），按 title ID 合成卡。
+     * Scan once: packages (the app's own directories) and workspaces (created by the porting tool), merged into cards by title ID.
      *
-     * 源文件不在了不算没这个游戏：包或工作区还在，卡就在。
+     * Missing source files do not mean the game is gone: if the package or workspace remains, the card remains.
      */
     fun rescan() {
         scanCoordinator.request()
     }
 
-    /** 端口目录：私有的一个，加上插着的可移动卡上的那些 */
+    /** Port directory: one private directory plus those on inserted removable cards */
     fun portsDirs(): List<File> = libraryRepository.portsDirs()
 
-    /** App 私有存储里那个端口目录（包都在这儿，除非玩家把它搬到了卡上） */
+    /** The port directory in the app's private storage (packages are here unless the player moved them to a card) */
     fun internalPortsDir(): File = libraryRepository.internalPortsDir()
 
-    /** 这个游戏的包现在在哪：私有的目录，还是卡上那个（重建跟着它走） */
+    /** Where this game's package currently is: the private directory or one on a card (rebuilds follow it) */
     fun packDirOf(e: GameEntry): File? = libraryRepository.packDirOf(e)
 
-    /** 构建页拿的是源文件：按它找到那张卡的包目录（重建时新包落在那儿） */
+    /** The build page uses source files: use them to locate the card's package directory (new packages land there on rebuild) */
     fun packDirOf(f: File): File? = libraryRepository.packDirOf(f, games)
 
     fun portFromPack(file: File): Ported? = libraryRepository.portFromPack(file)
 
-    /** 这个游戏在各个卷上的数据包（每个卷可能各有一份） */
+    /** This game's data packages on each volume (there may be one per volume) */
     fun packsOf(e: GameEntry): List<File> = libraryRepository.packsOf(e)
 
-    /** 这个游戏需要什么：App 自带的档案（图形接口、联机、设备要求） */
+    /** What this game requires: the app-bundled profile (graphics API, multiplayer, device requirements) */
     fun profileOf(titleId: String): GameProfile? = profiles.of(titleId)
 
-    /** 这个游戏的状态 */
+    /** This game's status */
     fun statusOf(e: GameEntry): GameStatus =
         LibraryLogic.statusOf(e, port.running, port.gameFile, port.startedAt)
 
-    /** 构建页拿的是源文件：按它找到这张卡（找不到就当没构建过） */
+    /** The build page uses source files: use them to locate the card (treat the game as never built if it is not found) */
     fun statusOf(f: File): GameStatus = entryOf(f)?.let { statusOf(it) } ?: GameStatus.NOT_PORTED
 
-    /** 源文件对应的那张卡（它上次是从这个文件构建的） */
+    /** The card corresponding to the source file (it was last built from this file) */
     fun entryOf(f: File): GameEntry? {
         val path = f.absolutePath
         return games.firstOrNull { it.sourcePath == path }
     }
 
-    /** 这个游戏完成的移植（它的包） */
+    /** A completed port of this game (its package) */
     fun portOf(e: GameEntry): Ported? = e.pack
 
-    /** 构建页拿的是源文件：按它找到那张卡的包 */
+    /** The build page uses source files: use them to locate the card's package */
     fun portOf(f: File): Ported? = entryOf(f)?.pack
 
     /**
-     * 删掉一个游戏：把它移出游戏库，删掉它的构建数据（数据包、工作区、半成品包）。
-     * 游戏源文件是玩家的，不碰。正在构建或正在运行时不动任何东西。
+     * Delete a game: remove it from the library and delete its build data (data packages, workspaces, incomplete packages).
+     * Game source files belong to the player and are left untouched. Nothing is changed while a build or the game is running.
      *
-     * 导入的游戏不一样：那个文件夹是玩家的文件，App 只是认了它 —— 移出只忘路径，文件原地不动。
+     * Imported games are different: that folder contains the player's files, and the app only registered it—removing it forgets the path and leaves the files in place.
      */
     fun remove(e: GameEntry): GameCleanup.Result {
         val result = if (e.isImported) operations.removeImported(e) else operations.remove(e)
@@ -168,17 +168,17 @@ class LibraryState @Inject constructor(private val port: PortState,
     fun moveBlocked(e: GameEntry): GameCleanup.Outcome? = operations.moveBlocked(e)
 
     /**
-     * 导出一个完成的移植：一个文件夹（数据包 + 散装的游戏文件）。
+     * Export a completed port: one folder (data package + loose game files).
      *
-     * 导出不动 App 里的任何东西：游戏照常能玩。
+     * Exporting changes nothing in the app: the game remains playable.
      */
     fun exportPack(e: GameEntry, targetDir: File, onProgress: (PortablePack.Progress) -> Unit = {}): PortablePack.Result =
         operations.exportPack(e, targetDir, onProgress)
 
     /**
-     * 导入一个别人导出的文件夹：登记它的路径，游戏在它原来的地方原地跑。
+     * Import a folder exported by someone else: register its path and run the game in place.
      *
-     * 那个文件夹里的游戏数据一个字节都不动；App 只把这个包自己的管理文件（env.txt）指到它现在的位置。
+     * Not a byte of game data in that folder is changed; the app only points the package's own management file (env.txt) to its current location.
      */
     fun importPack(dir: File): PortablePack.Validation {
         val validation = PortablePack.validate(dir)
@@ -189,7 +189,7 @@ class LibraryState @Inject constructor(private val port: PortState,
         return validation
     }
 
-    /** 移出一个导入的游戏：只忘路径，那个文件夹里的文件原地不动 */
+    /** Remove an imported game: forget the path only; leave the files in that folder in place */
     fun forgetImported(e: GameEntry): Boolean {
         val path = e.imported?.path ?: return false
         operations.forgetImported(path)
@@ -197,13 +197,13 @@ class LibraryState @Inject constructor(private val port: PortState,
         return true
     }
 
-    /** 卡不在时够不着的包：路径还记得，那个卷却不在了（删不到，要说实话） */
+    /** Packages unreachable while the card is absent: the path is remembered, but the volume is gone (they cannot be deleted, so report that honestly) */
     fun unreachablePacks(e: GameEntry): List<File> = libraryRepository.unreachablePacks(e)
 
-    /** 这个游戏的 title ID */
+    /** This game's title ID */
     fun titleIdOf(e: GameEntry): String? = e.titleId
 
-    /** 一个构建成功了：这个游戏是从哪个源文件建的，记下来（重建时用它） */
+    /** A build succeeded: record which source file this game was built from (use it for rebuilds) */
     fun noteDone(source: String, pack: String) {
         val titleId = libraryRepository.noteDone(source, pack) ?: return
         configRepository.migrateSourceConfig(source, titleId)
@@ -211,16 +211,16 @@ class LibraryState @Inject constructor(private val port: PortState,
     }
 
     /**
-     * 一个构建没成功（失败、取消、进程被杀）：工作区的目录名里带着它的 title ID，学过来。
+     * A build did not succeed (failed, canceled, or process killed): learn its title ID from the workspace directory name.
      *
-     * 一次只跑一个构建，所以这次动过的工作区就是它的——但要看准时间窗：构建开始到结束之间动过的
-     * 工作区才是它的（后来那次构建的工作区不算）。
+     * Only one build runs at a time, so any workspace modified during that build belongs to it—but check the time window carefully:
+     * only workspaces modified between the build's start and end count (not those from a later build).
      */
     fun noteFailed(source: String) {
         if (source.isEmpty()) return
         val rec = port.history.firstOrNull { it.game == source } ?: return
         val from = rec.startedAt
-        val to = rec.startedAt + rec.seconds * 1000 + 10_000   // 留一点余量（目录的 mtime 是最后一次写入）
+        val to = rec.startedAt + rec.seconds * 1000 + 10_000   // Leave a little slack (a directory's mtime is its last write time)
         val tid = libraryRepository.workFolderIn(from, to) ?: return
         libraryRepository.rememberSource(tid, source)
         rescan()
@@ -229,15 +229,15 @@ class LibraryState @Inject constructor(private val port: PortState,
     /** The port options a game carries: its own, or the old app's globals as the defaults */
     fun configOf(e: GameEntry): GameConfig = configRepository.forTitle(e.titleId)
 
-    /** 构建页拿的是源文件：按它找到那张卡的配置 */
+    /** The build page uses source files: use them to find that card's configuration */
     fun configOf(f: File): GameConfig = configRepository.forSource(entryOf(f)?.sourcePath ?: f.absolutePath,
         entryOf(f)?.titleId)
 
     fun setConfig(e: GameEntry, c: GameConfig) = configRepository.set(e.titleId, null, c)
 
-    /** 构建页拿的是源文件：还没构建过的按路径记，构建过的是那张卡的（按 title ID） */
+    /** The build page uses source files: games never built are recorded by path; built games use the card (by title ID) */
     fun setConfig(f: File, c: GameConfig) = configRepository.set(entryOf(f)?.titleId, f.absolutePath, c)
 
-    /** 库的列表（按名字排序） */
+    /** Library list (sorted by name) */
     fun visible(): List<GameEntry> = games
 }

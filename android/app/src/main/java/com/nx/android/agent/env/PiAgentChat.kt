@@ -68,16 +68,16 @@ class PiAgentChat @Inject constructor(
     private companion object {
         const val TAG = "nx2a-agent-pi"
         const val DEVICE_STATE_CHARS = 600
-        /** 中止之后等引擎说它闲下来的上限：引擎回话之前，尾巴事件都还在路上。 */
+        /** Cap on waiting for the engine to report idle after an abort: until it answers, tail events are still in flight. */
         const val ABORT_ACK_TIMEOUT_MS = 3_000L
 
-        /** 等分诊器把总线上的残留归位：它做完了才开新的一轮。 */
+        /** Wait for the triager to settle the leftovers on the bus: only when it is done does a new turn start. */
         const val BARRIER_TIMEOUT_MS = 2_000L
 
-        /** 一条 RPC 命令等回话的上限。 */
+        /** Cap on how long one RPC command waits for its reply. */
         const val RPC_TIMEOUT_MS = 8_000L
 
-        /** 新会话的标题：玩家第一句话的前几个字。 */
+        /** Title for a new session: the first few characters of the player's first message. */
         const val TITLE_CHARS = 16
     }
 
@@ -86,81 +86,82 @@ class PiAgentChat @Inject constructor(
     @Volatile private var rpcBus: Channel<String>? = null
     @Volatile private var builtFor: String? = null
 
-    /** 往引擎写命令的锁：两条命令不许交错的半行。 */
+    /** Lock for writing commands to the engine: two commands must never interleave half a line. */
     private val writeLock = Any()
 
-    /** 请求号：命令与回话的关联标记。 */
+    /** Request id: the token that ties a command to its reply. */
     private var requestSeq: Long = 0L
 
-    /** 上次读到的历史（接口要用），与最近一次确认的会话文件（给新会话起名用）。 */
+    /** The last history read (the API needs it), plus the most recently confirmed session file (used to name new sessions). */
     private var loadedMessages: List<AgentMessage> = emptyList()
     private var lastSessionFile: String? = null
 
-    /** 有一笔中止在途：下一轮开始前要等引擎确认它闲下来了。 */
+    /** An abort is in flight: before the next turn starts, wait for the engine to confirm it has gone idle. */
     @Volatile private var abortPending: Boolean = false
 
     /** The session's context occupancy and its model's window; live from the engine, zeroed on switch/new. */
     private var sessionTokens: Long = 0L
     private var sessionWindow: Long = 0L
 
-    /** 这一局的累计用量：引擎那本账上的数（读历史时取一次，面板打开时再取一次）。 */
+    /** Cumulative usage for this session: the number from the engine's own ledger (fetched once when reading history, again when the panel opens). */
     @Volatile private var sessionUsage: AgentTokenUsage = AgentTokenUsage()
 
     /** pi's own session jsonl (from get_state) — the anchor the active pointer holds. */
     private var piSessionFile: String? = null
 
     /**
-     * 轮外的事件：子 Agent 跑完的通知、主 Agent 在轮外写下的下文、上下文占用。
+     * Out-of-turn events: subagent completion notices, prose the main agent writes outside a turn, context usage.
      *
-     * 引擎在两轮之间也会说话（后台子 Agent 完成后，它把通知注入会话，主 Agent 随即
-     * 写一段总结）——这些事件到的时候没有轮在跑，App 照样得看得见。
+     * The engine also speaks between turns (when a background subagent finishes it injects a notice into the
+     * session, and the main agent then writes a summary) — these events arrive with no turn running, and the
+     * app still has to see them.
      */
     private val background = MutableSharedFlow<AgentEvent>(extraBufferCapacity = 64)
 
-    /** 中止的回话：等它的人在这里拿。 */
+    /** The abort reply: whoever is waiting picks it up here. */
     @Volatile private var abortAck: CompletableDeferred<Unit>? = null
 
-    /** 分诊协程：引擎总线的唯一消费者。 */
+    /** Triage coroutine: the only consumer of the engine bus. */
     private var demuxer: Job? = null
 
-    /** 这一轮：轮内的事件进它的口，轮外的走后台流。 */
+    /** This turn: in-turn events go to its channel, out-of-turn ones to the background stream. */
     @Volatile private var activeTurn: TurnState? = null
 
     /**
-     * 分诊与发问之间的握手锁。
+     * Handshake lock between triage and asking.
      *
-     * 引擎一轮只跑一个；App 那一轮是「提示写出去之后的第一个引擎轮次」——
-     * 这件事要跟分诊器商量好，不能各说各的。
+     * The engine runs one turn at a time; the app's turn is "the first engine turn after the prompt is written
+     * out" — triage and the caller must agree on that, not each decide on its own.
      */
     private val routeLock = Any()
 
-    /** 引擎这一轮正在跑。 */
+    /** The engine's current turn is running. */
     @Volatile private var engineTurnActive = false
 
-    /** 引擎轮次的计数：每收尾一次加一（轮次从 0 数起）。 */
+    /** Engine turn counter: increments each time a turn finishes (turns count from 0). */
     @Volatile private var engineSettleCount = 0L
 
-    /** 引擎正在跑的这一轮，是 App 的那一轮吗。 */
+    /** Whether the turn the engine is running is the app's turn. */
     @Volatile private var engineTurnIsApp = false
 
-    /** App 那一轮排在第几个引擎轮次（-1 = 没有待着的）。 */
+    /** Which engine turn the app's turn is queued as (-1 = none pending). */
     @Volatile private var appTurnIndex = -1L
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    /** 总线上的一件东西：引擎的一行，或者一道栅栏（等分诊器把前面的行都处理完）。 */
+    /** One item on the bus: a line from the engine, or a fence (wait for triage to drain the lines before it). */
     private sealed interface BusItem {
         data class Line(val text: String) : BusItem
         data class Barrier(val ack: CompletableDeferred<Unit>) : BusItem
     }
 
-    /** 总线上的事件：要么是给 App 的，要么是「这一轮收尾了」。 */
+    /** Bus event: either something for the app or "this turn has finished". */
     private sealed interface EngineEvent {
         data class For(val event: AgentEvent) : EngineEvent
         data class Settled(val tokens: Long) : EngineEvent
     }
 
-    /** 一轮的状态：这一轮的事件口、这一轮的回答与账。 */
+    /** Per-turn state: this turn's event channel, its answer and its accounting. */
     private class TurnState {
         val events = Channel<EngineEvent>(Channel.UNLIMITED)
         val ledger = TurnLedger()
@@ -168,7 +169,7 @@ class PiAgentChat @Inject constructor(
         @Volatile var settled = false
     }
 
-    /** 分诊器的账：这一轮占用了多少上下文、生成了多少 token。 */
+    /** Triage accounting: how much context this turn used and how many tokens it generated. */
     private class TurnLedger {
         var context: Long = 0L
         var output: Long = 0L
@@ -187,12 +188,13 @@ class PiAgentChat @Inject constructor(
     }
 
     /**
-     * 中止当前这一轮：清掉排队的消息，再让引擎停下手里的活。
+     * Abort the current turn: drop queued messages, then tell the engine to stop what it is doing.
      *
-     * 引擎进程留着——下一轮接着用同一段上下文。命令从后台线程写，不挡着界面。
+     * The engine process stays up — the next turn continues on the same context. The command is written from a
+     * background thread so the UI is not blocked.
      */
     override fun abort() {
-        abortPending = true   // 先把「有中止在途」记上：下一轮开始前要等引擎的回话
+        abortPending = true   // Mark the abort as in flight first: the next turn must wait for the engine's reply before starting
         abortAck = CompletableDeferred()
         Thread({
             writeCommand(JSONObject().put("type", "clear_queue"))
@@ -219,8 +221,9 @@ class PiAgentChat @Inject constructor(
     }
 
     /**
-     * 读历史（冷启动、切换、下拉选择共用）：引擎起来 → 切到目标会话（指针的，或指定的）→
-     * 取回消息与状态。进程新起时若不先切，第一轮会开一个新会话文件——所以永远先切再读。
+     * Read history (shared by cold start, switching and dropdown selection): bring the engine up → switch to
+     * the target session (the pointer's, or the one given) → fetch messages and state. On a fresh process,
+     * skipping the switch makes the first turn open a new session file — so always switch before reading.
      */
     override suspend fun history(prefer: String?): Result<AgentHistory> = withContext(Dispatchers.IO) {
         val config = settings.config
@@ -232,7 +235,7 @@ class PiAgentChat @Inject constructor(
         } catch (e: Exception) {
             return@withContext Result.failure(e)
         }
-        // 目标：指定的（下拉选择）→ 指针的（还在盘上才算）→ 最新的一段
+        // Target: explicit (dropdown selection) → the pointer's (only if still on disk) → the most recent one
         val target = prefer
             ?: sessionStore.activePath()?.takeIf { File(it).isFile }
             ?: catalog.list().firstOrNull()?.path
@@ -252,7 +255,7 @@ class PiAgentChat @Inject constructor(
         val usage = data?.optJSONObject("contextUsage")
         sessionTokens = usage?.optLong("tokens", 0L) ?: 0L
         sessionWindow = usage?.optLong("contextWindow", 0L) ?: 0L
-        // 这一局花了多少：引擎那本账上的累计（App 只把它显示出来）
+        // How much this session has cost: the engine ledger's total (the app only displays it)
         sessionUsage = sessionUsageOf(data)
         if (sessionWindow <= 0) {
             state.optJSONObject("data")?.optJSONObject("model")?.optLong("contextWindow")?.takeIf { it > 0 }
@@ -270,7 +273,7 @@ class PiAgentChat @Inject constructor(
         if (file.isNotBlank()) {
             piSessionFile = file
             lastSessionFile = file
-            sessionStore.setActive(file)   // 指针跟着真实读取落到的地方
+            sessionStore.setActive(file)   // The pointer follows wherever the read actually landed
         }
 
         Result.success(
@@ -286,10 +289,10 @@ class PiAgentChat @Inject constructor(
     }
 
     /**
-     * 这一局到现在花了多少：引擎那本账上的累计（面板打开时拉一次，拿到的是当下的）。
+     * How much this session has cost so far: the engine ledger's total (pulled when the panel opens, so it is current).
      *
-     * 不在 App 那边累加自己收到的事件——那样重开一次 App 就会少算（引擎的账本含已被
-     * 压缩掉的历史）。
+     * The app does not add up the events it received itself — that would undercount after an app restart
+     * (the engine's ledger includes history that has already been compacted away).
      */
     override suspend fun usage(): AgentTokenUsage {
         val stats = rpc(JSONObject().put("type", "get_session_stats")) ?: return AgentTokenUsage()
@@ -299,8 +302,9 @@ class PiAgentChat @Inject constructor(
     }
 
     /**
-     * 一问一答式的 RPC：带上请求号写命令，从回话通道等那条回应（其余的行不归它管）。
-     * 回话与事件走两条通道，所以读历史与跑一轮可以同时发生。
+     * Request/response RPC: write the command with a request id and wait for that reply on the reply channel
+     * (other lines are not its business). Replies and events travel on two separate channels, so reading
+     * history and running a turn can happen at the same time.
      */
     private suspend fun rpc(cmd: JSONObject): JSONObject? {
         val id = "rpc-${++requestSeq}"
@@ -325,9 +329,9 @@ class PiAgentChat @Inject constructor(
         } catch (e: Exception) {
             send(AgentEvent.Failed(classify(e))); return@channelFlow
         }
-        // 中止在途：等引擎说它闲下来了，这一轮的尾巴才收干净
+        // Abort in flight: wait for the engine to say it is idle, so this turn's tail is fully drained
         awaitIdle()
-        // 总线上还压着的行先归位：那是轮外的事（上一轮的后话），不能算成这一轮的
+        // Settle the lines still queued on the bus first: they are out-of-turn work (the previous turn's afterword) and must not count as this turn's
         drain(bus)
         // the state ride-along: the model's context window + pi's own session file, for free
         withContext(Dispatchers.IO) {
@@ -346,7 +350,7 @@ class PiAgentChat @Inject constructor(
 
         val turn = TurnState()
         synchronized(routeLock) {
-            // 这一轮排在第几个引擎轮次：引擎正忙着就排它后面，空着就是下一个
+            // Which engine turn this one is queued as: behind the current one if the engine is busy, otherwise the next
             appTurnIndex = engineSettleCount + if (engineTurnActive) 1L else 0L
             activeTurn = turn
         }
@@ -367,7 +371,7 @@ class PiAgentChat @Inject constructor(
                 }
             }
         } catch (e: CancellationException) {
-            // 玩家按了停止：引擎自己把这一轮（含已写出的部分）收进它的会话，App 不用补
+            // The player pressed stop: the engine folds this turn (including what was already written) into its session itself; the app need not patch anything
             throw e
         } catch (e: Exception) {
             Log.d(TAG, "turn failed: $e")
@@ -385,8 +389,8 @@ class PiAgentChat @Inject constructor(
         if (died) return@channelFlow
 
         sessionTokens = maxOf(sessionTokens, turn.ledger.context)
-        // 轮次收尾，引擎闲下来了：问一次它现在在哪个会话文件（新会话的第一问会开新文件）。
-        // 名字与指针都在这里落：新会话写上名字（玩家第一句话的前 16 字），指针指过去。
+        // The turn has finished and the engine is idle: ask once which session file it is on now (the first prompt of a new session opens a new file).
+        // Name and pointer are both set here: give a new session its name (the first 16 characters of the player's first message) and point at it.
         withContext(Dispatchers.IO) {
             val state = rpc(JSONObject().put("type", "get_state"))
             val file = state?.optJSONObject("data")?.optString("sessionFile").orEmpty()
@@ -403,12 +407,13 @@ class PiAgentChat @Inject constructor(
     }
 
     /**
-     * 等引擎闲下来。
+     * Wait for the engine to go idle.
      *
-     * 中止命令是引擎确认「这一轮停了、我闲了」才回话的：它回话之前，这一轮的尾巴事件
-     * （最后几个字、收尾）都还在路上。不等它就开下一轮，那些尾巴会算到下一轮头上。
+     * The abort command only replies once the engine confirms "this turn stopped, I am idle": before that
+     * reply, this turn's tail events (the last few characters, the finish) are still in flight. Starting the
+     * next turn without waiting would charge those tails to it.
      *
-     * 回话由分诊器认（总线的行只它读）：它认出来了，这边等着的人就醒了。
+     * Triage recognises the reply (it alone reads the bus lines): once it does, whoever waits here wakes up.
      */
     private suspend fun awaitIdle() {
         if (!abortPending) return
@@ -419,9 +424,10 @@ class PiAgentChat @Inject constructor(
     }
 
     /**
-     * 总线上还压着的行先归位：分诊器把它们处理完（那是轮外的事），这一轮才算真的开始。
+     * Settle the lines still queued on the bus first: once triage has processed them (out-of-turn work),
+     * this turn has really started.
      *
-     * 栅栏是排进总线里的，所以它一定排在那些行后面——分诊器做完它们才轮到栅栏。
+     * The fence is enqueued on the bus, so it always comes after those lines — triage reaches it only after them.
      */
     private suspend fun drain(bus: Channel<BusItem>) {
         val ack = CompletableDeferred<Unit>()
@@ -430,12 +436,14 @@ class PiAgentChat @Inject constructor(
     }
 
     /**
-     * 分诊器：引擎总线的唯一消费者。
+     * Triager: the only consumer of the engine bus.
      *
-     * 引擎在两轮之间也会说话：后台子 Agent 跑完了，它把通知注入会话，主 Agent 随即写一段
-     * 总结。以前这些行没人读——下一轮开始时又被清掉，玩家只有重开才看得见。
+     * The engine also speaks between turns: when a background subagent finishes it injects a notice into the
+     * session, and the main agent then writes a summary. These lines used to go unread — and were cleared when
+     * the next turn started, so the player only saw them after a restart.
      *
-     * 现在总线的行只在这里读一次：轮内的进这一轮的口，轮外的进后台流。
+     * Now bus lines are read exactly once, here: in-turn ones go to this turn's channel, out-of-turn ones to
+     * the background stream.
      */
     private fun startDemuxer(bus: Channel<BusItem>) {
         demuxer?.cancel()
@@ -446,7 +454,7 @@ class PiAgentChat @Inject constructor(
                 when (item) {
                     is BusItem.Line -> route(item.text, backgroundAnswer, backgroundLedger)
                     is BusItem.Barrier -> {
-                        // 总线上还压着的行：轮子开之前先归位（它们是轮外的事）
+                        // Lines still queued on the bus: settle them before the turn starts (they are out-of-turn work)
                         while (true) {
                             val extra = bus.tryReceive().getOrNull() ?: break
                             if (extra is BusItem.Line) {
@@ -461,14 +469,16 @@ class PiAgentChat @Inject constructor(
     }
 
     /**
-     * 总线上一行：解析一次，然后按「轮内还是轮外」分家。
+     * One line on the bus: parse it once, then split it by whether it is in-turn or out-of-turn.
      *
-     * 轮内的事件进这一轮的口（这一轮的回答与账都在那儿记）；轮外的进后台流——玩家在
-     * 那一刻没有问，但引擎在说话（子 Agent 跑完了，主 Agent 接着讲），那也得看得见。
+     * In-turn events go to this turn's channel (its answer and accounting are recorded there); out-of-turn
+     * ones go to the background stream — the player was not asking at that moment, but the engine was
+     * speaking (a subagent finished, the main agent continues), and that has to be visible too.
      *
-     * 谁是谁：引擎一轮只跑一个，App 那一轮是「提示写出去之后的第一个引擎轮次」。
-     * 分诊器数着引擎轮次（每收尾一次加一），App 在提示写出去的那一刻记下自己排在第几个，
-     * 两者对上了，这一轮才是 App 的。对不上就是轮外——玩家的那段话照样看得见。
+     * Which is which: the engine runs one turn at a time, and the app's turn is "the first engine turn after
+     * the prompt is written out". Triage counts engine turns (incrementing each time one finishes); the app
+     * records at the moment it writes the prompt which turn it is queued as. When the two match, the turn is
+     * the app's. When they don't, it is out-of-turn — the player's words are still visible.
      */
     private fun route(
         line: String,
@@ -476,14 +486,14 @@ class PiAgentChat @Inject constructor(
         backgroundLedger: TurnLedger,
     ) {
         val obj = runCatching { JSONObject(line) }.getOrNull() ?: return
-        // 中止的回话：等它的人在那头拿
+        // The abort reply: whoever waits for it picks it up there
         if (obj.optString("type") == "response" && obj.optString("command") == "abort") {
             abortAck?.complete(Unit)
             return
         }
         val parsed = parse(obj)
         synchronized(routeLock) {
-            // 一个引擎轮次开始了：它是 App 的那一轮吗
+            // An engine turn started: is it the app's turn?
             if (parsed.turnStart && !engineTurnActive) {
                 engineTurnActive = true
                 engineTurnIsApp = appTurnIndex == engineSettleCount
@@ -505,7 +515,7 @@ class PiAgentChat @Inject constructor(
                     turn.events.trySend(EngineEvent.For(e))
                 }
             } else {
-                // 轮外：主 Agent 在没有玩家提问的时候写下的下文
+                // Out-of-turn: prose the main agent wrote with no player question
                 if (parsed.seen > backgroundLedger.context) {
                     backgroundLedger.context = parsed.seen
                     parsed.events.add(
@@ -519,7 +529,7 @@ class PiAgentChat @Inject constructor(
                     background.tryEmit(e)
                 }
             }
-            // 这一轮到此为止：App 的那一轮交给等它的人，轮外的收成一条消息
+            // End of this turn: hand the app's turn to whoever waits for it; fold an out-of-turn one into a message
             if (parsed.settled || parsed.failed) {
                 val wasAppTurn = engineTurnIsApp
                 val claim = wasAppTurn || appTurnIndex == engineSettleCount
@@ -532,7 +542,7 @@ class PiAgentChat @Inject constructor(
                     }
                 }
                 if (!wasAppTurn) {
-                    // 轮外那一轮写完了：它自己是一条消息
+                    // The out-of-turn response finished writing: it is a message of its own
                     background.tryEmit(
                         AgentEvent.FollowUp(backgroundAnswer.toString().trim(), backgroundLedger.tokens),
                     )
@@ -546,34 +556,34 @@ class PiAgentChat @Inject constructor(
         }
     }
 
-    /** 总线上一行解析出来的东西。 */
+    /** What one bus line parsed into. */
     private class Parsed {
         val events = ArrayList<AgentEvent>(2)
-        /** 这一轮到此为止。 */
+        /** This turn ends here. */
         var settled = false
-        /** 引擎报了这个命令失败：这一轮也该收尾（不然它等不到收尾的话）。 */
+        /** The engine reported this command as failed: this turn should finish too (otherwise it never gets its finish). */
         var failed = false
-        /** 这一行是一个引擎轮次里的东西（不是命令的回话）。 */
+        /** This line belongs to an engine turn (it is not a command reply). */
         var turnStart = false
-        /** 这一条消息看到的上下文占用（0 = 引擎没报）。 */
+        /** Context usage seen on this message (0 = the engine did not report it). */
         var seen = 0L
-        /** 这一条消息生成的 token。 */
+        /** Tokens generated by this message. */
         var output = 0L
-        /** 整轮那一条生成的 token。 */
+        /** Tokens generated by the whole-turn message. */
         var endOutput = 0L
     }
 
     /**
-     * 会话占了多少上下文：同一个口径的两个读数，取大的那个。
+     * How much context the session occupies: two readings of the same measure; take the larger.
      *
-     * [sessionTokens] 是读历史时引擎报的占用，这一轮自己看到的 [seen]（input + cacheRead +
-     * output）本来就把整段对话算在里面了——两个数相加是把会话数了两遍（读过历史再提问，
-     * 面板头部显示的是真实占用的两倍）。取大的那个：占用只涨不跌（引擎压缩旧轮次时会掉，
-     * 但那不值得在面板上抖一下）。
+     * [sessionTokens] is the usage the engine reported when history was read, and the [seen] value from this
+     * turn (input + cacheRead + output) already counts the whole conversation — adding the two counts the
+     * session twice (read history, then ask, and the panel header shows twice the real usage). Take the larger:
+     * usage only grows (it dips when the engine compacts old turns, but that is not worth a jump in the panel).
      */
     private fun occupancy(seen: Long): Long = maxOf(sessionTokens, seen)
 
-    /** 总线上一行 -> App 看得懂的事。解析只做一次：轮内轮外共用这一份。 */
+    /** Bus line -> something the app understands. Parsed only once: in-turn and out-of-turn share this result. */
     private fun parse(obj: JSONObject): Parsed {
         val p = Parsed()
         when (obj.optString("type")) {
@@ -605,8 +615,8 @@ class PiAgentChat @Inject constructor(
                         val delta = ev.optString("delta", "")
                         if (delta.isNotEmpty()) p.events.add(AgentEvent.TextDelta(delta))
                     }
-                    // 思考过程：模型自己想的那一段（不是回答）。它照样流出来，
-                    // 面板把它折起来——玩家想看就看，不想看就不占地方。
+                    // Reasoning: the part the model thinks to itself (not the answer). It still streams out,
+                    // and the panel folds it away — the player can look if they want, and it takes no space otherwise.
                     "thinking_delta" -> {
                         val delta = ev.optString("delta", "")
                         if (delta.isNotEmpty()) p.events.add(AgentEvent.ThinkingDelta(delta))
@@ -653,7 +663,7 @@ class PiAgentChat @Inject constructor(
             "message_end" -> {
                 p.turnStart = true
                 val message = obj.optJSONObject("message")
-                // 子 Agent 跑完了：引擎发来一条自己的消息，正文是那份通知
+                // Subagent finished: the engine sends a message of its own whose body is that notice
                 if (message != null &&
                     message.optString("role") == "custom" &&
                     message.optString("customType") == SubagentNotifications.MESSAGE_TYPE
@@ -664,7 +674,7 @@ class PiAgentChat @Inject constructor(
                 message?.optJSONObject("usage")?.let { usage ->
                     p.seen = usage.optLong("input") + usage.optLong("cacheRead") +
                         usage.optLong("output")
-                    // 这一条消息生成了多少：这一轮的回答要报自己的消耗
+                    // How much this message generated: this turn's answer reports its own usage
                     p.output = usage.optLong("output")
                 }
             }
@@ -732,12 +742,12 @@ class PiAgentChat @Inject constructor(
 
         val p = pb.start()
         val bus = Channel<BusItem>(capacity = Channel.UNLIMITED)
-        // 回话走自己那条通道（读历史时用），其余事件走事件总线：分开走，两边才不会
-        // 互相抢对方的行（读历史与跑一轮可以同时发生）。
+        // Replies take their own channel (used when reading history) and other events take the event bus: kept apart so the two never
+        // steal each other's lines (reading history and running a turn can happen at once).
         val replies = Channel<String>(capacity = Channel.UNLIMITED)
         rpcBus = replies
-        // 读引擎输出的两个线程：管道被拆的时候（进程被杀或重建）读会抛 IO 异常。
-        // 那是正常收场，不是错误——让它逃出去就是 App 进程自杀。
+        // The two threads reading engine output: when the pipe is torn down (process killed or rebuilt) a read throws an IOException.
+        // That is a normal ending, not an error — letting it escape would kill the app process.
         Thread({
             try {
                 p.inputStream.use { stream ->
@@ -767,19 +777,20 @@ class PiAgentChat @Inject constructor(
         process = p
         lineBus = bus
         builtFor = fingerprint
-        // 总线的行只它读：轮内的进这一轮的口，轮外的进后台流
+        // It alone reads the bus lines: in-turn ones go to this turn's channel, out-of-turn ones to the background stream
         startDemuxer(bus)
         return bus
     }
 
-    /** 这一行是我们自己问出去的那条命令的回话吗（请求号以 rpc- 开头）。 */
+    /** Is this line the reply to a command we sent (request ids start with rpc-)? */
     private fun isRpcReply(line: String): Boolean =
         runCatching { JSONObject(line).optString("id").startsWith("rpc-") }.getOrDefault(false)
 
     /**
-     * 往引擎写一条命令。
+     * Write a command to the engine.
      *
-     * 写锁：两条命令不许交错的半行。写向已经走了的进程会抛 IO 异常——记一笔，不当错误。
+     * Write lock: two commands must never interleave half a line. Writing to a process that is gone throws
+     * an IOException — log it, but do not treat it as an error.
      */
     private fun writeCommand(cmd: JSONObject) {
         val line = cmd.toString() + "\n"
@@ -812,7 +823,7 @@ class PiAgentChat @Inject constructor(
         lineBus = null
         rpcBus = null
         builtFor = null
-        abortPending = false   // 进程都没了，没有中止要等了
+        abortPending = false   // The process is gone, so there is no abort to wait for
         abortAck?.cancel()
         abortAck = null
         synchronized(routeLock) {

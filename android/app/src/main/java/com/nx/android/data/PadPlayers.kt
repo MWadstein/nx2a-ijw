@@ -6,19 +6,21 @@ import org.json.JSONObject
 import java.io.File
 
 /**
- * 谁玩谁：这个游戏里哪只手柄是几号玩家（**每个游戏一份**），存在一个文件里。
+ * Who plays whom: which controller is which player in this game (**one set per game**), stored in one file.
  *
- * 文件（`files/players/<title ID>.json`）而不是 SharedPreferences：指派是在游戏里改的（游戏的抽屉在
- * `:play` 进程里），而首页的手柄中心在主进程里——两个进程各有一份 SharedPreferences 的缓存，一边写另一边
- * 看不见（手柄中心的玩家徽章会显示旧的）。文件是两边都直接读的真相，与手柄档案
- * （`files/pads/profiles.json`）一个做法。
+ * A file (`files/players/<title ID>.json`) rather than SharedPreferences: assignments are changed in the game
+ * (the game's drawer is in the `:play` process), while the home page's controller center is in the main process—each
+ * process has its own SharedPreferences cache, so one process cannot see the other's writes (the controller center
+ * would show an old player badge). The file is the source of truth read directly by both sides, just like controller profiles
+ * (`files/pads/profiles.json`).
  *
- * 存的是手柄的指纹（不认设备 id）：拔了再插，指纹不变，还是那个玩家。
+ * It stores the controller's fingerprint (not the device ID): unplugging and reconnecting it leaves the fingerprint
+ * unchanged, so it is still the same player.
  */
 class PadPlayers(private val ctx: Context, private val titleId: String) {
 
     companion object {
-        /** 手柄中心的指派是全局一份（不按游戏分）；游戏抽屉的「谁玩谁」读写同一份 */
+        /** Controller-center assignments are global (not per game); the game drawer's "Who plays whom" reads and writes the same set */
         const val GLOBAL = "global"
     }
 
@@ -27,10 +29,10 @@ class PadPlayers(private val ctx: Context, private val titleId: String) {
         File(File(ctx.filesDir, PadPlayersStore.DIR), "${titleId.lowercase()}.json"),
     )
 
-    /** 读这个游戏的指派。 */
+    /** Read this game's assignments. */
     fun load(): PadAssignment {
         store.read()?.let { return it }
-        // 老的一份（在 SharedPreferences 里）：读出来搬进文件
+        // The old copy (in SharedPreferences): read it and migrate it into the file
         legacy()?.let { legacy ->
             save(legacy)
             return legacy
@@ -38,15 +40,15 @@ class PadPlayers(private val ctx: Context, private val titleId: String) {
         return PadAssignment()
     }
 
-    /** 写下这个游戏的指派。 */
+    /** Write this game's assignments. */
     fun save(a: PadAssignment) {
         store.write(a)
-        // 老的那份也跟着写（降级回去时它还在）
+        // Write the old copy too, so it is still there if we fall back
         val prefs = legacyPrefs()
         for (i in 1..4) prefs.edit().putString("players.${titleId.lowercase()}.$i", a.padOf(i - 1)).apply()
     }
 
-    /** 老的那一份（SharedPreferences）：只在文件还没有的时候用。 */
+    /** The old copy (SharedPreferences): used only when the file does not exist yet. */
     private fun legacy(): PadAssignment? {
         val prefs = legacyPrefs()
         val base = "players.${titleId.lowercase()}"
@@ -59,13 +61,13 @@ class PadPlayers(private val ctx: Context, private val titleId: String) {
 }
 
 /**
- * 指派的那个文件本身（纯文件读写，可在 JVM 上测）。
+ * The assignment file itself (pure file I/O, testable on the JVM).
  *
- * 格式：
+ * Format:
  * ```
  * { "schemaVersion": 1, "players": { "1": "<fingerprint>", "2": "", "3": "", "4": "" } }
  * ```
- * 读不出来（没有、坏了）就是没有指派：玩家 1 自动，别的空着。
+ * If it cannot be read (missing or corrupt), there are no assignments: player 1 is automatic and the others are empty.
  */
 class PadPlayersStore(private val file: File) {
 
@@ -74,7 +76,7 @@ class PadPlayersStore(private val file: File) {
         const val DIR = "players"
     }
 
-    /** 读出这个游戏的指派（没有或坏了就是 null）。 */
+    /** Read this game's assignments (null if missing or corrupt). */
     fun read(): PadAssignment? = runCatching {
         val slots = JSONObject(file.readText()).optJSONObject("players") ?: return@runCatching null
         PadAssignment(
@@ -85,7 +87,7 @@ class PadPlayersStore(private val file: File) {
         )
     }.getOrNull()
 
-    /** 写下这个游戏的指派（先写临时文件再改名，免得写到一半进程没了）。 */
+    /** Write this game's assignments (write a temporary file, then rename it, so a mid-write process death cannot corrupt it). */
     fun write(a: PadAssignment) {
         val slots = JSONObject()
         slots.put("1", a.p1); slots.put("2", a.p2); slots.put("3", a.p3); slots.put("4", a.p4)

@@ -7,12 +7,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 出厂字典：手柄的键怎么认。
+ * Default mapping dictionary: how controller buttons are recognized.
  *
- * 两个维度：**上报方式**（手柄的固件按位置报还是按印字报）与**模式**（玩家选的按位置/按印字）。
- * 按位置（扫描码）说话：游戏嘴里的 A/B/X/Y 指的就是 NS 手柄上的四个位置
- * （X 上、Y 左、A 右、B 下）。Android 给键起的名字（BUTTON_A、BUTTON_X…）每家手柄不一样，
- * 所以位置说了算，名字只是兜底。
+ * Two dimensions: **reporting method** (whether the controller's firmware reports by position or by printed label) and **mode** (the player's choice of position/label).
+ * Position (scan code) is authoritative: the A/B/X/Y mentioned by the game refer to the four positions on an NS controller
+ * (X up, Y left, A right, B down). Android's names for keys (BUTTON_A, BUTTON_X…) differ by controller,
+ * so position decides, with names used only as a fallback.
  */
 class PadMappingTest {
 
@@ -41,18 +41,18 @@ class PadMappingTest {
 
     @Test
     fun `the position wins over the key code's name`() {
-        // 任天堂的手柄把上面那颗叫 BUTTON_Y（keyCode 100），把左边那颗叫 BUTTON_X：
-        // 名字各家的手柄不一样，位置才是说了算的
+        // Nintendo controllers call the top button BUTTON_Y (keyCode 100) and the left one BUTTON_X:
+        // Names differ between vendors' controllers; position is what decides
         assertEquals("x", PadMapping.defaultTarget(PadMapping.Scan.NORTH, PadMapping.Key.BUTTON_Y))
         assertEquals("y", PadMapping.defaultTarget(PadMapping.Scan.WEST, PadMapping.Key.BUTTON_X))
-        // 通用键位表的手柄：名字与位置本来就对得上
+        // A controller with a generic key layout: name and position already line up
         assertEquals("x", PadMapping.defaultTarget(PadMapping.Scan.NORTH, PadMapping.Key.BUTTON_X))
         assertEquals("b", PadMapping.defaultTarget(PadMapping.Scan.SOUTH, PadMapping.Key.BUTTON_A))
     }
 
     @Test
     fun `by label the face buttons are the Xbox print`() {
-        // 按印字：手柄上印的 A/B/X/Y 是哪个游戏键（下 A、右 B、上 Y、左 X）
+        // By label: which game button the A/B/X/Y printed on the controller maps to (bottom A, right B, top Y, left X)
         assertEquals("a", PadMapping.defaultTarget(PadMapping.Scan.SOUTH, 0, labels = true))
         assertEquals("b", PadMapping.defaultTarget(PadMapping.Scan.EAST, 0, labels = true))
         assertEquals("y", PadMapping.defaultTarget(PadMapping.Scan.NORTH, 0, labels = true))
@@ -64,14 +64,14 @@ class PadMappingTest {
 
     @Test
     fun `a controller that reports by its print swaps the top and the left`() {
-        // 这种固件把「印着哪个字」编进代码里：印 X 的报 307、印 Y 的报 308。
-        // 按位置：上面那颗（308，印 Y）该是 NS 的 X —— 打印字的那张表对不上，要换过来。
+        // This firmware encodes which letter is printed into the code: the X-labeled one reports 307, the Y-labeled one reports 308.
+        // By position: the top button (308, labeled Y) should be NS's X — the label-based table does not match, so swap them.
         assertEquals("x", PadMapping.defaultTarget(PadMapping.Scan.WEST, 0, labels = false, printCoded = true))
         assertEquals("y", PadMapping.defaultTarget(PadMapping.Scan.NORTH, 0, labels = false, printCoded = true))
-        // 按印字：代码名就是印字，信它
+        // By label: the code name is the label, trust it
         assertEquals("x", PadMapping.defaultTarget(PadMapping.Scan.NORTH, 0, labels = true, printCoded = true))
         assertEquals("y", PadMapping.defaultTarget(PadMapping.Scan.WEST, 0, labels = true, printCoded = true))
-        // 右下那两颗两种固件一致
+        // The bottom-right two buttons agree across both firmwares
         assertEquals("a", PadMapping.defaultTarget(PadMapping.Scan.EAST, 0, labels = false, printCoded = true))
         assertEquals("b", PadMapping.defaultTarget(PadMapping.Scan.SOUTH, 0, labels = false, printCoded = true))
         assertEquals("b", PadMapping.defaultTarget(PadMapping.Scan.EAST, 0, labels = true, printCoded = true))
@@ -80,19 +80,19 @@ class PadMappingTest {
 
     @Test
     fun `the key code is the fallback when there is no scan code`() {
-        // 十字键没有扫描码：按 Android 的名字（那上面没有歧义）
+        // The D-pad has no scan codes: go by the Android names (no ambiguity there)
         assertEquals("up", PadMapping.defaultTarget(0, PadMapping.Key.DPAD_UP))
-        // 面键没有扫描码时也走按键码兜底：按位置与按印字各有一套
+        // Face buttons without scan codes also fall back to key codes: one set for by-position, one for by-label
         assertEquals("b", PadMapping.defaultTarget(0, PadMapping.Key.BUTTON_A))
         assertEquals("a", PadMapping.defaultTarget(0, PadMapping.Key.BUTTON_A, labels = true))
     }
 
     @Test
     fun `the key code fallback knows the reporting kind too`() {
-        // 按印字上报的：代码名就是印字，按印字时信它
+        // Reported by label: the code name is the label; trust it when going by label
         assertEquals("x", PadMapping.defaultTarget(0, PadMapping.Key.BUTTON_X, labels = true, printCoded = true))
         assertEquals("y", PadMapping.defaultTarget(0, PadMapping.Key.BUTTON_Y, labels = true, printCoded = true))
-        // 按位置时：印 X 的那颗在左边，NS 的左边是 Y
+        // By position: the X-labeled one is on the left, and NS's left is Y
         assertEquals("y", PadMapping.defaultTarget(0, PadMapping.Key.BUTTON_X, labels = false, printCoded = true))
         assertEquals("x", PadMapping.defaultTarget(0, PadMapping.Key.BUTTON_Y, labels = false, printCoded = true))
     }

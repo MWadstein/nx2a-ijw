@@ -3,29 +3,30 @@ package com.nx.android.agent
 import org.json.JSONObject
 
 /**
- * 一份用量：token 的四个分项与花了多少钱。
+ * One usage record: the four token components and what it cost.
  *
- * 数字全是引擎写的——它给每一条回答记一份 `usage`，App 只做加法，不自己估。
+ * All numbers come from the engine—it records a `usage` entry for each response; the App only adds
+ * them up and never estimates them itself.
  */
 data class AgentTokenUsage(
-    /** 送进去的（没命中缓存的那部分）。 */
+    /** Sent in (the portion not served from cache). */
     val input: Long = 0L,
-    /** 生成出来的。 */
+    /** Generated. */
     val output: Long = 0L,
-    /** 从缓存里读回来的。 */
+    /** Read back from cache. */
     val cacheRead: Long = 0L,
-    /** 写进缓存的。 */
+    /** Written to cache. */
     val cacheWrite: Long = 0L,
-    /** 花了多少钱（美元）。没有价目的模型那里是 0。 */
+    /** Cost in US dollars. Models without pricing report 0. */
     val cost: Double = 0.0,
 ) {
-    /** 四个分项加起来：token 的总数。 */
+    /** Sum of the four components: total tokens. */
     val total: Long get() = input + output + cacheRead + cacheWrite
 
-    /** 什么也没花。 */
+    /** Nothing was spent. */
     val empty: Boolean get() = total == 0L && cost == 0.0
 
-    /** 两份加起来——App 唯一做的算术。 */
+    /** Add two records—the only arithmetic the App does. */
     operator fun plus(other: AgentTokenUsage) = AgentTokenUsage(
         input = input + other.input,
         output = output + other.output,
@@ -36,9 +37,10 @@ data class AgentTokenUsage(
 }
 
 /**
- * 引擎给一条回答记的用量：四个分项与成本。
+ * Usage recorded by the engine for one response: the four components and cost.
  *
- * 成本在 `cost.total` 里（引擎按各家的价目算的）；没有价目的模型那里是 0。
+ * Cost is in `cost.total` (calculated by the engine using each provider's pricing); models without
+ * pricing report 0.
  */
 fun tokenUsageOf(usage: JSONObject?): AgentTokenUsage {
     if (usage == null) return AgentTokenUsage()
@@ -52,9 +54,10 @@ fun tokenUsageOf(usage: JSONObject?): AgentTokenUsage {
 }
 
 /**
- * 引擎报的那本账（`get_session_stats` 的 `data`）：全会话聚合的用量与成本。
+ * The engine's ledger (`get_session_stats`'s `data`): aggregate usage and cost for the whole session.
  *
- * 那是引擎自己记的账，含已被压缩掉的历史——App 重开一次也不会少算。
+ * This is the engine's own accounting and includes history that has already been compacted—restarting
+ * the App does not lose any of it.
  */
 fun sessionUsageOf(data: JSONObject?): AgentTokenUsage {
     if (data == null) return AgentTokenUsage()
@@ -69,9 +72,9 @@ fun sessionUsageOf(data: JSONObject?): AgentTokenUsage {
 }
 
 /**
- * 一次运行自己的那些回答的用量：它们各自的 `usage` 加起来。
+ * Usage for one run's own responses: the sum of each response's `usage`.
  *
- * 只有回答带用量——工具结果与用户消息不带。
+ * Only responses carry usage—tool results and user messages do not.
  */
 fun usageOfMessages(messages: List<JSONObject>): AgentTokenUsage =
     messages.fold(AgentTokenUsage()) { acc, message ->
@@ -80,10 +83,10 @@ fun usageOfMessages(messages: List<JSONObject>): AgentTokenUsage =
     }
 
 /**
- * 正在跑的那一次到目前为止的用量：尾巴里「最后一条 user 消息之后」的那些回答。
+ * Usage so far for the active run: the responses in the tail after the last user message.
  *
- * 尾巴只有最后一段（最后 200 条 / 128 KB），所以这是它已经写下那部分的量——跑完再读一次
- * 就是全的。
+ * The tail contains only the last segment (last 200 entries / 128 KB), so this is the amount recorded
+ * so far—read it again after the run finishes to get the complete total.
  */
 fun usageOfRunning(messages: List<JSONObject>): AgentTokenUsage {
     var start = 0

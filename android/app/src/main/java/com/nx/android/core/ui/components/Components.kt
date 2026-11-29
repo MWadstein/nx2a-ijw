@@ -167,7 +167,7 @@ fun PickRow(label: String, options: List<Pair<String, String>>, current: String?
             fallback: String, hint: String? = null) {
     var open by remember { mutableStateOf(false) }
     var hintOpen by remember { mutableStateOf(false) }
-    // 现在的值不在选项里（驱动被删了、包里的文件没了）：显示它最后的名字，别把整条路径摊出来
+    // The current value is not among the options (the driver was removed or the packaged file is gone): show its last name, not the whole path.
     val shown = options.firstOrNull { it.first == current }?.second
         ?: current?.substringAfterLast('/')?.takeIf { it.isNotEmpty() }
         ?: fallback
@@ -175,7 +175,7 @@ fun PickRow(label: String, options: List<Pair<String, String>>, current: String?
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.width(90.dp))
             Box {
-                // 按钮定宽：箭头钉在右端，两个字段的箭头排成一列（值的长度不再影响它的位置）
+                // Fixed-width buttons: arrows stay pinned to the right and line up across both fields, regardless of value length.
                 QuietButton(shown, onClick = { open = !open },
                     modifier = Modifier.width(200.dp),
                     trailing = { Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.size(18.dp)) })

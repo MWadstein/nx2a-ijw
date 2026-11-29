@@ -15,7 +15,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.file.Files
 
-/** 性能 HUD 的算术与渲染：帧率的差分、帧时间、温度的分档与单位、充电时的功耗行 */
+/** Performance HUD arithmetic and rendering: frame-rate delta, frame time, temperature tiers and units, and the power row while charging */
 class HudRenderTest {
 
     private fun host(game: Long, gen: Long, spanNs: Long, spans: Long) = HostSample(game, gen, spanNs, spans, 16_666_667)

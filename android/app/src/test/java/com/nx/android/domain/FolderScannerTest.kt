@@ -69,7 +69,8 @@ class FolderScannerTest {
     }
 
     /**
-     * 包读的是工作区里的游戏文件（移植时没有复制一份进包）：那个文件夹没了，游戏就跑不起来。
+     * The pack reads the game files in the workspace (porting did not copy a set into the pack): if that folder is
+     * gone, the game will not run.
      */
     @Test
     fun `a pack that reads its files from the work folder needs that folder`() {
@@ -95,7 +96,7 @@ class FolderScannerTest {
         out.deleteRecursively(); work.deleteRecursively()
     }
 
-    /** 老的数据包自带 RomFS：没有这一项，删工作区不影响它 */
+    /** Old packs carry their own RomFS: without that entry, deleting the workspace does not affect them */
     @Test
     fun `an old pack carries its own files`() {
         val out = tmpDir()
@@ -111,8 +112,9 @@ class FolderScannerTest {
     }
 
     /**
-     * 新格式的包（清单没有 host 字段）：运行库在统一目录里，可跑与否由目录侧的构建标记说了算——
-     * 标记在且接口版本对得上就能跑（启动零拷贝）；标记没了或对不上就是「需要重建」。
+     * New-format packs (the manifest has no host field): the runtime lives in a shared directory, and whether the
+     * pack can run is decided by the build marker on the directory side — marker present and API version matching
+     * means it can run (zero-copy launch); marker gone or mismatched means "needs rebuilding".
      */
     @Test
     fun `a new-format pack runs on the runtime folder's build marker`() {
@@ -123,13 +125,13 @@ class FolderScannerTest {
         File(pack, "nx2a-data.json").writeText(
             """{"title_id":"0100000000010000","player_api_revision":${PlayerApiRevision.CURRENT}}""")
 
-        // 目录里还没有运行库：不能跑，需要重建（也不是只有清单的空壳——新格式以目录为准）
+        // No runtime in the directory yet: cannot run, needs rebuild (nor is it an empty shell with only a manifest — the new format goes by the directory)
         var p = LibraryFileScanner.outIndex(out, runtimes)["0100000000010000"]!!
         assertFalse(p.runnable)
         assertTrue(p.needsRuntimeUpdate)
         assertFalse(p.hasHost)
 
-        // 目录里一份标记对得上的完整运行库：能跑
+        // A complete runtime in the directory whose markers match: it can run
         val dir = File(runtimes, "0100000000010000")
         dir.mkdirs()
         File(dir, "libdmplay.so").writeText("ELF")
@@ -143,7 +145,7 @@ class FolderScannerTest {
         assertFalse(p.needsRuntimeUpdate)
         assertTrue(p.hasHost)
 
-        // 接口版本对不上（app 升级了）：要重建
+        // Interface version mismatch (the app was upgraded): rebuild required
         File(dir, "build.json").writeText(
             """{"player_api_revision":${PlayerApiRevision.CURRENT - 1},"profile_h":"","no_lsfg":false}""")
         p = LibraryFileScanner.outIndex(out, runtimes)["0100000000010000"]!!
@@ -212,7 +214,7 @@ class FolderScannerTest {
         out.deleteRecursively()
     }
 
-    /** 多个卷：每个卷各扫一遍；同一个 title 在两个卷上都有时，私有目录那份说了算 */
+    /** Multiple volumes: each volume is scanned; when the same title is on two volumes, the private-directory copy wins */
     @Test
     fun `every volume is indexed and the private one wins`() {
         val private = tmpDir()
@@ -230,7 +232,7 @@ class FolderScannerTest {
 
         val byTitle = HashMap<String, Ported>()
         byTitle.putAll(LibraryFileScanner.outIndex(card))
-        byTitle.putAll(LibraryFileScanner.outIndex(private))   // 私有目录后扫：它优先
+        byTitle.putAll(LibraryFileScanner.outIndex(private))   // The private directory is scanned last: it wins
 
         assertEquals(2, byTitle.size)
         assertEquals("The private one", byTitle["0100000000010000"]!!.name)
@@ -239,7 +241,7 @@ class FolderScannerTest {
         assertEquals("Only on the card", byTitle["0100000000020000"]!!.name)
     }
 
-    /** 卡不在时，那个卷的路径还记得，但卷的根不在了——删游戏时要说实话 */
+    /** When the card is gone the volume's path is still remembered but the volume root is not there — deleting a game must say so honestly */
     @Test
     fun `the volume root of a path on a card is the card itself`() {
         assertEquals(File("/storage/FB9A-DC19"),
@@ -247,7 +249,7 @@ class FolderScannerTest {
         assertNull(LibraryFileScanner.volumeRootOf(File("/data/user/0/com.nx.android/files/ports/Game-data")))
     }
 
-    /** 清单里的 title ID：宿主没了也要认（删包时那个包可能已经缺了宿主） */
+    /** The title ID in the manifest: recognise it even without a host (when deleting a pack the host may already be missing) */
     @Test
     fun `the manifest's title id is read without the host`() {
         val out = tmpDir()
@@ -259,7 +261,7 @@ class FolderScannerTest {
         out.deleteRecursively()
     }
 
-    /** 工作区：移植器按 title ID 建的目录，名字就是身份 */
+    /** Workspace: a directory the porter created by title ID; the name is the identity */
     @Test
     fun `the work folders are indexed by the title id in their name`() {
         val work = tmpDir()
@@ -273,19 +275,20 @@ class FolderScannerTest {
         work.deleteRecursively()
     }
 
-    /** 不是移植器建的目录不算工作区 */
+    /** A directory the porter did not create is not a workspace */
     @Test
     fun `only the porter's own folders are work folders`() {
         assertEquals("010078D000F88000", GameIdentity.titleIdInWork("010078D000F88000_build"))
         assertNull(GameIdentity.titleIdInWork("tmp"))
         assertNull(GameIdentity.titleIdInWork("010078D000F8800_build"))
         assertNull(GameIdentity.titleIdInWork("Hades_build"))
-        // 没有工作区目录时，索引是空的
+        // With no workspace directory the index is empty
         assertTrue(LibraryFileScanner.workIndex(File(tmpDir(), "nothing")).isEmpty())
     }
 
     /**
-     * 一次构建的时间窗里只有它自己的工作区：后来那次构建的工作区不算（mtime 在窗外）。
+     * Within one build's time window only its own workspace counts: a later build's workspace does not (its mtime is
+     * outside the window).
      */
     @Test
     fun `the workspace of a build is the one written in that build's time window`() {
@@ -293,11 +296,11 @@ class FolderScannerTest {
         val mine = File(work, "010078D000F88000_build").apply { mkdirs() }
         val later = File(work, "0100B99019412000_build").apply { mkdirs() }
         val t0 = 1_700_000_000_000L
-        mine.setLastModified(t0 + 10_000)          // 构建期间写的
-        later.setLastModified(t0 + 500_000)        // 后来那次构建写的
+        mine.setLastModified(t0 + 10_000)          // Written during the build
+        later.setLastModified(t0 + 500_000)        // Written by the later build
 
         assertEquals("010078D000F88000", LibraryFileScanner.workFolderIn(work, t0, t0 + 60_000))
-        // 窗外的工作区不算：那次构建什么都没留下
+        // A workspace outside the window does not count: that build left nothing behind
         assertNull(LibraryFileScanner.workFolderIn(work, t0 + 200_000, t0 + 400_000))
         work.deleteRecursively()
     }

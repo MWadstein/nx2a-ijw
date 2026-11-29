@@ -103,7 +103,7 @@ class AgentModelProbeTest {
 
     @Test
     fun anEndpointThatCannotBeReachedIsANetworkProblem() {
-        // 端口上没有东西听：连不上，不是端点不认
+        // Nothing is listening on the port: this is a connection failure, not a rejection by the endpoint
         val outcome = AgentModelProbe.models("http://127.0.0.1:1/v1", "sk-test")
 
         assertTrue(outcome is AgentModelProbe.Outcome.Failed)
@@ -112,7 +112,7 @@ class AgentModelProbeTest {
 
     @Test
     fun theCleartextRefusalIsItsOwnThing() {
-        // 系统拦下明文 http 时的说法：不是网络不通，是端点得用 https
+        // The system's message when blocking cleartext HTTP: the network is not unavailable; the endpoint must use HTTPS
         val blocked = java.io.IOException("Cleartext HTTP traffic to 127.0.0.1 not permitted")
 
         assertTrue(blocked.message!!.contains("Cleartext", ignoreCase = true))

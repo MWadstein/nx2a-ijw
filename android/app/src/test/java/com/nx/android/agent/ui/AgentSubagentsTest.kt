@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * 结果的预览：带围栏的回答给出围栏里的字，不给出围栏本身。
+ * Result preview: a fenced answer shows the text inside the fences, not the fences themselves.
  */
 class AgentSubagentsTest {
 

@@ -50,10 +50,10 @@ import com.nx.android.core.ui.components.QuietButton
 import com.nx.android.core.ui.theme.NxPalette
 import java.io.File
 
-/** 选择模式：选一个文件，或选一个目录 */
+/** Selection mode: choose one file or one directory */
 enum class PickerMode { FILE, DIR }
 
-/** 一次文件/目录选择请求：模式、后缀白名单、起始目录、标题与结果回调 */
+/** One file/directory selection request: mode, extension allowlist, starting directory, title, and result callback */
 data class PickerRequest(
     val mode: PickerMode,
     val extensions: Set<String>,
@@ -66,25 +66,27 @@ data class PickerRequest(
 private data class PickerEntry(val file: File, val isDirectory: Boolean, val actionable: Boolean)
 
 /**
- * 内置文件管理器（移植自 nixport 的 FilePickerScreen）：自绘的文件浏览界面，不依赖
- * 系统文件选择器组件——PRC ROM 的文件栈对 SAF 支持参差，这里用 java.io 直读（全文件访问已在手）。
+ * Built-in file manager (ported from nixport's FilePickerScreen): a custom-drawn file browser that does not depend on
+ * the system file-picker component—SAF support in the PRC ROM's file stack is uneven, so this reads directly with java.io
+ * (full file access is already available).
  *
- * 存储卷（内部存储 / SD 卡）从顶栏右侧的下拉切换——比 DocumentsUI 的侧栏少一层导航。
- * 当前位置在确认按钮返回：浏览中它是一个目录；选定文件后它就是那个文件，网格继续显示
- * 所在目录，用户随时可以改主意。
+ * Storage volumes (internal storage / SD card) are switched from a dropdown on the right of the top bar—one less
+ * navigation layer than DocumentsUI's sidebar.
+ * The current location is returned by the confirm button: while browsing it is a directory; after selecting a file it is
+ * that file, while the grid keeps showing its containing directory so the user can change their mind at any time.
  */
 @Composable
 fun FilePickerScreen(req: PickerRequest, volumes: List<Pair<String, File>>,
                      onPicked: (File) -> Unit, onCancel: () -> Unit) {
     var current by remember(req, volumes) { mutableStateOf(nearestExisting(req.initial, volumes)) }
     val currentIsDir = remember(current) { current.isDirectory }
-    // 选中的文件仍留在它所在目录的列表里，用户可以改主意
+    // The selected file stays in the list for its directory so the user can change their mind
     val browsed = remember(current, currentIsDir) {
         if (currentIsDir) current else current.parentFile ?: current
     }
     val children = remember(browsed) { browsed.listFiles()?.toList().orEmpty() }
     val entries = remember(children, req.mode, req.extensions) { buildEntries(children, req.mode, req.extensions) }
-    // 当前所在的卷；在卷根时上一级不可用（卷切换走顶栏）
+    // The current volume; going up is unavailable at the volume root (volume switching uses the top bar)
     val currentVolume = volumes.firstOrNull {
         current.path == it.second.path || current.path.startsWith(it.second.path + "/")
     }
@@ -145,7 +147,7 @@ private fun PickerEmpty(text: String) {
     }
 }
 
-/** 顶栏：上一级、标题与当前路径；右侧是存储卷切换（多于一卷才出现） */
+/** Top bar: go up, title, and current path; storage-volume switching on the right (shown only when there is more than one volume) */
 @Composable
 private fun PickerTopBar(title: String, current: File, volumes: List<Pair<String, File>>,
                           onUp: () -> Unit, onVolume: (File) -> Unit) {
@@ -284,7 +286,7 @@ private fun matchesExtension(name: String, extensions: Set<String>): Boolean {
     return extensions.any { lower.endsWith("." + it.trim().removePrefix(".").lowercase()) }
 }
 
-/** 起始目录不存在时，退到最近可用的祖先；一路都不可用就从第一个卷开始 */
+/** If the starting directory does not exist, fall back to the nearest available ancestor; if none is available, start from the first volume */
 internal fun nearestExisting(dir: File?, volumes: List<Pair<String, File>>): File {
     val roots = volumes.map { it.second }
     var f = dir

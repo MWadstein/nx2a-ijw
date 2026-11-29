@@ -30,27 +30,27 @@ import com.nx.android.R
 import com.nx.android.core.ui.theme.NxPalette
 
 /**
- * 设置页的行：一行一个设置项。
+ * A settings-page row: one setting per row.
  *
- * 这一套行是设置页唯一的形状来源 —— 每一行都是「标题 + 说明（如果有）+ 当前值或动作」。
- * 行本身不含状态：值从哪儿来、点了做什么，由调用方给（设置的状态住在 App 的状态对象里，
- * 见 `appstate/`），所以这些行既能在设置页用，也能在别处用。
+ * These rows are the settings page's only source of form — each row is a "title + description (if any) + current value or action".
+ * A row has no state of its own: the caller supplies where the value comes from and what a tap does
+ * (settings state lives in the app's state object; see `appstate/`), so these rows work both in the settings page and elsewhere.
  *
- * 四种可改的方式，就是四种行：
+ * The four editable forms map to four row types:
  *
- *  - [InfoRow]：只读的一行（状态、路径、版本号）。[onClick] 给上时整行可点。
- *  - [ChoiceRow]：取值在固定的几个之间轮转 —— 左右箭头，或者直接点那个值。
- *  - [SwitchRow]：开 / 关两态。
- *  - [ActionRow]：点一下就去做一件事（打开选择器、打开另一个页面）。
+ *  - [InfoRow]: a read-only row (status, path, version number). The whole row is clickable when [onClick] is provided.
+ *  - [ChoiceRow]: cycles through a fixed set of values — left and right arrows, or tap the value directly.
+ *  - [SwitchRow]: on/off.
+ *  - [ActionRow]: tapping performs an action (opens a picker or another page).
  *
- * 另有两行不是设置项，是排版：[NoteRow] 是一行说明，[SubtitleRow] 是小标题。
+ * Two other rows are for layout rather than settings: [NoteRow] is a note, and [SubtitleRow] is a subheading.
  */
 
 /**
- * 只读的一行：标题、它的说明（如果有）、它的当前值（如果有）。
+ * A read-only row: title, its description (if any), and its current value (if any).
  *
- * [leading] 放状态点或进度圈（行的最左边），[trailing] 放这一行自己的动作（最右边）。
- * [onClick] 给上时整行可点，当前的值也标成可点的样子（品牌色 + 下划线）。
+ * [leading] holds a status dot or progress ring (far left of the row), and [trailing] holds this row's action (far right).
+ * When [onClick] is provided, the whole row is clickable and the current value also looks clickable (brand color + underline).
  */
 @Composable
 fun InfoRow(
@@ -87,7 +87,7 @@ fun InfoRow(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.End,
-                // 可点的那一行：下划线告诉玩家它点得开
+                // The clickable row: the underline tells the player it can be tapped.
                 textDecoration = if (onClick != null) TextDecoration.Underline else null,
             )
         }
@@ -99,9 +99,9 @@ fun InfoRow(
 }
 
 /**
- * 取值在固定的几个之间轮转的一行：左边一个箭头、右边一个箭头，中间是当前的值。
+ * A row that cycles through a fixed set of values: an arrow on the left, an arrow on the right, and the current value in the middle.
  *
- * 点中间那个值等于点右边的箭头（往前走一档）。取值由调用方给（[step] 算得出下一个）。
+ * Tapping the middle value is the same as tapping the right arrow (move one step forward). The caller supplies the values ([step] computes the next one).
  */
 @Composable
 fun ChoiceRow(
@@ -139,7 +139,7 @@ fun ChoiceRow(
     }
 }
 
-/** 开 / 关两态的一行：右边写着当前是哪一态，点一下就翻面。 */
+/** An on/off row: the right side shows the current state, and tapping toggles it. */
 @Composable
 fun SwitchRow(
     title: String,
@@ -171,7 +171,7 @@ fun SwitchRow(
     }
 }
 
-/** 动作的一行：标题是这件事的名字，右边是按钮（按钮上写动词）。 */
+/** An action row: the title names the action, and a button on the right performs it (the button contains a verb). */
 @Composable
 fun ActionRow(
     title: String,
@@ -199,7 +199,7 @@ fun ActionRow(
     }
 }
 
-/** 一行说明：把这一区该怎么用说清楚（不是设置项本身）。 */
+/** A note row: explains how to use this section (not a setting itself). */
 @Composable
 fun NoteRow(text: String) {
     Text(
@@ -210,7 +210,7 @@ fun NoteRow(text: String) {
     )
 }
 
-/** 小标题：一区里再分几块时用。 */
+/** A subheading: used to divide a section into smaller groups. */
 @Composable
 fun SubtitleRow(text: String) {
     Text(
@@ -221,7 +221,7 @@ fun SubtitleRow(text: String) {
     )
 }
 
-/** 轮转的一步：左边一档 / 右边一档，走到头就绕回另一头。 */
+/** One step in a cycle: one step left / one step right, wrapping around at either end. */
 @Composable
 private fun Step(icon: ImageVector, onClick: () -> Unit) {
     Icon(
@@ -237,9 +237,9 @@ private fun Step(icon: ImageVector, onClick: () -> Unit) {
 }
 
 /**
- * 在几个取值之间轮转一步：[delta] 是 -1（往前）还是 +1（往后）。
+ * Move one step through a set of values: [delta] is either -1 (backward) or +1 (forward).
  *
- * 当前的值不在 [options] 里（被删掉了、改了）时，从头一个开始。
+ * If the current value is not in [options] (it was removed or changed), start at the first one.
  */
 fun <T> step(options: List<T>, current: T, delta: Int): T {
     val i = options.indexOf(current)

@@ -29,7 +29,7 @@ class LibraryOperationCoordinator @Inject constructor(
     }
 
     fun remove(entry: GameEntry): GameCleanup.Result = synchronized(moving) {
-        // 导入的游戏：那个文件夹是玩家的文件，删它等于替玩家删东西 —— 只忘路径
+        // Imported game: that folder belongs to the player; deleting it would delete their files—only forget the path.
         if (entry.isImported) return@synchronized removeImported(entry)
         removalBlockedLocked(entry)?.let { return@synchronized GameCleanup.Result(it) }
         val plan = planRemoval(entry)
@@ -46,9 +46,9 @@ class LibraryOperationCoordinator @Inject constructor(
     }
 
     /**
-     * 移出一个导入的游戏：只忘掉那个路径。
+     * Remove an imported game: only forget its path.
      *
-     * 那个文件夹是玩家的文件（可能在卡上），App 不删它、也不碰它 —— 它只是不再出现在库里。
+     * That folder belongs to the player (and may be on a card); the App neither deletes nor touches it—it simply no longer appears in the library.
      */
     fun removeImported(entry: GameEntry): GameCleanup.Result = synchronized(moving) {
         removalBlockedLocked(entry)?.let { return@synchronized GameCleanup.Result(it) }
@@ -61,7 +61,7 @@ class LibraryOperationCoordinator @Inject constructor(
         removalBlockedLocked(entry)?.let { return@synchronized GameCleanup.Result(it) }
         val plan = planCache(entry)
         removalBlockedLocked(entry)?.let { return@synchronized GameCleanup.Result(it) }
-        // 数据包读的是工作区里的 RomFS：单独删工作区，游戏就跑不起来了（要删就整个删）
+        // The data package reads RomFS from the workspace: deleting the workspace alone would break the game (delete everything together).
         if (plan.workspaceInUse) return@synchronized GameCleanup.Result(GameCleanup.Outcome.WORKSPACE_IN_USE)
         val deleted = GameCleanupFiles.delete(plan)
         GameCleanup.Result(
@@ -89,22 +89,22 @@ class LibraryOperationCoordinator @Inject constructor(
 
     fun moveBlocked(entry: GameEntry): GameCleanup.Outcome? = moveBlocked(entry, includeMoving = true)
 
-    /** 导出一个完成的移植：一个文件夹（数据包 + 散装的游戏文件） */
+    /** Export a completed port: one folder (data package + loose game files). */
     fun exportPack(entry: GameEntry, targetDir: File, onProgress: (PortablePack.Progress) -> Unit): PortablePack.Result =
         repository.exportPack(entry, targetDir, onProgress)
 
-    /** 登记一个导入的文件夹（路径就是它的身份） */
+    /** Register an imported folder (its path is its identity). */
     fun registerImported(dir: File, validation: PortablePack.Validation): PortablePack.Imported? =
         repository.registerImported(dir, validation)
 
-    /** 忘掉一个导入的文件夹（文件留在原地） */
+    /** Forget an imported folder (leave the files in place). */
     fun forgetImported(path: String) = repository.forgetImported(path)
 
     fun planRemoval(entry: GameEntry): GameCleanup.Plan {
         val packs = repository.packsOf(entry)
         val workspace = entry.work ?: repository.existingWorkspace(entry.titleId)
         val partials = if (port.running) emptyList() else repository.partialPacks()
-        // 统一目录里那份运行库是唯一正本：删游戏不删它，它就成了永久孤儿（清构建缓存不删它——那是能再生的东西之外的正本）
+        // The runtime in the shared directory is the canonical copy: deleting a game without deleting it leaves a permanent orphan (clearing the build cache does not delete it—it is the canonical copy outside the regenerable data).
         val runtime = repository.runtimeDir(entry.titleId)
         return GameCleanup.plan(entry.titleId, packs, workspace, partials, runtime = runtime)
     }
@@ -116,8 +116,8 @@ class LibraryOperationCoordinator @Inject constructor(
     }
 
     /**
-     * 数据包读的是工作区里的 RomFS（移植时没有复制一份进包，省一份游戏的体积）：
-     * 那个文件夹是游戏的一部分，不能单独删。
+     * The data package reads RomFS from the workspace (porting does not copy it into the package, saving the size of a copy of the game):
+     * that folder is part of the game and cannot be deleted separately.
      */
     private fun workspaceInUse(entry: GameEntry, workspace: File?): Boolean {
         if (workspace == null) return false

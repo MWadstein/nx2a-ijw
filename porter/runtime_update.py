@@ -66,7 +66,7 @@ def embed_profile(pack: Path, title_id: str, profile_dir: Path) -> bool:
     try:
         target.mkdir(parents=True, exist_ok=True)
         for src in sorted(profile_dir.iterdir()):
-            if not src.is_file(): continue   # 子目录不属于档案本身
+            if not src.is_file(): continue   # Subdirectories are not part of the profile itself.
             pending = target / (src.name + '.part')
             with src.open('rb') as f, pending.open('wb') as dst:
                 shutil.copyfileobj(f, dst)
@@ -133,12 +133,12 @@ def find_profile(pack, title_id, expected, allow_drift=False):
         if first is None: first = (candidate, fingerprint)
         if expected is None or fingerprint == expected: return candidate, fingerprint, True
     if allow_drift and first is not None:
-        # 没有一份对得上，但玩家让 App 用当前档案继续：这份就是这个游戏现在在用的档案
-        # （完整重新移植用的也是它），重建出来的运行库与重移植是同一个东西。
-        # 导入层的那份优先：完整重移植用的就是它（pipeline.sync_profile 把导入的档案拷进 dm/games），
-        # 而包里那份是上一次重建用过的快照，可能已经旧了。档案改了而包里那份没跟着改时，重建出来的
-        # 运行库就少了那份改动（OCTOPATH TRAVELER II 的区域上限 game_args 就在 game.tsv 里：
-        # 少了它，游戏在 nninitStartup 里要 62 GB 的引擎区域，手机的别名区域给不了，直接崩）。
+        # Nothing matches, but the player chose to continue with the current profile: this is the profile the game now uses.
+        # (A full re-port uses it too); a rebuilt runtime and a re-port are the same thing.
+        # The import layer takes priority: a full re-port uses it (pipeline.sync_profile copies the imported profile into dm/games),
+        # while the package copy is a snapshot from the previous rebuild and may already be stale. If the profile changes but the package copy does not, the rebuilt runtime
+        # loses those changes (OCTOPATH TRAVELER II's regional limit game_args is in game.tsv:
+        # without it, the game requests a 62 GB engine region in nninitStartup, the phone's alias region cannot provide it, and the game crashes immediately).
         layer = profiles_layer.layer_dir() / title_id
         layer_fingerprint = profile_fingerprint(layer)
         if layer_fingerprint is not None: return layer, layer_fingerprint, True

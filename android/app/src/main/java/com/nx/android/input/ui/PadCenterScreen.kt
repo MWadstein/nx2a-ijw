@@ -72,13 +72,13 @@ import com.nx.android.input.PadTestState
 import kotlin.math.min
 
 /**
- * 手柄中心：接在手机上的物理手柄看得见、摸得着。
+ * Gamepad centre: physical pads connected to the phone, visible and touchable.
  *
- * 布局：左边是手柄的列表，右边是它此刻的样子（按键、摇杆、扳机），
- * 改键在左边那个按钮后面（另开一页）。
+ * Layout: the pad list on the left, what it looks like right now on the right (buttons, sticks, triggers),
+ * remapping behind the button on the left (a separate page).
  *
- * 开着的时候游戏照常跑，但手柄的输入静音（进不了游戏）—— 面板上显示的正是被静音的那些输入。
- * 面板是 App 自己的 Compose 覆盖层，不是宿主的暂停菜单。
+ * While it is open the game keeps running, but pad input is muted (it does not reach the game) — and the panel shows exactly those muted inputs.
+ * The panel is the app's own Compose overlay, not the host's pause menu.
  */
 @Composable
 fun PadCenterScreen(
@@ -93,12 +93,12 @@ fun PadCenterScreen(
     val vibrate: (GamepadScan.Info) -> Unit = onVibrate ?: { info -> vibratePad(context, info) }
     val states by PadTestInput.states.collectAsState()
 
-    // 面板开着的时候才看手柄的输入；关掉就放手
+    // Watch pad input only while the panel is open; let go when it closes
     DisposableEffect(Unit) {
         PadTestInput.start()
         onDispose { PadTestInput.stop() }
     }
-    // 面板开着的时候重扫一遍：列表可能落后于系统（手柄刚重连，设备 id 变了）
+    // Rescan while the panel is open: the list may lag behind the system (a pad just reconnected and the device id changed)
     LaunchedEffect(Unit) { GamepadScan.refreshNow(context) }
     LaunchedEffect(devices) { controller.devicesChanged(devices) }
 
@@ -113,7 +113,7 @@ fun PadCenterScreen(
     ) {
         val compact = maxWidth < 760.dp
         val sidePadding = if (maxWidth < 600.dp) 14.dp else 28.dp
-        // 左边的列表往左贴一点：右边那块示波面板是固定尺寸的（面键的菱形、摇杆盘），得留地方
+        // Nudge the left-hand list leftward: the readout panel on the right has a fixed size (face-button diamond, stick dial), so it needs room
         val startPadding = if (maxWidth < 600.dp) 4.dp else 16.dp
         Column(
             Modifier.fillMaxSize().padding(start = startPadding, end = sidePadding).widthIn(max = 1040.dp)
@@ -156,7 +156,7 @@ fun PadCenterScreen(
     }
 }
 
-/** 右页：选中的那只手柄此刻的样子，加上这台机器自己的设置。 */
+/** Right page: what the selected pad looks like right now, plus the machine's own settings. */
 @Composable
 private fun ColumnScope.PhysicalControllerPage(
     controller: PadCenterController,
@@ -191,7 +191,7 @@ private fun ColumnScope.PhysicalControllerPage(
 
     // The face diamond keeps its physical places, redraws the chosen labels and lights the game's target.
     Row(Modifier.weight(1f).fillMaxWidth(), verticalAlignment = Alignment.Top) {
-        // 左：手柄的列表，下面是「改键」
+        // Left: the pad list, with "Remap" below
         Column(
             Modifier.width(if (compact) 190.dp else 240.dp).fillMaxHeight()
                 .verticalScroll(rememberScrollState()),
@@ -215,7 +215,7 @@ private fun ColumnScope.PhysicalControllerPage(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false),
                         )
-                        // 谁玩谁：这只控制器当几号玩家（指派是每个游戏一份，这里看的是正在跑的那个游戏的）
+                        // Who plays as whom: which player number this controller is (the assignment is per game; this shows the one for the running game)
                         val player = assignment.playerOf(device.profileKey)
                         Spacer(Modifier.width(6.dp))
                         Box(
@@ -253,7 +253,7 @@ private fun ColumnScope.PhysicalControllerPage(
             Spacer(Modifier.height(10.dp))
         }
         Spacer(Modifier.width(1.dp).fillMaxHeight().background(NxPalette.Surface))
-        // 右：此刻的样子
+        // Right: what it looks like right now
         Column(
             Modifier.weight(1f).fillMaxHeight()
                 .verticalScroll(rememberScrollState())
@@ -304,11 +304,11 @@ private fun ColumnScope.PhysicalControllerPage(
             }
             Spacer(Modifier.height(16.dp))
             // Keep the layout preview directly below its choice; lower diagnostics can scroll.
-            // 示波面板是固定 dp 的（按键、菱形、摇杆盘）：窄屏放不下就整块等比缩小 ——
-            // 不缩的话行尾的键（面键右边的 A）被顶出屏幕，看不见
+            // The readout panel is in fixed dp (buttons, diamond, stick dial): if a narrow screen cannot fit it, scale the whole block down —
+            // otherwise the key at the end of the row (the A to the right of the face buttons) is pushed off screen and invisible
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val available = maxWidth
-                // Box 的子元素是叠着画的：扳机行和示波图要竖着排，里面套一层 Column
+                // Box draws its children stacked: the trigger row and the readout must stack vertically, so wrap them in a Column
                 Column {
                     UtilityButtons(
                         state?.pressed.orEmpty(),
@@ -345,7 +345,7 @@ private fun ColumnScope.PhysicalControllerPage(
             if (selected != null) {
                 val profile = controller.profile(selected)
                 Spacer(Modifier.height(20.dp))
-                // 面键：按哪颗实体键来，由改键页里的绑定说了算（这里只做校准与振动）
+                // Face buttons: which physical button it follows is decided by the binding on the remap page (this only handles calibration and vibration)
                 Text(
                     stringResource(R.string.pad_center_calibration),
                     style = MaterialTheme.typography.labelLarge,
@@ -373,10 +373,10 @@ private fun ColumnScope.PhysicalControllerPage(
 }
 
 /**
- * 面键怎么认：按位置（NS 的四个位置：上 X、左 Y、右 A、下 B）还是按印字（手柄上印的 A/B/X/Y）。
+ * How face buttons are recognised: by position (the NS's four positions: X top, Y left, A right, B bottom) or by label (the A/B/X/Y printed on the pad).
  *
- * 与上游是同一个模型（那边是 `labels` 一个位，环境变量 `DM_PAD_LABEL` 是默认值），这里逐手柄存。
- * 选完示波面板立刻按新布局显示：玩家按一按就知道对不对。
+ * Same model as upstream (there it is one `labels` bit, with the environment variable `DM_PAD_LABEL` as the default); here it is stored per pad.
+ * Once chosen, the readout panel immediately shows the new layout: the player presses a button and knows whether it is right.
  */
 @Composable
 internal fun LayoutChoice(byLabel: Boolean, onChange: (Boolean) -> Unit) {
@@ -400,7 +400,7 @@ internal fun LayoutChoice(byLabel: Boolean, onChange: (Boolean) -> Unit) {
     }
 }
 
-/** 布局的一个选项（选中的那个亮着）。 */
+/** One layout option (the selected one is lit). */
 @Composable
 private fun LayoutOption(label: String, selected: Boolean, onClick: () -> Unit) {
     Box(
@@ -420,10 +420,10 @@ private fun LayoutOption(label: String, selected: Boolean, onClick: () -> Unit) 
 }
 
 /**
- * 这只手怎么上报：按位置（绝大多数手柄）还是按印字（固件把印字编进了代码里）。
+ * How this hand reports: by position (the vast majority of pads) or by label (the firmware encodes the label in the code).
  *
- * 认的方式是按一下「印着 Y 的那颗键」：按位置上报的手柄报 307，按印字上报的报 308。
- * 认错了不要紧——菱形上亮的是游戏收到的键，一眼能看出来。
+ * The way to tell is to press "the button printed Y": a position-reporting pad reports 307, a label-reporting one 308.
+ * Getting it wrong is fine — the diamond lights up the key the game received, so it is visible at a glance.
  */
 @Composable
 private fun ReportChoice(
@@ -467,35 +467,35 @@ private fun ReportChoice(
     }
 }
 
-/** 示波面板里那几件固定尺寸的东西：一颗按键、一个菱形、一只摇杆盘。 */
+/** The fixed-size things in the readout panel: one button, one diamond, one stick dial. */
 private val BUTTON_SIZE = 38.dp
 private val BUTTON_PAD = 2.dp
 private val DIAMOND_GAP = 42.dp
 private val STICK_SIZE = 112.dp
 
-/** 一颗按键占多宽（含边距）。 */
+/** How wide one button is (including margins). */
 private fun buttonWidth(): Dp = BUTTON_SIZE + BUTTON_PAD * 2
 
 internal fun faceButtonSize(): Dp = BUTTON_SIZE
 
-/** 一个菱形占多宽（左键 + 中缝 + 右键）。 */
+/** How wide one diamond is (left button + middle gap + right button). */
 private fun diamondWidth(): Dp = buttonWidth() * 2 + DIAMOND_GAP
 
-/** 扳机那一行（ZL…ZR）占多宽：窄屏一行 4 颗，宽屏一行 8 颗。 */
+/** How wide the trigger row (ZL…ZR) is: 4 per row on narrow screens, 8 per row on wide ones. */
 internal fun utilityWidth(compact: Boolean): Dp = buttonWidth() * if (compact) 4 else 8
 
-/** 示波图占多宽：窄屏两行（十字键+菱形 / 两根摇杆），宽屏一行排开。 */
+/** How wide the readout is: two rows on narrow screens (d-pad + diamond / the two sticks), one row on wide ones. */
 internal fun diagramWidth(compact: Boolean): Dp = if (compact) {
     maxOf(diamondWidth() * 2, STICK_SIZE * 2)
 } else {
     diamondWidth() * 2 + STICK_SIZE * 2
 }
 
-/** 放不下就按可用宽度等比缩小（缩放只在示波面板里用，改了排版不用重来）。 */
+/** If it does not fit, scale down proportionally to the available width (scaling is used only in the readout panel, so layout changes need no rework). */
 internal fun fitScale(available: Dp, need: Dp): Float =
     if (need <= 0.dp) 1f else min(1f, available.value / need.value)
 
-/** 肩键与摇杆：ZL、L、L3、SELECT、OPTION、R3、R、ZR。 */
+/** Shoulders and sticks: ZL, L, L3, SELECT, OPTION, R3, R, ZR. */
 @Composable
 internal fun UtilityButtons(pressed: Set<String>, compact: Boolean, scale: Float) {
     val items = listOf(
@@ -509,7 +509,7 @@ internal fun UtilityButtons(pressed: Set<String>, compact: Boolean, scale: Float
         "ZR" to "zr",
     )
     if (compact) {
-        // 窄屏：一行放不下 8 颗，分成两行（每行 4 颗）
+        // Narrow screen: 8 do not fit in one row, so split into two rows (4 each)
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy((8 * scale).dp)) {
             items.chunked(4).forEach { chunk ->
                 Row(
@@ -532,7 +532,7 @@ internal fun UtilityButtons(pressed: Set<String>, compact: Boolean, scale: Float
     }
 }
 
-/** 十字键、两根摇杆与面键（面键是手柄上的那个菱形：上、左、右、下）。 */
+/** The d-pad, the two sticks and the face buttons (the diamond on the pad: top, left, right, bottom). */
 @Composable
 internal fun ControllerDiagram(
     state: PadTestState?,
@@ -656,7 +656,7 @@ private fun StickIndicator(label: String, x: Float, y: Float, scale: Float) {
     }
 }
 
-/** 一条校准的滑条。 */
+/** One calibration slider. */
 @Composable
 private fun CalibrationSlider(
     title: String,
@@ -670,7 +670,7 @@ private fun CalibrationSlider(
     }
 }
 
-/** 打开蓝牙设置（没接手柄时给玩家一条路）。 */
+/** Open Bluetooth settings (a way out for the player when no pad is connected). */
 private fun openBluetoothSettings(context: Context) {
     runCatching { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
         .onFailure { context.startActivity(Intent(Settings.ACTION_SETTINGS)) }

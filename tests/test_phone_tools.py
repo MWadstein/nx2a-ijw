@@ -404,7 +404,7 @@ class UpstreamPr(unittest.TestCase):
         self.assertFalse(hits[1]['merged'])
 
     def test_a_search_that_does_not_answer_is_one_line(self):
-        # 网络不通不是崩溃：工具说清了就停，调用方继续走自己的诊断
+        # No network access is not a crash: stop once the tool has explained that, and let the caller continue with its own diagnostics.
         import upstream_pr
 
         def broken(url):
@@ -832,7 +832,7 @@ class GamespecPack(unittest.TestCase):
         self.assertIn('没有攻关档案', result.stderr)
 
     def test_a_diff_is_packed_when_the_original_is_there(self):
-        # 原件在档案里，包里就多一份 diff：上游拿到就能 git apply，不用自己比
+        # The original is in the case profile, so the package contains an additional diff: upstream can git apply it directly without comparing files itself.
         home, case = self.case(
             files={'nxnative/dm/android/gfx_vk_present.c': '// fixed\n'},
             orig={'nxnative/dm/android/gfx_vk_present.c': '// before\n'},
@@ -854,7 +854,7 @@ class GamespecPack(unittest.TestCase):
             self.assertIn('+// fixed', patch)
 
     def test_a_case_without_originals_is_packed_as_it_was(self):
-        # 老档案没有原件：照旧打包（整份文件），没有 diff，也不报错
+        # Older profiles have no original: package as before (the entire file), with no diff and no error.
         home, case = self.case(files={'porter/pipeline.py': '# fixed\n'})
         result = self.pack(home, '--json')
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -868,7 +868,7 @@ class GamespecPack(unittest.TestCase):
             self.assertIn('files/porter/pipeline.py', names)
 
     def test_a_comment_line_in_the_manifest_is_not_a_path(self):
-        # fix.md 顶上的那行「基于哪个版本」是注释：不是路径
+        # The line at the top of fix.md stating "based on which version" is a comment, not a path.
         home, case = self.case(files={'porter/pipeline.py': '# fixed\n'})
         (case / 'fix.md').write_text(
             '# based on: app 0.4.0-alpha03, porter 0.3.0, fixed 2026-11-24\nporter/pipeline.py\n',

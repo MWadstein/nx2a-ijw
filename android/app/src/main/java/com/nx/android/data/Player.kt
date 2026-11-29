@@ -30,10 +30,11 @@ object Player {
      * fingerprint is checked there, a stale runtime is rebuilt there, the promotion copy of an old pack
      * happens there — this side only hands the pack over, whatever state its runtime is in).
      *
-     * 这里没有进程的事：占不占用、有没有别的游戏在跑，都由账本（PlayerState）在门里回答——这里只管
-     * 把包交给游戏页。
+     * No process handling here: whether it is occupied or another game is running is answered at the
+     * gate by the ledger (PlayerState)—this code only hands the pack to the game page.
      *
-     * @param rebuild 重建运行库再开（游戏闪退后玩家点的「重新构建」）：目录里那份对不上也不将就
+     * @param rebuild Rebuild the runtime before launching (the player's "rebuild" choice after a game
+     * crashes): do not make do with the copy in the directory if it does not match.
      */
     fun run(
         activity: Activity,

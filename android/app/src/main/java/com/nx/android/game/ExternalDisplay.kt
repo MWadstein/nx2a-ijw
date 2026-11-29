@@ -16,23 +16,23 @@ import android.view.WindowInsetsController
 import androidx.core.view.WindowCompat
 
 /**
- * 外接屏：App 在一块接上的显示器（平板的 USB-C DP 输出、扩展坞）上开一个 presentation，
- * 它的 surface 交给宿主——游戏画到那块屏上，手机（平板）自己变成手柄。
+ * External display: the app opens a presentation on a connected display (a tablet's USB-C DP output, a dock),
+ * and hands its surface to the host — the game draws to that screen and the phone (tablet) becomes the controller.
  *
- * 移植自上游引擎的 org.nx2a.ExternalDisplay（nxnative/dm/android/java/org/nx2a/ExternalDisplay.java）：
- * 只用公开的 Android API（DisplayManager 的监听、Presentation、SurfaceView）。上游那一套自己画的
- * 虚拟手柄与菜单栅格不搬：App 本来就有自己的手柄与抽屉。
+ * Ported from the upstream engine's org.nx2a.ExternalDisplay (nxnative/dm/android/java/org/nx2a/ExternalDisplay.java):
+ * only public Android APIs are used (DisplayManager listeners, Presentation, SurfaceView). The upstream's hand-drawn
+ * virtual gamepad and menu grid are not carried over: the app already has its own gamepad and drawer.
  *
- * 所有回调都在主线程上。
+ * All callbacks are on the main thread.
  */
 class ExternalDisplay(private val activity: Activity, private val listener: Listener) :
     DisplayManager.DisplayListener {
 
     interface Listener {
-        /** 那块屏的画面来了：宿主把游戏画到它上面 */
+        /** The screen's surface is here: the host draws the game to it */
         fun surfaceChanged(surface: Surface, width: Int, height: Int)
 
-        /** 那块屏没了（拔了、屏灭了）：宿主把游戏放回手机自己的画面 */
+        /** That screen is gone (unplugged, screen off): the host puts the game back on the phone's own display */
         fun surfaceLost()
     }
 
@@ -43,11 +43,11 @@ class ExternalDisplay(private val activity: Activity, private val listener: List
     private var active = false
     private var surfaceLive = false
 
-    /** 现在有没有可用的外接屏（插上了吗）：没有就别开 */
+    /** Whether there is a usable external display right now (is it plugged in): do not open one without */
     fun available(): Boolean =
         displays?.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)?.isNotEmpty() == true
 
-    /** 开始找外接屏：找到了就把它的画面交给宿主 */
+    /** Start looking for an external display: when one is found, hand its surface to the host */
     fun start() {
         if (active || displays == null) return
         active = true
@@ -55,7 +55,7 @@ class ExternalDisplay(private val activity: Activity, private val listener: List
         update()
     }
 
-    /** 不找外接屏了：那块屏的画面交还回去（宿主把游戏放回手机） */
+    /** Stop looking for an external display: give that screen's surface back (the host puts the game back on the phone) */
     fun stop() {
         if (!active) return
         active = false
@@ -100,7 +100,7 @@ class ExternalDisplay(private val activity: Activity, private val listener: List
             }
         })
         next.setContentView(view)
-        // 那块屏上只留画面：系统的状态栏与任务栏让给游戏
+        // Leave only the picture on that screen: give the system's status bar and taskbar to the game
         next.window?.let { w ->
             WindowCompat.setDecorFitsSystemWindows(w, false)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) w.insetsController?.let {

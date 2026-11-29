@@ -9,35 +9,35 @@ import com.nx.android.agent.AgentToolState
 import org.json.JSONObject
 
 /**
- * 引擎的消息 → 面板的消息：纯映射，JVM 测试直接喂 JSON。
+ * Engine messages → panel messages: a pure mapping, so JVM tests can feed it JSON directly.
  *
- * 引擎的一「轮」是 user 之后一串交替的 assistant/toolResult（带工具的轮次不止一条模型消息）；
- * 面板的一轮是两条消息：玩家的话 + 助手的回答（工具折叠在里面）。这里做的就是把那串交替
- * 归拢成面板的形状：
+ * One engine "turn" is a run of alternating assistant/toolResult messages after a user message (a turn with tools has more than one model message);
+ * one panel turn is two messages: the player's words + the assistant's answer (tools folded inside). This is what collapses that alternating
+ * run into the panel's shape:
  *
- * - system 跳过（注入的引导，不渲染）
- * - thinking 收进这一轮的另一格（折起来的那一段：模型自己想的过程，不是回答）
- * - assistant 的 text 部件拼成回答正文，toolCall 部件开一张工具卡
- * - toolResult 按 toolCallId 对回卡片：isError 定成败，首段文字当结果摘要
- * - custom 的子 Agent 完成通知 → 一张通知卡片（别的 custom 消息照旧忽略）
- * - 每条 assistant 的 usage.output 累加 = 这一轮回答自己生成的量
- * - 玩家的话剥掉注入块（[本机状态]/[助手记忆]/[页面上下文]），只留「玩家说：」后面的部分
- * - 一轮没收尾（引擎没了：最后没有 stopReason 为 stop/aborted 的 assistant）→ 玩家那条标
- *   「已中断」；玩家按停止（aborted）是自己的收尾，不算中断
+ * - system is skipped (injected guidance, not rendered)
+ * - thinking goes into the turn's other slot (the folded part: the model's own reasoning, not the answer)
+ * - the assistant's text parts are joined into the answer body, toolCall parts open a tool card
+ * - toolResult is matched back to the card by toolCallId: isError decides success, the first text part becomes the result summary
+ * - a custom sub-agent completion notice → a notice card (other custom messages are still ignored)
+ * - each assistant's usage.output accumulates = what this turn's answer generated itself
+ * - the player's words have the injected blocks stripped ([local state]/[assistant memory]/[page context]), keeping only the part after "player says:"
+ * - a turn that never finished (the engine is gone: no trailing assistant with stopReason stop/aborted) → the player message is marked
+ *   "interrupted"; the player pressing stop (aborted) is their own ending, not an interruption
  */
 object PiHistoryMapper {
 
-    /** 一轮的两种收尾：答完（stop）与玩家按了停止（aborted）。 */
+    /** The two ways a turn ends: answered (stop) and the player pressed stop (aborted). */
     private val TERMINAL = setOf("stop", "aborted")
 
-    /** 注入块与玩家原话的分界。 */
+    /** The boundary between the injected block and the player's own words. */
     private const val PLAYER_SAYS = "player says:"
 
     fun map(messages: List<JSONObject>): List<AgentMessage> {
         val out = mutableListOf<AgentMessage>()
         var nextId = 1L
 
-        // 正在归拢的一轮
+        // The turn being assembled
         var question: String? = null
         var cards = mutableListOf<AgentToolCard>()
         var text = StringBuilder()
@@ -74,13 +74,13 @@ object PiHistoryMapper {
                 }
 
                 "assistant" -> {
-                    if (question == null) continue   // 还没有玩家的话：会话的引导部分
+                    if (question == null) continue   // No player words yet: the session's preamble
                     val parts = raw.optJSONArray("content") ?: continue
                     for (i in 0 until parts.length()) {
                         val p = parts.optJSONObject(i) ?: continue
                         when (p.optString("type")) {
                             "text" -> text.append(p.optString("text"))
-                            // 思考过程：折起来的那一段（模型自己想的过程，不是回答）
+                            // The reasoning: the folded part (the model's own reasoning, not the answer)
                             "thinking" -> thinking.append(p.optString("thinking", p.optString("text")))
                             "toolCall" -> {
                                 val call = AgentSubagentCallParser.of(
@@ -106,7 +106,7 @@ object PiHistoryMapper {
                     if (raw.optString("stopReason") in TERMINAL) terminated = true
                 }
 
-                // 子 Agent 跑完了：引擎把它完成的通知塞进对话，这一段是一张卡片
+                // The sub-agent finished: the engine drops its completion notice into the conversation, and this stretch is one card
                 "custom" -> {
                     val notice = noticeOf(raw) ?: continue
                     if (question == null) {
@@ -134,7 +134,7 @@ object PiHistoryMapper {
         return out
     }
 
-    /** 玩家的话：拼接文本部件，再剥掉注入块。 */
+    /** The player's words: join the text parts, then strip the injected blocks. */
     private fun playerWords(m: JSONObject): String {
         val parts = m.optJSONArray("content")
         val joined = StringBuilder()
@@ -150,7 +150,7 @@ object PiHistoryMapper {
         return if (words.contains(PLAYER_SAYS)) words.substringAfterLast(PLAYER_SAYS).trim() else words
     }
 
-    /** 结果摘要：首个文本部件。 */
+    /** Result summary: the first text part. */
     private fun firstText(m: JSONObject): String? {
         val parts = m.optJSONArray("content")
         if (parts != null) {
@@ -164,7 +164,7 @@ object PiHistoryMapper {
     }
 
     /**
-     * 子 Agent 的完成通知：只有引擎自己发的那一种才算，其余的 custom 消息照旧忽略。
+     * Sub-agent completion notice: only the one the engine itself sends counts; other custom messages are still ignored.
      */
     private fun noticeOf(m: JSONObject): AgentNotification? {
         if (m.optString("customType") != SubagentNotifications.MESSAGE_TYPE) return null

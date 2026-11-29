@@ -9,10 +9,10 @@ import com.nx.android.core.ui.theme.NxPalette
 import com.nx.android.core.ui.theme.NxTheme
 
 /**
- * 预览的底：app 的主题与它深色的底。
+ * Base for previews: the app's theme and its dark background.
  *
- * 组件的预览用它包一层——屏幕上就是这个样子（深色、app 自己的排版）。
- * 这个文件只有预览用得到，跑在真机上时它什么也不做。
+ * Component previews use this wrapper—the screen looks like this (dark, with the app's own typography).
+ * This file is used only for previews; it does nothing on a real device.
  */
 @Composable
 fun PreviewSurface(content: @Composable () -> Unit) {

@@ -3,8 +3,8 @@ package com.nx.android.data
 import android.content.Context
 
 /**
- * 帧生成的四个旋钮（纯值，JVM 可测）：运行前组进 env 数组交给宿主，运行中由抽屉经 JNI 即时下发。
- * 一个游戏一份，按 Title ID 记忆（FrameGenSettings 的 prefs 壳读写它）。
+ * The four frame generation knobs (pure values, JVM-testable): assembled into the env array and handed to the host before a run, and pushed live over JNI from the drawer during a run.
+ * One set per game, remembered by Title ID (the FrameGenSettings prefs shell reads and writes it).
  */
 data class FrameGenKnobs(var on: Boolean, var mult: Int, var target: Int, var flow: Int) {
 
@@ -42,7 +42,7 @@ data class FrameGenKnobs(var on: Boolean, var mult: Int, var target: Int, var fl
 }
 
 /**
- * 一个游戏的帧生成设置：prefs 壳（按 Title ID 的键），读写 [FrameGenKnobs]。
+ * One game's frame generation settings: a prefs shell (keyed by Title ID) that reads and writes [FrameGenKnobs].
  */
 class FrameGenSettings(private val prefs: PrefsStore, private val titleId: String) {
 

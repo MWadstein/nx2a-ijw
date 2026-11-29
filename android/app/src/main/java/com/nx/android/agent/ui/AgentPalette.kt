@@ -9,7 +9,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
 /**
- * The assistant's palette — light repair-ticket direction (检修单): light warm greys, ink text,
+ * The assistant's palette uses a light repair-ticket style: light warm greys, ink text,
  * one brand accent, serif display for headings, mono for anything the machine said. The app around
  * it stays dark; the drawer is a bright workbench on top.
  */
@@ -22,7 +22,7 @@ object AgentPalette {
     val Cream = Color(0xFF141416)
     val CreamInk = Color(0xFFFFF0D6)
     val Orange = Color(0xFFFF8A00)
-    /** 品牌橙的深一档：文字用（白底上读得清），亮橙只做大面积的填充。 */
+    /** A darker shade of brand orange: for text (readable on white); bright orange is only for large fills. */
     val Accent = Color(0xFFB45309)
     val Ready = Color(0xFF2FBF63)
     val Working = Color(0xFFE6A23C)

@@ -4,8 +4,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * Android 的游戏模式转发给宿主的规则（上游 #294）：宿主自己画的那些游戏（NVN 与 Vulkan 的重放）
- * 走性能档的节奏策略，OpenGL ES 的游戏（手机自己的驱动在画）与老的数据包（不知道图形接口）不转发。
+ * Rules for forwarding Android game mode to the host (upstream #294): games rendered by the host itself (NVN and Vulkan replays)
+ * use the performance-mode scheduling policy; OpenGL ES games (rendered by the phone's own driver) and old data packages (graphics API unknown) are not forwarded.
  */
 class GameModeTest {
 

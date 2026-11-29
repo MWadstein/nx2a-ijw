@@ -46,12 +46,13 @@ import com.nx.android.domain.GameEntry
 import com.nx.android.domain.GameStatus
 
 /**
- * 主机式行视图的两块：选中游戏铺满全屏的背景，和横向的瓦片行。
+ * Two parts of the console-style row view: the selected game's fullscreen background and a horizontal tile row.
  *
- * 都是无状态的：状态与进度由外面给进来，图片读不到时走渐变与首字母。
+ * Both are stateless: state and progress come from outside, and unreadable images fall back to a
+ * gradient and the first letter.
  */
 
-/** 选中游戏的全屏呈现：已完成的游戏用产物 APK 里的图标实图，其余用名字的渐变与首字母水印 */
+/** Fullscreen presentation of the selected game: completed games use the actual icon from the output APK; the rest use a name gradient and initial watermark. */
 @Composable
 internal fun HeroBackground(sel: GameEntry?, modifier: Modifier = Modifier) {
     if (sel == null) return
@@ -60,7 +61,7 @@ internal fun HeroBackground(sel: GameEntry?, modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize()) {
         val bitmap = icon
         if (bitmap != null) {
-            // 磨砂玻璃：小图标拉满全屏（放大裁掉模糊暗角）+ 高斯模糊，压暗层保持文字可读
+            // Frosted glass: scale the small icon to fill the screen (zooming crops the blurry vignette) + Gaussian blur, with a dim layer to keep text readable.
             Image(
                 bitmap, null,
                 Modifier.fillMaxSize().scale(1.15f).blur(32.dp, BlurredEdgeTreatment.Unbounded),
@@ -79,13 +80,13 @@ internal fun HeroBackground(sel: GameEntry?, modifier: Modifier = Modifier) {
                 modifier = Modifier.align(Alignment.Center),
             )
         }
-        // 压暗：文字要保持可读
+        // Dim the background to keep the text readable.
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color(0xEE0E0E0F), 0.65f to Color(0x220E0E0F))))
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to NxPalette.Background)))
     }
 }
 
-/** 预览：选中游戏铺满全屏的背景 */
+/** Preview: the selected game's fullscreen background. */
 @Preview(name = "Background, the selected game", widthDp = 1280, heightDp = 800, showBackground = true)
 @Composable
 private fun HeroBackgroundPreview() {
@@ -95,9 +96,10 @@ private fun HeroBackgroundPreview() {
 }
 
 /**
- * 横向瓦片行：选中的放大（88 → 128），状态点跟着瓦片走。
+ * Horizontal tile row: the selected tile grows (88 → 128), and its status dot moves with it.
  *
- * [statusOf] 与 [portProgress] 由外面给：这一层不知道状态从哪来，只管画。
+ * [statusOf] and [portProgress] come from outside: this layer does not know where state comes from
+ * and only draws it.
  */
 @Composable
 internal fun HeroRow(
@@ -108,7 +110,7 @@ internal fun HeroRow(
     onSelect: (Int) -> Unit,
 ) {
     val state = rememberLazyListState()
-    // 选中项移到第三格之后行才滚动，选中的前后都留在视野里
+    // The row scrolls only after the selected tile moves past the third slot, keeping the tiles before and after it in view.
     LaunchedEffect(heroIndex) {
         if (entries.isNotEmpty()) state.animateScrollToItem((heroIndex - 2).coerceIn(0, entries.size - 1))
     }
@@ -128,7 +130,7 @@ internal fun HeroRow(
     }
 }
 
-/** 预览：横向瓦片行（选中的那个放大，四种状态各一块） */
+/** Preview: the horizontal tile row (the selected tile is enlarged, with a block for each of the four states). */
 @Preview(name = "Tiles, the four states", widthDp = 1280, heightDp = 190, showBackground = true)
 @Composable
 private fun HeroRowPreview() {
@@ -139,7 +141,7 @@ private fun HeroRowPreview() {
     }
 }
 
-/** 一块瓦片：封面（或渐变与首字母）、选中时加粗的描边、右上角的状态点（构建中还有百分比） */
+/** One tile: cover (or gradient and initial), a thicker outline when selected, and a status dot in the top-right (plus a percentage while building). */
 @Composable
 private fun HeroTile(
     entry: GameEntry,
@@ -181,7 +183,7 @@ private fun HeroTile(
                 }
             }
         }
-        // 导入的包：角上写明它是别人导来的（App 自己做的包没有这个标记）
+        // Imported pack: mark in the corner that someone else imported it (packs made by the App have no such mark).
         if (entry.isImported) {
             Surface(shape = RoundedCornerShape(50), color = NxPalette.Background.copy(alpha = 0.6f),
                     modifier = Modifier.align(Alignment.BottomStart).padding(6.dp)) {

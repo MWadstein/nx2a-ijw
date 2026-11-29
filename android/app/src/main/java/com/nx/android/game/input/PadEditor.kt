@@ -36,38 +36,38 @@ import com.nx.android.R
 import kotlin.math.roundToInt
 
 /**
- * 布局编辑器（App 自己的）：画在游戏画面上，照 Lemon 模拟器那套做法——
+ * Layout editor (built into the App): drawn over the game view, following Lemon emulator's approach—
  *
- * - 拖动一个控件 = 移动它，松手就存进数据包的 settings.txt（没有「保存」按钮）
- * - 点一下一个控件（没拖动）= 弹它的大小对话框：名字、当前的大小、滑杆（0.5–2.0，步进 0.05）、
- *   [重置][取消][确定]。滑杆拖着的时候画面上就跟着变，确定才存，取消就恢复
- * - 长按一个控件（按住不动）= 把它藏起来：对局里它不出现、那片触摸归游戏。
- *   藏起来的键在编辑器里画成半透明的幽灵（虚线框 + 名字），点一下就回来
- * - 没有工具条、没有 −/+、没有网格、没有捏合、没有「放弃这些改动？」
- * - 右上角一个「完成」浮钮退出编辑
+ * - Drag a control = move it; saving to the data package's settings.txt happens on release (no "Save" button)
+ * - Tap a control (without dragging) = open its size dialog: name, current size, slider (0.5–2.0, step 0.05),
+ *   [Reset][Cancel][OK]. The view updates as the slider moves; OK saves, and Cancel restores
+ * - Long-press a control (hold still) = hide it: it does not appear during play, and that touch area belongs to the game.
+ *   Hidden controls appear as translucent ghosts in the editor (dashed outline + name); tap one to restore it
+ * - No toolbar, no -/+, no grid, no pinch, no "Discard these changes?"
+ * - A floating "Done" button in the top-right exits editing
  *
- * 菜单键藏不掉（它是抽屉入口）。
+ * The Menu button cannot be hidden (it opens the drawer).
  *
- * 改动的数据都在 PadView 那里（它画，也存盘）：这里只管手势与对话框。
+ * All modified data lives in PadView (which draws and saves it); this only handles gestures and dialogs.
  */
 @Composable
 fun PadEditor(
-    controls: () -> List<PadControl>,   // 当前的控件表（编辑器改了它就变）
-    onDrag: (Int, Float, Float) -> Unit,   // 拖动中：控件下标、新的中心（窗口高度为单位）
-    onDrop: (Int, Float, Float) -> Unit,   // 松手：存盘
-    onSizePreview: (Int, Float) -> Unit,   // 大小对话框：拖着滑杆时的预览
-    onSizeCommit: (Int, Float) -> Unit,    // 大小对话框：确定，存盘
-    onSizeCancel: (Int) -> Unit,           // 大小对话框：取消，恢复
-    onLongPress: (Int) -> Unit,            // 长按一个控件：把它藏起来
-    onShow: (Int) -> Unit,                 // 点一下半透明的幽灵：把它找回来
-    onDone: () -> Unit,                    // 退出编辑
+    controls: () -> List<PadControl>,   // Current control table (changes when the editor modifies it).
+    onDrag: (Int, Float, Float) -> Unit,   // Dragging: control index and new center (in units of window height).
+    onDrop: (Int, Float, Float) -> Unit,   // Release: save.
+    onSizePreview: (Int, Float) -> Unit,   // Size dialog: preview while dragging the slider.
+    onSizeCommit: (Int, Float) -> Unit,    // Size dialog: OK, save.
+    onSizeCancel: (Int) -> Unit,           // Size dialog: Cancel, restore.
+    onLongPress: (Int) -> Unit,            // Long-press a control: hide it.
+    onShow: (Int) -> Unit,                 // Tap a translucent ghost: restore it.
+    onDone: () -> Unit,                    // Exit editing.
 ) {
     var dialogCtl by remember { mutableIntStateOf(-1) }
     Box(Modifier.fillMaxSize()) {
-        // 触摸：拖动是移动，点按是改大小，长按是藏起来
+        // Touch: drag to move, tap to resize, long-press to hide.
         Box(
             Modifier.fillMaxSize().pointerInput(dialogCtl) {
-                if (dialogCtl >= 0) return@pointerInput   // 大小对话框开着：别抢它的触摸
+                if (dialogCtl >= 0) return@pointerInput   // While the size dialog is open, do not intercept its touches.
                 awaitEachGesture {
                     val list = controls()
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -76,7 +76,7 @@ fun PadEditor(
                     val c = PadHit.at(list, down.position.x, down.position.y, H)
                     if (c < 0) return@awaitEachGesture
                     val ctl = list[c]
-                    val offX = ctl.cx * H - down.position.x   // 手指按在控件的哪儿：拖动时它跟着走
+                    val offX = ctl.cx * H - down.position.x   // Where the finger is pressed on the control: it moves with the finger during a drag.
                     val offY = ctl.cy * H - down.position.y
                     val aspect = if (H > 0f) W / H else 1f
                     val slop = H * DRAG_SLOP
@@ -87,7 +87,7 @@ fun PadEditor(
                     var cy = ctl.cy
                     var last = down.uptimeMillis
                     while (true) {
-                        // 手指一直没动：等到了长按的时间就藏起来（动了就是拖动，不藏）
+                        // Finger has not moved: hide the control when the long-press timeout expires (movement means a drag, so do not hide it).
                         val ev = if (moved || longPressed) awaitPointerEvent()
                                  else withTimeoutOrNull((longPressMs - (last - down.uptimeMillis)).coerceAtLeast(1L)) { awaitPointerEvent() }
                         if (ev == null) {
@@ -95,7 +95,7 @@ fun PadEditor(
                             onLongPress(c)
                             continue
                         }
-                        val p = ev.changes.firstOrNull { it.pressed } ?: break   // 手指都抬起来了
+                        val p = ev.changes.firstOrNull { it.pressed } ?: break   // All fingers have been lifted.
                         last = ev.changes.first().uptimeMillis
                         val dx = p.position.x - down.position.x
                         val dy = p.position.y - down.position.y
@@ -108,16 +108,16 @@ fun PadEditor(
                         }
                     }
                     when {
-                        longPressed -> Unit          // 这次手势已经被长按吃掉了（藏起来了）
+                        longPressed -> Unit          // This gesture was consumed by a long press (the control was hidden).
                         moved -> onDrop(c, cx, cy)
-                        ctl.hidden -> onShow(c)      // 点一下幽灵：把它找回来
-                        else -> dialogCtl = c        // 点按：改大小
+                        ctl.hidden -> onShow(c)      // Tap a ghost: restore it.
+                        else -> dialogCtl = c        // Tap: resize.
                     }
                 }
             }
         )
 
-        // 右上角：完成（退出编辑）
+        // Top right: Done (exit editing).
         Box(
             Modifier.align(Alignment.TopEnd).padding(14.dp)
                 .clip(RoundedCornerShape(50))
@@ -128,14 +128,14 @@ fun PadEditor(
             Text(stringResource(R.string.editor_done), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
         }
 
-        // 左上角：一行提示（拖动是移动，点按是改大小）
+        // Top left: a one-line hint (drag to move, tap to resize).
         Text(
             stringResource(R.string.editor_hint),
             Modifier.align(Alignment.TopStart).padding(start = 14.dp, top = 16.dp),
             color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp,
         )
 
-        // 大小对话框：名字、当前的大小、滑杆、[重置][取消][确定]
+        // Size dialog: name, current size, slider, [Reset][Cancel][OK].
         if (dialogCtl >= 0) {
             val c = controls().getOrNull(dialogCtl)
             if (c != null) {
@@ -175,18 +175,18 @@ fun PadEditor(
     }
 }
 
-/** 手指按在控件上又走了这么远（窗口高度的比例），就是拖动而不是点按 */
+/** If a finger moves this far after pressing a control (as a fraction of window height), it is a drag rather than a tap. */
 private const val DRAG_SLOP = 0.02f
 
-/** 滑杆的步进：0.5–2.0，每档 0.05（steps 是档数减一） */
+/** Slider step: 0.5–2.0 in increments of 0.05 (steps is the number of intervals minus one). */
 private const val SCALE_STEPS = 29
 
-/** 大小的字样：1.0x（落在两档中间时是 1.05x） */
+/** Size label: 1.0x (or 1.05x when between two steps). */
 private fun formatScale(v: Float): String {
     val steps = (v * 20f).roundToInt()
     return (if (steps % 2 == 0) String.format("%.1f", v) else String.format("%.2f", v)) + "x"
 }
 
-/** 控件的名字（对话框的标题用）：摇杆、十字键、菜单键，别的用它的标签 */
+/** Control name (used as the dialog title): joystick, D-pad, Menu button; for others, use its label. */
 @Composable
 fun padControlName(c: PadControl): String = padControlLabel(c, LocalContext.current)

@@ -40,7 +40,7 @@ class AgentModelConfigTest {
 
     @Test
     fun aProviderTheEngineCarriesNeedsNoEndpoint() {
-        // 引擎自己知道端点在哪：没有地址也不妨碍它跑
+        // The engine knows where the endpoint is: it can run even without an address
         assertTrue(config("kimi", baseUrl = "").configured)
         assertTrue(config("deepseek", baseUrl = "").configured)
         assertTrue(config("minimax", baseUrl = "").configured)

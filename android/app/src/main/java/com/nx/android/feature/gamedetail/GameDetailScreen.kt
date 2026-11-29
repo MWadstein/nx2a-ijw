@@ -146,13 +146,13 @@ private fun versionTag(ported: Ported?): String? =
 
 private enum class Removal { CACHE, DELETE, FORGET }
 
-/** 一次破坏性动作的请求：做什么、要删哪些东西、哪些够不着（卡不在时） */
+/** Request for a destructive action: what to do, what will be deleted, and what is inaccessible (when the card is absent). */
 private data class RemovalRequest(val kind: Removal, val plan: GameCleanup.Plan,
                                   val unreachable: List<File> = emptyList())
 
 /**
- * 移植配置面板：文件路径、状态与该游戏自己的选项，开始移植与安装也从这里走。
- * 由页面的根在最上层画（MainScreen），它的遮罩要盖住顶栏。
+ * Port configuration panel: file path, status, and options specific to this game; porting and installation also start here.
+ * Drawn at the topmost level of the page root (MainScreen) so its overlay covers the top bar.
  */
 @Composable
 fun GameDetailRoute(lib: LibraryState, port: PortState,
@@ -183,37 +183,37 @@ private fun GameDetailScreen(lib: LibraryState, port: PortState,
                         agentVisible: Boolean = true) {
     val locale = LocalAppLocale.current
     val status = lib.statusOf(e)
-    // Title ID：游戏的身份（还没构建过的还没有）
+    // Title ID: the game's identity (absent until it has been built).
     val titleId = detailState.titleId ?: e.titleId
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var menuOpen by remember { mutableStateOf(false) }
     var removal by remember { mutableStateOf<RemovalRequest?>(null) }
-    // 删除存档：等玩家确认（删的是游戏自己的进度，不可恢复）
+    // Delete saves: wait for player confirmation (this deletes the game's own progress and cannot be undone).
     var pendingDelete by remember { mutableStateOf(false) }
-    // 可移动卡（SD 卡）上 App 自己的端口目录：插着才有
+    // The App's own port directory on removable storage (SD card): present only while the card is inserted.
     val cardDirs = remember { StorageVolumes.removablePortsDirs(context) }
-    // 搬移：等玩家确认的目标目录（null = 没有要搬的）
+    // Move: destination directory awaiting player confirmation (null = nothing to move).
     var moveTarget by remember { mutableStateOf<File?>(null) }
     var choosingVolume by remember { mutableStateOf(false) }
     var moving by remember { mutableStateOf(false) }
-    // 搬移进度：卡上写入很慢，玩家要看得见还在动
+    // Move progress: writes to the card are slow, and the player needs to see that things are still moving.
     var moveProgress by remember { mutableStateOf<PackMover.Progress?>(null) }
-    // 删除/清缓存正在进行（遮罩挡着，不让乱点）
+    // Delete/clear cache in progress (blocked by an overlay to prevent accidental taps).
     var removing by remember { mutableStateOf(false) }
-    // 导出：把这个移植变成一个文件夹（卡上写入很慢，玩家要看得见还在动）
+    // Export: turn this port into a folder (writes to the card are slow, and the player needs to see that things are still moving).
     var exporting by remember { mutableStateOf(false) }
     var exportProgress by remember { mutableStateOf<PortablePack.Progress?>(null) }
-    // 正在搬移/删除时：返回键不做事（别把进行中的动作打断，面板也别关）
+    // While moving/deleting: Back does nothing (do not interrupt an in-progress action or close the panel).
     BackHandler(enabled = moving || removing || exporting) { }
     BackHandler(enabled = !(moving || removing || exporting)) { onClose() }
-    // 手柄的返回键：跟系统的返回键一条路（正在搬移/删除时同样不做事）
+    // Controller Back button: follows the same path as system Back (also does nothing while moving/deleting).
     OnNavKey(enabled = navActive && !moving && !removing && !exporting) { key ->
         if (key == NavKey.Back) onClose()
     }
 
     /**
-     * 开始构建：源文件在就直接带过去；不在了（玩家把它挪走腾空间去了）就请他重新选一个。
+     * Start a build: pass the source file through if it still exists; if not (the player moved it to free space), ask the player to select it again.
      */
     fun build() {
         val src = e.source
@@ -233,23 +233,23 @@ private fun GameDetailScreen(lib: LibraryState, port: PortState,
                 }))
         }
     }
-    // 完成的移植：数据包里带着宿主写的运行日志（log.txt）
+    // Completed port: the data package contains the host's runtime log (log.txt).
     val ported = e.pack
-    // 这个游戏的包现在在哪：私有目录，还是卡上
+    // Where this game's package is now: private storage or the card.
     val packOnCard = ported?.pack?.parentFile?.let { p ->
         cardDirs.firstOrNull { it.second.absolutePath == p.absolutePath }
     }
-    // 数据包里的存档（packs 的 saves/）：删包时它们会一起消失
+    // Saves in the data package (packs' saves/): they disappear when the package is deleted.
     val packHasSaves = ported?.let {
         val s = File(it.pack, "saves")
         s.isDirectory && s.listFiles()?.isNotEmpty() == true
     } == true
-    // 数据包读的是工作区里的 RomFS：工作区是游戏的一部分，清构建缓存会让它跑不起来——那种卡不摆这个按钮
+    // The data package reads RomFS from the workspace: the workspace is part of the game, and clearing the build cache would prevent it from running—such cards do not show this button.
     val cacheLocked = e.romfsSharedWithWorkspace
 
     /**
-     * 破坏性动作：正在构建 / 正在运行就说清楚为什么，不能动；能动就把要删的东西算出来给确认框。
-     * 清缓存不动数据包，删游戏连数据包与存档一起删——两个动作的确认框各自写清影响。
+     * Destructive actions: if a build or the game is running, explain why the action cannot proceed; otherwise calculate what will be deleted for the confirmation dialog.
+     * Clearing the cache leaves the data package intact, while deleting the game removes both the data package and saves—each action's confirmation dialog states its own impact.
      */
     fun askRemoval(kind: Removal) {
         val blocked = lib.removalBlocked(e)
@@ -261,18 +261,18 @@ private fun GameDetailScreen(lib: LibraryState, port: PortState,
             val p = withContext(Dispatchers.IO) {
                 when (kind) {
                     Removal.CACHE -> lib.planCache(e)
-                    // 移出导入的包：什么都不删（那个文件夹是玩家的文件），只是把它从库里拿掉
+                    // Remove an imported package: delete nothing (the folder contains the player's files); only remove it from the library.
                     Removal.FORGET -> GameCleanup.Plan(emptyList(), workspaceKnown = true)
                     else -> lib.planRemoval(e)
                 }
             }
-            // 卡不在时够不着的包：先说清楚（不然玩家以为全删干净了）
+            // Packages inaccessible because the card is absent: say so first (otherwise the player may think everything was deleted).
             val unreachable = withContext(Dispatchers.IO) { lib.unreachablePacks(e) }
             removal = RemovalRequest(kind, p, unreachable)
         }
     }
 
-    /** 确认之后真的做 */
+    /** Perform the action after confirmation. */
     fun doRemoval() {
         val req = removal ?: return
         removal = null
@@ -282,7 +282,7 @@ private fun GameDetailScreen(lib: LibraryState, port: PortState,
                 when (req.kind) {
                     Removal.CACHE -> lib.clearCache(e)
                     Removal.FORGET -> {
-                        // 只忘路径：那个文件夹里的文件原地不动
+                        // Forget only the path; files in the folder remain in place.
                         if (lib.forgetImported(e)) GameCleanup.Result(GameCleanup.Outcome.DONE)
                         else GameCleanup.Result(GameCleanup.Outcome.FAILED)
                     }
@@ -290,14 +290,14 @@ private fun GameDetailScreen(lib: LibraryState, port: PortState,
                 }
             }
             removing = false
-            // 游戏从库里删除：它的桌面图标置灰，点下去不再启动（清构建缓存不动桌面图标）
+            // When the game is deleted from the library, its desktop icon is greyed out and no longer launches the game (clearing the build cache does not affect the desktop icon).
             if (r.outcome == GameCleanup.Outcome.DONE && (req.kind == Removal.DELETE || req.kind == Removal.FORGET)) {
                 GameShortcuts.disable(context, e.titleId, locale.str(R.string.shortcut_disabled))
             }
             actions.onToast(
                 when (r.outcome) {
                     GameCleanup.Outcome.DONE -> {
-                        // 游戏没了，这个抽屉也就没有意义了
+                        // With the game gone, this drawer has no purpose.
                         if (req.kind == Removal.DELETE || req.kind == Removal.FORGET) onClose()
                         val done = when (req.kind) {
                             Removal.CACHE -> locale.str(R.string.lib_remove_cache_done)
@@ -309,7 +309,7 @@ private fun GameDetailScreen(lib: LibraryState, port: PortState,
                             else R.string.lib_remove_workspace_unknown)
                     }
                     GameCleanup.Outcome.FAILED -> {
-                        // 卡上那份够不着：说清楚是卡上的那一份没删成（不能只说「删除失败」）
+                        // The copy on the card is inaccessible: explain that the card copy could not be deleted (do not just say "Delete failed").
                         val onCard = r.failed.filter { it.absolutePath.startsWith("/storage/") &&
                                                        !it.absolutePath.startsWith("/storage/emulated") }
                         if (onCard.isNotEmpty())
@@ -327,10 +327,10 @@ private fun GameDetailScreen(lib: LibraryState, port: PortState,
     }
 
     /**
-     * 搬移数据包：到可移动卡上，或者搬回内部存储。
+     * Move the data package to removable storage or back to internal storage.
      *
-     * 正在构建 / 正在运行 / 正在搬都不能搬（说清楚为什么）；没有卡时那个动作不可用。
-     * 搬完之前要确认：卡上写入很慢，拔卡就把这次搬移弄坏了。
+     * Moving is not allowed while building, running, or already moving (explain why); without a card, the action is unavailable.
+     * Confirm before moving: writes to the card are slow, and removing the card will corrupt the move.
      */
     fun askMove() {
         val blocked = lib.moveBlocked(e)
@@ -339,14 +339,14 @@ private fun GameDetailScreen(lib: LibraryState, port: PortState,
             return
         }
         when {
-            packOnCard != null -> moveTarget = lib.internalPortsDir()          // 搬回内部存储
+            packOnCard != null -> moveTarget = lib.internalPortsDir()          // Move back to internal storage.
             cardDirs.isEmpty() -> actions.onToast(locale.str(R.string.lib_pack_no_card))
             cardDirs.size == 1 -> moveTarget = cardDirs[0].second
-            else -> choosingVolume = true                                       // 多张卡：先问哪一张
+            else -> choosingVolume = true                                       // Multiple cards: ask which one first.
         }
     }
 
-    /** 确认之后真的搬（后台线程，卡上写入很慢） */
+    /** Actually move after confirmation (on a background thread; writes to the card are slow). */
     fun doMove(target: File) {
         moveTarget = null
         moving = true
@@ -362,9 +362,9 @@ private fun GameDetailScreen(lib: LibraryState, port: PortState,
         }
     }
 
-    /** 确认之后真的删存档：删掉活存档与设备存档（删掉了没有由存档那边说了算） */
+    /** Actually delete saves after confirmation: delete both active saves and device saves (deletion is handled by the save-data side). */
     fun doDeleteSave() {
-        // 存档按数据包清单里的 title id 分着（导出、导入用的是同一个）
+        // Saves are separated by the title id in the data package manifest (export and import use the same one).
         val id = ported?.titleId ?: titleId
         scope.launch {
             val r = saveRepository.erase(id)
@@ -377,7 +377,7 @@ private fun GameDetailScreen(lib: LibraryState, port: PortState,
         }
     }
 
-    /** 真的导出（后台线程：卡上写入很慢） */
+    /** Actually export (on a background thread: writes to the card are slow). */
     fun doExport(target: File) {
         exporting = true
         exportProgress = null
@@ -393,9 +393,9 @@ private fun GameDetailScreen(lib: LibraryState, port: PortState,
     }
 
     /**
-     * 导出：玩家选一个落点，App 把这个移植写成一个文件夹（数据包 + 散装的游戏文件）。
+     * Export: the player chooses a destination, and the App writes this port as a folder (data package + loose game files).
      *
-     * 导出不动 App 里的任何东西：这个游戏照常能玩。
+     * Export changes nothing inside the App: the game remains playable as usual.
      */
     fun askExport() {
         onRequest(PickerRequest(PickerMode.DIR, emptySet(), File("/storage"),
@@ -403,7 +403,7 @@ private fun GameDetailScreen(lib: LibraryState, port: PortState,
             onPicked = { target -> doExport(target) }))
     }
 
-    /** 游戏运行日志：宿主把它写在了数据包里（上一轮的在 log.prev.txt），打成日志包再发出去 */
+    /** Game runtime log: the host writes it into the data package (the previous run's log is in log.prev.txt); package it as a log archive before sending. */
     fun shareGameLog(target: Ported) {
         if (!actions.storageOk()) { actions.onToast(locale.str(R.string.lib_log_needs_storage)); return }
         val game = e.label
@@ -434,7 +434,7 @@ private fun GameDetailScreen(lib: LibraryState, port: PortState,
 
     Box(
         Modifier.fillMaxSize()
-            // 遮罩：左边留出游戏自己的画面，往右渐渐暗下去接到面板（不是一块死黑）
+            // Overlay: leave the game's own view visible on the left, fading gradually to the right to meet the panel (not a solid black block).
             .background(
                 Brush.horizontalGradient(
                     0f to Color.Transparent,
@@ -473,7 +473,7 @@ private fun GameDetailScreen(lib: LibraryState, port: PortState,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                // 已完成的游戏才有可管理的产物
+                // Only completed games have manageable output.
                 if (status == GameStatus.DONE) {
                     Box {
                         QuietButton(locale.str(R.string.lib_manage), onClick = { menuOpen = !menuOpen },
@@ -493,7 +493,7 @@ private fun GameDetailScreen(lib: LibraryState, port: PortState,
                                     else shareGameLog(p)
                                 },
                             )
-                            // 发送到桌面：桌面快捷方式（pin shortcut），点击与库页卡片走同一扇门（已完成的游戏才有）
+                            // Send to desktop: a desktop shortcut (pin shortcut); tapping it enters through the same path as the library card (completed games only).
                             DropdownMenuItem(
                                 text = { Text(locale.str(R.string.lib_pin_shortcut)) },
                                 leadingIcon = { Icon(Icons.Filled.Home, null, Modifier.size(18.dp)) },
@@ -502,8 +502,8 @@ private fun GameDetailScreen(lib: LibraryState, port: PortState,
                                     actions.onSendToDesktop(e)
                                 },
                             )
-                            // 导入的包已经在玩家自己挑的目录里了：搬它没有意义。
-                            // 搬移要有落点：包在卡上（搬回手机），或者有一张插着的卡（搬过去）。
+                            // The imported package is already in the player's chosen directory: moving it serves no purpose.
+                            // Moving requires a destination: either the package is on a card (move it back to the phone), or a card is inserted (move it there).
                             if (!e.isImported && (packOnCard != null || cardDirs.isNotEmpty())) {
                                 DropdownMenuItem(
                                     text = { Text(locale.str(if (packOnCard != null) R.string.lib_pack_move_back else R.string.lib_pack_move_to_card)) },
@@ -511,8 +511,8 @@ private fun GameDetailScreen(lib: LibraryState, port: PortState,
                                     onClick = { menuOpen = false; askMove() },
                                 )
                             }
-                            // 导出：把这个移植变成一个文件夹（数据包 + 散装的游戏文件）
-                            // 导入的包本身就是那个文件夹了（还是玩家自己的文件）：再导出只是原样拷一遍
+                            // Export: turn this port into a folder (data package + loose game files).
+                            // The imported package is already that folder (and still the player's files): exporting it again merely copies it unchanged.
                             if (e.exportable) {
                                 DropdownMenuItem(
                                     text = { Text(locale.str(R.string.lib_pack_export_action)) },
@@ -527,14 +527,14 @@ private fun GameDetailScreen(lib: LibraryState, port: PortState,
                                     onClick = { menuOpen = false; askRemoval(Removal.CACHE) },
                                 )
                             }
-                            // 删除存档：只删游戏自己的进度，数据包与游戏文件不动
+                            // Delete saves: remove only the game's own progress; leave the data package and game files untouched.
                             DropdownMenuItem(
                                 text = { Text(locale.str(R.string.lib_delete_saves), color = NxPalette.Danger) },
                                 leadingIcon = { Icon(Icons.Filled.DeleteForever, null, Modifier.size(18.dp), tint = NxPalette.Danger) },
                                 onClick = { menuOpen = false; pendingDelete = true },
                             )
                             if (e.isImported) {
-                                // 移出：只忘路径，那个文件夹里的文件原地不动（那是玩家的文件）
+                                // Remove: forget only the path; files in the folder remain in place (they are the player's files).
                                 DropdownMenuItem(
                                     text = { Text(locale.str(R.string.lib_forget_action), color = NxPalette.Danger) },
                                     leadingIcon = { Icon(Icons.Filled.Delete, null, Modifier.size(18.dp), tint = NxPalette.Danger) },
@@ -551,7 +551,7 @@ private fun GameDetailScreen(lib: LibraryState, port: PortState,
                     }
                 }
             }
-            // 助手的入口在页面里，不浮在右下角：面板盖住了顶栏，所以它跟内容一起滚
+            // The assistant's entry point is inside the page, not floating in the bottom-right: the panel covers the top bar, so it scrolls with the content.
             if (agentVisible) {
                 TextButton(onClick = onOpenAgent) {
                     Icon(Icons.Filled.SmartToy, null, Modifier.size(16.dp))
@@ -559,28 +559,28 @@ private fun GameDetailScreen(lib: LibraryState, port: PortState,
                     Text(locale.str(R.string.agent_ask_game), style = MaterialTheme.typography.labelLarge)
                 }
             }
-            // 源文件在的时候告诉玩家它在哪；不在了（挪走腾空间去了）就说明它不在了
+            // Tell the player where the source file is when it exists; when it does not (they moved it to free space), say that it is gone.
             e.sourcePath?.let {
                 Hint(it, size = 11.sp)
                 if (e.source == null) Hint(locale.str(R.string.lib_source_missing), size = 11.sp)
             }
 
-            // 内容自上而下顺排：不用弹性 spacer 把它压到底（那会在路径与「产物：」之间开一大片空白）；
-            // 列本身可滚，存档多时也够得着。
+            // Lay out content from top to bottom: do not use a flexible spacer to push it to the bottom (that would leave a large gap between the path and "Output:");
+            // the column itself scrolls, so the saves remain reachable even when there are many.
 
             when {
                 status == GameStatus.PORTING -> {
                     Hint(locale.str(R.string.lib_porting_see_builds))
                     Spacer(Modifier.height(6.dp))
                     CapsuleButton(locale.str(R.string.lib_view_builds), {
-                        // 第一次构建还没有源文件的记忆：那就带着正在跑的那个构建的源文件去
+                        // No source-file memory exists before the first build: use the source file from the build currently running.
                         lib.buildsTarget = e.source ?: port.gameFile.takeIf { port.running }?.let { File(it) }
                         onClose()
                         onGoBuilds()
                     }, modifier = Modifier.fillMaxWidth())
                 }
                 status == GameStatus.DONE -> {
-                    // 导入的包：文件在玩家自己挑的目录里，App 不拥有它
+                    // Imported package: the files are in the player's chosen directory; the App does not own them.
                     if (e.isImported) {
                         Hint(locale.str(R.string.lib_pack_imported_hint), size = 11.sp)
                     }
@@ -596,8 +596,8 @@ private fun GameDetailScreen(lib: LibraryState, port: PortState,
                         SaveRows(ported, e.label, saveRepository, saveIo, actions.onToast)
                         Spacer(Modifier.height(6.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            // 一个「运行」：运行库过期/缺失也点它——门放行后游戏页的 Loading 自己重建。
-                            // 占用不在这里拦：点「运行」由门统一裁决（在跑的带回、别的拒绝并说明）。
+                            // One "Run": tap it even if the runtime is outdated/missing—once the gate allows entry, the game page's Loading screen rebuilds it.
+                            // Do not block on occupancy here: tapping "Run" is decided centrally by the gate (bring back an already running game; reject others with an explanation).
                             CapsuleButton(locale.str(R.string.builds_run_action), {
                                 actions.onRun(ported.pack, e.label)
                             }, modifier = Modifier.weight(1f))
@@ -609,13 +609,13 @@ private fun GameDetailScreen(lib: LibraryState, port: PortState,
                 }
                 else -> {
                     if (ported != null) {
-                        // 包在而运行库不齐（过期/缺失）：一样的「运行」，游戏页的 Loading 自己补齐
+                        // Package present but runtime incomplete (outdated/missing): same "Run" action; the game page's Loading screen fills in the gaps.
                         CapsuleButton(locale.str(R.string.builds_run_action), {
                             actions.onRun(ported.pack, e.label)
                         }, modifier = Modifier.fillMaxWidth())
                         Spacer(Modifier.height(8.dp))
                     }
-                    // 导入的包够不着了（卡不在？）：说清楚，别让它看着像一个没移植的游戏
+                    // The imported package is inaccessible (card absent?): explain this so it does not look like an unported game.
                     if (e.isImported && ported == null) {
                         Hint(locale.str(R.string.lib_pack_imported_unreachable), size = 11.sp)
                     } else {
@@ -626,19 +626,19 @@ private fun GameDetailScreen(lib: LibraryState, port: PortState,
                     CapsuleButton(locale.str(R.string.lib_build_action), {
                         build()
                     }, modifier = Modifier.fillMaxWidth())
-                    // 导入的游戏够不着了：它没法玩，但玩家得能把它从库里拿掉
+                    // The imported game is inaccessible: it cannot be played, but the player must still be able to remove it from the library.
                     if (e.isImported) {
                         Spacer(Modifier.height(8.dp))
                         QuietButton(locale.str(R.string.lib_forget_action),
                             onClick = { askRemoval(Removal.FORGET) },
                             modifier = Modifier.fillMaxWidth())
                     }
-                    // 导入的游戏：它没有构建缓存可清，也没有数据包可删 —— 只有「移出」
+                    // Imported game: it has no build cache to clear and no data package to delete—only "Remove".
                     if (!e.isImported) {
                         Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            // 清构建缓存：游戏照常能玩，只把能再生的东西清掉
-                            // （数据包读的是工作区里的 RomFS 时不行：那种卡只留删除游戏）
+                            // Clear build cache: the game remains playable; only regenerable data is removed.
+                            // (Not possible when the data package reads RomFS from the workspace: such cards only offer "Delete game".)
                             if (!cacheLocked) {
                                 QuietButton(locale.str(R.string.lib_remove_cache_action),
                                     { askRemoval(Removal.CACHE) }, modifier = Modifier.weight(1f))
@@ -653,7 +653,7 @@ private fun GameDetailScreen(lib: LibraryState, port: PortState,
         }
     }
 
-    // 删除存档的确认框：写明后果（不可恢复），并指向导出入口
+    // Save-deletion confirmation: state the consequences (irreversible) and point to the export option.
     if (pendingDelete) {
         AlertDialog(
             onDismissRequest = { pendingDelete = false },
@@ -670,7 +670,7 @@ private fun GameDetailScreen(lib: LibraryState, port: PortState,
         )
     }
 
-    // 搬移的确认框：写明后果（拔卡后不能玩、卸载会连同删掉它）
+    // Move confirmation: state the consequences (unplayable after removing the card; also deleted on uninstall).
     moveTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { moveTarget = null },
@@ -698,7 +698,7 @@ private fun GameDetailScreen(lib: LibraryState, port: PortState,
         )
     }
 
-    // 多张卡：问搬到哪一张
+    // Multiple cards: ask which one to move to.
     if (choosingVolume) {
         AlertDialog(
             onDismissRequest = { choosingVolume = false },
@@ -722,7 +722,7 @@ private fun GameDetailScreen(lib: LibraryState, port: PortState,
     }
 
     removal?.let { req ->
-        // 要删的东西，一样一行：数据包（带存档）、工作区、半成品包
+        // Items to delete, one per line: data package (including saves), workspace, and incomplete package.
         val items = req.plan.targets.map { t ->
             when (t.kind) {
                 GameCleanup.Kind.PACK ->
@@ -761,7 +761,7 @@ private fun GameDetailScreen(lib: LibraryState, port: PortState,
                         Text("· $it", style = MaterialTheme.typography.bodySmall,
                              color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    // 移出导入的包：那个文件夹在哪，写清楚（文件留在原地）
+                    // Remove an imported package: state where the folder is (files remain in place).
                     if (req.kind == Removal.FORGET) {
                         e.imported?.let {
                             Text(locale.str(R.string.lib_forget_path, it.path),
@@ -769,7 +769,7 @@ private fun GameDetailScreen(lib: LibraryState, port: PortState,
                                  color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
-                    // 卡不在：卡上那份这次删不到，先说清楚
+                    // Card absent: the copy on the card cannot be deleted this time; say so first.
                     if (req.unreachable.isNotEmpty()) {
                         Text(locale.str(R.string.lib_remove_unreachable_card),
                              style = MaterialTheme.typography.bodySmall,
@@ -799,13 +799,13 @@ private fun GameDetailScreen(lib: LibraryState, port: PortState,
         )
     }
 
-    // 全屏遮罩：搬移/删除/导出进行中挡住整个屏幕——这些动作要一分钟上下，不能让人乱点
+    // Full-screen overlay: block the entire screen while moving/deleting/exporting—these actions take about a minute, and accidental taps must be prevented.
     if (moving || removing || exporting) {
         Box(
             Modifier
                 .fillMaxSize()
                 .background(Color(0xCC0E0E0F))
-                .clickable(enabled = false) {},   // 吃掉所有点击：下面那些按钮都按不到
+                .clickable(enabled = false) {},   // Consume all clicks: none of the buttons below can be tapped.
             contentAlignment = Alignment.Center,
         ) {
             Column(
@@ -842,7 +842,7 @@ private fun GameDetailScreen(lib: LibraryState, port: PortState,
                     }
                     Text(locale.str(R.string.lib_pack_moving),
                          style = MaterialTheme.typography.bodyMedium)
-                    // 已搬多少 / 一共多少
+                    // Amount moved / total amount.
                     p?.let {
                         Text(locale.str(R.string.lib_pack_move_progress,
                                         sizeText(it.bytes), sizeText(it.totalBytes)),
@@ -859,7 +859,7 @@ private fun GameDetailScreen(lib: LibraryState, port: PortState,
     }
 }
 
-/** 删不了的时候说清楚为什么 */
+/** Explain why deletion failed. */
 private fun removeBlockedText(outcome: GameCleanup.Outcome): Int = when (outcome) {
     GameCleanup.Outcome.BUSY_PORTING -> R.string.lib_remove_busy_porting
     GameCleanup.Outcome.BUSY_RUNNING -> R.string.lib_remove_busy_running
@@ -868,9 +868,9 @@ private fun removeBlockedText(outcome: GameCleanup.Outcome): Int = when (outcome
 }
 
 /**
- * 运行前配置（数据包的 env.txt，下次运行生效）：游戏语言与 Vulkan 驱动，选项来自包内的清单文件。
- * 驱动有两个来源：数据包自己带的（写在 drivers.txt 里，宿主在自己旁边找它）和玩家装在 App 里的
- * （在 App 的私有目录里，按绝对路径写进 env.txt）。
+ * Runtime configuration (data package env.txt, effective on the next run): game language and Vulkan driver, with options from the package's manifest.
+ * Drivers come from two sources: one bundled with the data package (listed in drivers.txt, which the host looks up alongside it) and one the player installs in the App
+ * (stored in the App's private directory and written to env.txt as an absolute path).
  */
 @Composable
 private fun RunOptions(
@@ -908,10 +908,10 @@ private fun RunOptions(
 }
 
     /**
-     * 存档（库页侧）：导出成一个 zip 交给系统文件管理器选地方，导入从系统文件管理器选一个 zip 换进去。
+     * Saves (library side): export as a zip for the system file manager to choose a destination; import by selecting a zip in the system file manager to replace the current saves.
      *
-     * 活存档是应用自己的文件（宿主把它挂在 filesDir/save/<titleId>），所以这里直接动它：不写请求文件，
-     * 也不用等下次启动游戏。回到库页时游戏已经退出，它不再往存档里写。
+     * Active saves are the app's own files (the host mounts them at filesDir/save/<titleId>), so this modifies them directly: no request file is written,
+     * and there is no need to wait for the next game launch. By the time the player returns to the library, the game has exited and no longer writes to the saves.
      */
     @Composable
     private fun SaveRows(ported: Ported, gameName: String, repository: SaveRepository, io: SaveIo,
@@ -921,7 +921,7 @@ private fun RunOptions(
         val titleId = ported.titleId
 
         var busy by remember { mutableStateOf(false) }
-        var note by remember { mutableStateOf("") }          // 上一次做了什么（留在面板里，不只弹一下）
+        var note by remember { mutableStateOf("") }          // The result of the last action (kept in the panel, not just shown in a toast).
         var pendingImport by remember { mutableStateOf<SaveSource?>(null) }
 
         fun doExport(target: SaveTarget) {
@@ -954,13 +954,13 @@ private fun RunOptions(
             }
         }
 
-        // 导出：系统文件管理器（"另存为"）让玩家挑地方，包直接写进去，中间没有放包的地方
+        // Export: the system file manager ("Save as") lets the player choose a destination and writes the package directly there, with no intermediate package staging area.
         val exportLauncher = rememberLauncherForActivityResult(
             ActivityResultContracts.CreateDocument("application/zip")) { uri ->
             if (uri != null) doExport(io.target(uri))
         }
 
-        // 导入：系统文件管理器让玩家挑一个包（哪儿来的都行）
+        // Import: the system file manager lets the player choose a package (from any source).
         val importLauncher = rememberLauncherForActivityResult(
             ActivityResultContracts.OpenDocument()) { uri ->
             if (uri == null) return@rememberLauncherForActivityResult
@@ -985,7 +985,7 @@ private fun RunOptions(
         }
         if (note.isNotEmpty()) Hint(note, size = 11.sp)
 
-        // 换进去就是换掉现在的进度：没有备份可退，先问一遍
+        // Replacing the saves replaces current progress: there is no backup to restore, so ask first.
         pendingImport?.let { source ->
             AlertDialog(
                 onDismissRequest = { pendingImport = null },

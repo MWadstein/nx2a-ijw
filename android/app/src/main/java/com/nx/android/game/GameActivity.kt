@@ -129,15 +129,15 @@ import org.json.JSONObject
 import javax.inject.Inject
 
 /**
- * 音量键归 Android：游戏的音频走媒体音量组（AAUDIO_USAGE_GAME），系统拿不到这些键就永远调不了音量
- * （音量条不出现，游戏的声音也一点不变）。其余按键照旧交给游戏。
+ * Volume keys belong to Android: game audio uses the media volume group (AAUDIO_USAGE_GAME), so without these keys the system can never adjust the volume
+ * (no volume bar appears, and the game's sound does not change at all). All other keys still go to the game as before.
  */
 internal fun forwardsKeyToGame(keyCode: Int): Boolean =
     keyCode != KeyEvent.KEYCODE_VOLUME_UP &&
         keyCode != KeyEvent.KEYCODE_VOLUME_DOWN &&
         keyCode != KeyEvent.KEYCODE_VOLUME_MUTE
 
-/** 游戏页的准备阶段（Loading 页的状态）：进程级的，页面重建时新实例读到的是同一份 */
+/** The game page's preparation phase (Loading-page state): process-level, so a new instance created after page recreation reads the same state. */
 internal enum class PreparePhase { IDLE, RUNNING, READY, FAILED }
 
 /**
@@ -191,42 +191,42 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     @Inject lateinit var compiler: RuntimeCompiler
     @Inject lateinit var runtimeStorage: RuntimeStorage
-    /** 攻关档案的导出：打包器在环境里跑 */
+    /** Export the playthrough archive: the packager runs in the environment. */
     @Inject lateinit var exporter: GamespecExporter
-    /** 玩家的 nx2android 文件夹：攻关档案（gamespec/）落在里面 */
+    /** The player's nx2android folder: playthrough archives (gamespec/) are stored there. */
     @Inject lateinit var paths: AppPaths
-    /** 助手的会话：整个 App 一份——首页的抽屉与这里的抽屉看的都是它 */
+    /** The assistant's session: one for the entire app—both the home drawer and the drawer here use it. */
     @Inject lateinit var agentConversation: AgentConversationState
     @Inject lateinit var agentGate: AgentGate
     @Inject lateinit var agentSetup: AgentSetup
-    /** 页面状态快照：助手想知道玩家此刻在哪一局，就读它 */
+    /** Page-state snapshot: the assistant reads it to find out which game session the player is currently in. */
     @Inject lateinit var pageState: PageStateStore
 
-    /** 界面语言：toast 与抽屉里的词从这里取 */
+    /** UI language: the wording in toasts and drawers comes from here. */
     private val locale: AppLocale get() = (application as NxApp).locale
 
     private var paused by mutableStateOf(false)
     private var drawerOpen by mutableStateOf(false)
-    /** 助手的侧抽屉开着吗（游戏里从右边缘那枚徽标进来） */
+    /** Is the assistant's side drawer open? (Opened in-game from the badge on the right edge.) */
     private var agentDrawerOpen by mutableStateOf(false)
-    /** 抽屉第一次打开之后就一直留在组合里；之前不组合它（游戏启动时不必付这份开销） */
+    /** Once the drawer has been opened the first time, keep it in the composition; before that, do not compose it (avoid this cost at game startup). */
     private var agentEverOpened by mutableStateOf(false)
     private var fgSettings: FrameGenSettings? = null
     private var rateSettings: RateSettings? = null
     private var motionSettings: MotionSettings? = null
     private var cheatSettings: CheatSettings? = null
-    private var cheatStatus by mutableStateOf(CheatStatus())   // 金手指页的状态（文件在不在、出处、下载到哪了）
+    private var cheatStatus by mutableStateOf(CheatStatus())   // Cheats-page state (whether files exist, their source, and download status).
     private var padPlayers: PadPlayers? = null
     private var packPath: String? = null
     private var packTitleId: String? = null
     private var packName: String = ""
-    /** 这次进来是要重建运行库的（游戏闪退后玩家点的「重新构建」）：目录里那份对不上也不将就，重编一次 */
+    /** This visit requests a runtime rebuild (the player tapped "Rebuild" after a crash): rebuild even if the directory copy does not match. */
     private var forceRebuild = false
 
-    /** 玩家在处理哪一局：助手据此知道这局是哪一局、运行参数是什么 */
+    /** Which game session the player is in: the assistant uses this to identify the session and its runtime parameters. */
     private fun gamePageState(): PageState {
         val facts = mutableMapOf<String, String>()
-        // 运行参数：包里的 env.txt 写着它们（语言与 Vulkan 驱动）
+        // Runtime parameters: stored in the package's env.txt (language and Vulkan driver).
         packPath?.let { pack ->
             val (lang, driver) = PackEnvStore.current(File(pack))
             if (!lang.isNullOrBlank()) facts[PageFacts.LANGUAGE] = lang
@@ -246,49 +246,49 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var gameFrame: FrameLayout? = null
     private var prewarmOverlay: View? = null
 
-    // 性能 HUD：两条线与它显示哪些字段（App 的偏好，重启后仍在）
+    // Performance HUD: its two lines and the fields it displays (an app preference, persisted across restarts).
     private var hudStats by mutableStateOf(false)
     private var hudDevice by mutableStateOf(false)
     private var hudFields by mutableStateOf(HudField.DEFAULT)
     private var hudFahrenheit by mutableStateOf(false)
 
-    // 助手在游戏画面上的入口（右缘的那条把手）：玩家可以在设置里把它收走
+    // The assistant's in-game entry point (the handle on the right edge): players can hide it in settings.
     private var agentBadge by mutableStateOf(true)
 
-    /** 游戏要文字时（宿主的通知 3）：App 用系统输入法问玩家 */
+    /** When the game requests text (host notification 3): the app asks the player using the system IME. */
     private data class TextReq(val title: String, val text: String, val max: Int)
     private var textReq by mutableStateOf<TextReq?>(null)
 
-    /** 布局编辑器开着吗（App 自己的面板：游戏等着，触摸归编辑器） */
+    /** Is the layout editor open? (The app's own panel: the game waits, and the editor owns touch input.) */
     private var editorOpen by mutableStateOf(false)
 
-    // ---- 外接屏：游戏到大屏上，手机当手柄 ----
+    // ---- External display: the game on the big screen, phone as gamepad ----
     private var externalDisplay: ExternalDisplay? = null
-    private var externalOn by mutableStateOf(false)          // 玩家开了这个模式吗
-    private var externalSupported by mutableStateOf(false)   // 这个包的运行库能接第二个窗口吗
-    private lateinit var screenBlank: View                  // 外接屏接管时盖住手机上的旧画面
+    private var externalOn by mutableStateOf(false)          // Has the player enabled this mode?
+    private var externalSupported by mutableStateOf(false)   // Can this package's runtime drive a second window?
+    private lateinit var screenBlank: View                  // Cover the old phone display when the external display takes over.
 
-    // ---- 物理手柄：App 监听系统的输入设备，告诉宿主有几个在用（宿主不再自己轮询设备列表）----
+    // ---- Physical gamepads: the app watches system input devices and tells the host how many are in use (the host no longer polls the device list itself) ----
     private val inputManager: InputManager get() = getSystemService(InputManager::class.java)
-    private val ctrlDevices = mutableSetOf<Int>()   // 真正发过输入的手柄（发过才算在用）
+    private val ctrlDevices = mutableSetOf<Int>()   // Gamepads that have actually sent input (only those count as in use).
     private var ctrlListener: InputManager.InputDeviceListener? = null
     private var ctrlCount = -1
 
-    // ---- 手柄中心：每只手柄一份档案（App 侧），映射表推给宿主 ----
+    // ---- Gamepad hub: one profile per gamepad (app side), mapping tables pushed to the host ----
     private lateinit var padController: PadCenterController
-    private var padSupported by mutableStateOf(false)   // 宿主有没有那三个入口（老包没有）
-    private var scanSupported = true   // 宿主带扫描码的那个入口（老包没有）
+    private var padSupported by mutableStateOf(false)   // Does the host expose those three entry points? (Older packages do not.)
+    private var scanSupported = true   // The host's entry point that takes scan codes (older packages do not have it).
 
     private fun isGamepad(deviceId: Int): Boolean {
         val d = inputManager.getInputDevice(deviceId) ?: return false
-        if (d.isVirtual) return false   // 虚拟设备（小米常驻的 uinput-xiaomi 之类）：它说是手柄，却从不发输入
+        if (d.isVirtual) return false   // Virtual devices (such as Xiaomi's persistent uinput-xiaomi): they claim to be gamepads but never send input.
         val s = d.sources
         return (s and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
                (s and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
     }
 
-    /** 一个手柄发了输入：它算「在用」，虚拟手柄不算（老前端也是这个规矩：issue #22）。
-     * 「在用」的手柄占着玩家 1 时，虚拟手柄（玩家 1 的那一份）让位 */
+    /** A gamepad sent input: it counts as "in use"; virtual gamepads do not (the old frontend followed the same rule: issue #22).
+     * When an "in use" gamepad occupies player 1, the virtual gamepad (the player-1 one) gives way. */
     private fun noteController(source: Int, deviceId: Int) {
         if ((source and (InputDevice.SOURCE_GAMEPAD or InputDevice.SOURCE_JOYSTICK)) == 0) return
         if (!isGamepad(deviceId)) return
@@ -299,16 +299,16 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
         val n = ctrlDevices.size
         if (n == ctrlCount) return
         ctrlCount = n
-        runCatching { Native.padDevices(n) }   // 宿主还没载入时跳过
+        runCatching { Native.padDevices(n) }   // Skip until the host has loaded.
         updatePadVisibility()
     }
 
     /**
-     * 虚拟手柄让不让位：玩家 1 被物理手柄占了才让。
+     * Whether the virtual gamepad gives way: only when a physical gamepad occupies player 1.
      *
-     * 玩家 1 永远是手机（抽屉的「谁玩谁」那一页这么写），虚拟按键是玩家 1 的手柄；物理手柄
-     * 指派给玩家 2 之后它就空出来了，两个人一起玩（双人成行那样）才凑得齐。在用的手柄按
-     * PadAssignment.playerOf 查：自动模式下没被指派走的手柄都算玩家 1。
+     * Player 1 is always the phone (as stated on the drawer's "Who's playing" page); the virtual
+     * buttons are player 1's gamepad. It becomes free once physical gamepads are assigned to player 2, which is what makes local co-op possible (as in It Takes Two).
+     * In-use gamepads are looked up via PadAssignment.playerOf: in automatic mode, any gamepad not assigned elsewhere counts as player 1.
      */
     private fun updatePadVisibility() {
         if (!::padView.isInitialized) return
@@ -320,7 +320,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     private fun watchControllers() {
         val l = object : InputManager.InputDeviceListener {
-            override fun onInputDeviceAdded(id: Int) { pushControllers(); pushPadMapping() }   // 接上了不算在用：它得先发输入
+            override fun onInputDeviceAdded(id: Int) { pushControllers(); pushPadMapping() }   // Being connected does not mean in use: it must send input first.
             override fun onInputDeviceRemoved(id: Int) { if (ctrlDevices.remove(id)) pushControllers(); pushPadMapping() }
             override fun onInputDeviceChanged(id: Int) { pushControllers() }
         }
@@ -328,18 +328,18 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
         runCatching { inputManager.registerInputDeviceListener(l, Handler(Looper.getMainLooper())) }
     }
 
-    // ---- 手柄中心：档案、映射表与捕获 ----
+    // ---- Gamepad hub: profiles, mappings, and capture ----
 
     /**
-     * 档案读进来（坏了就是空的：回到出厂映射，手柄中心照常能开）。
+     * Profiles loaded (invalid ones become empty: fall back to default mappings, and the gamepad hub still opens).
      *
-     * 中心在首页与游戏里共用一份状态：这里改的是同一个文件（游戏下次起来读它）。
+     * The hub shares one state object between the home screen and the game: changes here update the same file (the game reads it the next time it starts).
      */
     private fun loadPadProfiles() {
         val store = PadProfileStore(File(filesDir, "pads/${PadProfileStore.FILE_NAME}"))
         padController = PadCenterController(
             store,
-            onChanged = { pushPadMapping() },   // 档案改了：新表推给宿主（改完即时生效，不用重启游戏）
+            onChanged = { pushPadMapping() },   // Profile changed: push the new table to the host (effective immediately, no game restart needed).
         )
         val handedOff = intent.getStringExtra(EXTRA_SESSION_PADS)?.let { raw ->
             runCatching { store.decode(raw) }.getOrNull()
@@ -348,12 +348,12 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     /**
-     * 每只手柄的档案推给宿主：它的表按设备寻址，同型号的两只各查各的。
-     * 老包（没有那两个入口）推不动，这一层就当没有手柄中心。
+     * Push each gamepad's profile to the host: its table is addressed by device, so two gamepads of the same model use separate entries.
+     * Older packages (without those two entry points) cannot accept the push; at this layer, treat the gamepad hub as absent.
      */
     private fun pushPadMapping(): Boolean {
         val devices = GamepadScan.devices.value
-        // 谁玩谁（这个游戏里哪只手柄是几号玩家）：存的是手柄的指纹，拔了再插还是那个玩家
+        // Player assignments (which gamepad is which player in this game): stores gamepad fingerprints, so unplugging and reconnecting preserves the assignment.
         val assignment = padPlayers?.load() ?: PadAssignment()
         val spec = PadSpec.build(devices.map { info ->
             val profile = padController.profiles[info.profileKey]
@@ -383,24 +383,24 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     /**
-     * 横屏时窗口铺满整块屏幕：默认的挖孔策略下，系统把整个窗口避开刘海/挖孔，窗口窄一条。
-     * 游戏画面是在这个窗口里居中的，于是整幅画面被推到右边，左边多出一条黑带（挖孔正好在那条带上）。
-     * 允许画进挖孔区之后，窗口就是整块屏幕，画面居中到整块屏上，左右黑边等宽，挖孔落在黑边里。
+     * In landscape, make the window fill the entire screen: under the default cutout policy, the system keeps the whole window away from the notch/cutout, leaving a narrow window.
+     * The game image is centered inside that window, so the whole image is pushed right and a black strip appears on the left (the cutout happens to lie in that strip).
+     * Once drawing into the cutout area is allowed, the window is the full screen, the image is centered on the full screen, the left and right black bars are equal width, and the cutout lies in a black bar.
      *
-     * 还要让内容自己铺满：挖孔的 inset 照样上报给 app（那是给内容避让用的），
-     * 内容框若按它裁剪，游戏的画面仍旧窄一条、黑边依旧不对称。
+     * The content must also fill the screen: cutout insets are still reported to the app (for content to avoid),
+     * but if the content frame is clipped by them, the game image remains narrow and the black bars remain asymmetrical.
      */
     private fun drawOverCutout() {
-        if (Build.VERSION.SDK_INT < 28) return   // 挖孔从 Android 9 起才有；更早的设备本来就不避让
+        if (Build.VERSION.SDK_INT < 28) return   // Cutouts only exist from Android 9 onward; older devices never avoided them anyway.
         val lp = window.attributes
         lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         window.attributes = lp
-        WindowCompat.setDecorFitsSystemWindows(window, false)   // 内容铺满整块屏幕，inset 自己处理
+        WindowCompat.setDecorFitsSystemWindows(window, false)   // Fill the entire screen with content and handle the insets ourselves.
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // 游戏进程自己的日志（App 的日志只在主进程里开过，这里也开一份：游戏出问题时看得到）
+        // Logs from the game process itself (app logging is enabled only in the main process, so enable it here too to diagnose game problems).
         AppLog.init(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         currentInstance = WeakReference(this)
@@ -416,27 +416,27 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
             setupExternalDisplay()
             return
         }
-        // 没带包的一条（resume 的自愈）：这个进程里没有正在跑的游戏，也没有准备在进行——
-        // 它是「从不杀」模型下的清道夫，把幽灵进程收掉。
+        // No package attached (resume self-healing): this process has neither a running game nor preparation in progress—
+        // it is the cleanup path for the "never kill" model, removing ghost processes.
         if (packPath.isNullOrEmpty()) {
             toast(locale.str(R.string.game_no_game_to_run)); endProcess(); return
         }
-        // 上一份准备已经就绪（页面在准备期被重建、又或上一个实例没了）：这份实例直接接手开跑
+        // The previous preparation is ready (the page was recreated during preparation, or the previous instance is gone): this instance takes over and starts immediately.
         if (preparePhase == PreparePhase.READY && !startClaimed && preparedHostPath.isNotEmpty()) {
             startClaimed = true
             startGame(preparedHostPath)
             return
         }
-        // 出生即 Loading：Back 被接管，游戏 UI（SurfaceView/手柄/抽屉）一概不进视图树——
-        // surfaceCreated 若早于 System.load 会抛 UnsatisfiedLinkError。准备在进程级的协程里做，
-        // 页面重建时不重跑（新实例只接管 Loading 界面）。
+        // Start in Loading: Back is intercepted, and no game UI (SurfaceView/gamepad/drawer) enters the view tree—
+        // surfaceCreated throws UnsatisfiedLinkError if it runs before System.load. Preparation runs in a process-level coroutine,
+        // and is not rerun when the page is recreated (the new instance only takes over the Loading UI).
         showLoading()
         startPrepare()
     }
 
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
 
-    // ---- 出生即 Loading：准备期的唯一画面（进行中 / 失败，成功后整个被游戏 UI 换掉）----
+    // ---- Start in Loading: the only screen during preparation (in progress / failed; replaced entirely by the game UI on success) ----
 
     private fun showLoading() {
         gameUiReady = false
@@ -468,7 +468,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
                         Spacer(Modifier.height(14.dp))
                         Text(stringResource(R.string.runtime_rebuilding), color = Color.White.copy(alpha = 0.75f),
                              style = MaterialTheme.typography.bodyMedium)
-                        // 进度来自同进程读 porter 子进程的 stdout：它说到哪儿了，这里就写到哪儿
+                        // Progress comes from reading the porter child process's stdout in the same process: whatever it reports is reflected here.
                         if (prepareStep.isNotBlank()) Text(prepareStep, color = Color.White.copy(alpha = 0.5f),
                              style = MaterialTheme.typography.bodySmall, maxLines = 2)
                         Spacer(Modifier.height(10.dp))
@@ -482,7 +482,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
                              textAlign = TextAlign.Center)
                         Spacer(Modifier.height(22.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Button(onClick = { startPrepare() }) {   // 重试：重新判断一次并再准备
+                            Button(onClick = { startPrepare() }) {   // Retry: reassess and prepare again.
                                 Text(stringResource(R.string.runtime_retry))
                             }
                             Button(onClick = { endProcess() }) {
@@ -512,33 +512,33 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
     }
 
-    // ---- 准备：指纹检查 →（对不上就地重建）→ 拷进私有目录；全程在进程级协程里 ----
+    // ---- Preparation: fingerprint check → (rebuild in place on mismatch) → copy into private storage; all in a process-level coroutine ----
 
     private fun startPrepare() {
-        if (prepareJob?.isActive == true) return   // 页面重建：协程还在，新实例只接管 Loading 界面
+        if (prepareJob?.isActive == true) return   // Page recreated: the coroutine is still running, and the new instance only takes over the Loading UI.
         val pack = packPath ?: return
         startClaimed = false
         preparePhase = PreparePhase.RUNNING
         prepareStep = ""
         prepareReason = ""
         prepareJob = prepareScope.launch {
-            // 每次进游戏，单条金手指都从关开始：上一局开过的不再自动生效。金手指是社区的代码，
-            // 有时会把游戏弄闪退——玩家闪退后重进要是还开着那条，就进不来了，也关不掉。
+            // Every time the player enters a game, each individual cheat starts disabled: cheats enabled in a previous session are not automatically reapplied. Cheats are community code,
+            // and sometimes crash the game—if the player re-enters after a crash with that cheat still enabled, they cannot get in or turn it off.
             clearCheatToggles()
             val outcome = prepareRuntime(File(pack))
             withContext(Dispatchers.Main) {
                 if (outcome.ok) {
-                    // 成功：Loading 收起。由「当下活着的那份实例」开跑（重建期间的新实例接手）
+                    // Success: hide Loading. The "currently live instance" starts the game (a new instance takes over during recreation).
                     preparedHostPath = outcome.hostPath
                     val driver = currentInstance.get()
                     if (driver != null && !startClaimed) {
                         startClaimed = true
                         driver.startGame(outcome.hostPath)
-                    } else preparePhase = PreparePhase.READY   // 没有活着的实例：下一次 onCreate 接手
+                    } else preparePhase = PreparePhase.READY   // No live instance: the next onCreate takes over.
                 } else {
                     preparePhase = PreparePhase.FAILED
                     prepareReason = outcome.reason
-                    // 起不来也是这局的事：记进那局的档案
+                    // A failure to start belongs to this game session: record it in that session's archive.
                     Gamespec.appendEvent(
                         paths.nxHome,
                         packTitleId.orEmpty(),
@@ -556,9 +556,9 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
         val ported = LibraryFileScanner.portFromPack(pack)
             ?: return PrepareOutcome(reason = locale.str(R.string.main_cannot_run_not_a_pack, pack.name))
         val dir = runtimeStorage.dir(ported.titleId)
-        // forceRebuild：玩家点名要重建（闪退后的「重新构建」）——目录里那份对不上也不将就，一律重编。
-        // 旧格式的包（清单带 host，运行库在包里）：目录里那份对得上就直接用（旧包也能零拷贝）；
-        // 包能跑而目录没有（或对不上）→ 晋升拷贝；包跑不了（接口对不上、宿主没了）→ 就地重建。
+        // forceRebuild: the player explicitly requested a rebuild ("Rebuild" after a crash)—rebuild unconditionally, even if the directory copy does not match.
+        // Old-format package (manifest includes host, runtime inside the package): use the directory copy directly if it matches (old packages can also be zero-copy);
+        // if the package runs but the directory copy is missing or mismatched → copy it via promotion; if the package cannot run (interface mismatch, host missing) → rebuild in place.
         if (ported.hostDeclared) {
             if (ported.runnable && !forceRebuild) {
                 if (runtimeStorage.complete(dir) && runtimeStorage.matches(ported, runtimeStorage.readMarker(dir))) {
@@ -569,8 +569,8 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
                     withContext(Dispatchers.IO) {
                         RuntimeLibraries.copyForLaunch(ported, dir)
                     }
-                    // 拷完由 App 写入构建标记（否则下次启动无从判版本）。旧包的清单没有记 lsfg，
-                    // 晋升出来的运行库标记里就留着这一项不参与比对。
+                    // After copying, the app writes the build marker (otherwise the next launch cannot determine the version). The old package's manifest does not record lsfg,
+                    // so that field remains excluded from comparison in a promoted runtime's marker.
                     runtimeStorage.writeMarker(dir, RuntimeBuildMarker(
                         playerApiRevision = ported.playerApiRevision, profileH = ported.profileH, noLsfg = null))
                 } catch (e: Exception) {
@@ -583,14 +583,14 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
             }
             rebuild(pack)?.let { return it }
         } else {
-            // 新格式：运行库是统一目录里的正本，标记在、指纹对得上就零拷贝加载；对不上（app 升级让
-            // 接口版本变了、标记没了、档案换了）就地重建——重建把运行库写回目录，启动判断只读目录侧。
+            // New format: the runtime in the shared directory is the canonical copy; with a marker and a matching fingerprint, load it with zero copying; on mismatch (an app upgrade changed
+            // the interface version, the marker is gone, or the profile changed), rebuild in place—the rebuild writes the runtime back to the directory, and launch checks read only the directory side.
             if (!forceRebuild && runtimeStorage.complete(dir) && runtimeStorage.matches(ported, runtimeStorage.readMarker(dir))) {
                 return PrepareOutcome(ok = true, hostPath = runtimeStorage.hostOf(dir).absolutePath)
             }
             rebuild(pack)?.let { return it }
         }
-        // 重建之后（或目录里已就位的那份）：清单与标记都核对过了，这里只认目录
+        // After rebuilding (or using the copy already in the directory): both the manifest and marker have been checked; only trust the directory here.
         val fresh = LibraryFileScanner.portFromPack(pack) ?: ported
         val freshMarker = runtimeStorage.readMarker(ported.titleId)
         if (!runtimeStorage.complete(dir) || !runtimeStorage.matches(fresh, freshMarker)) {
@@ -600,10 +600,10 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     /**
-     * 就地重建（porter 子进程，stdout 读进来就是 Loading 的进度）；成功返回 null，失败返回原因。
+     * Rebuild in place (porter child process; its stdout becomes Loading progress); returns null on success or a failure reason.
      *
-     * 这一步的输出写进游戏自己的文件夹（rebuild.log，每次重建覆盖）：重建只发生在启动这一刻，
-     * 它属于这个游戏，游戏详情抽屉的日志包会把它一起带走。
+     * This step's output goes into the game's own folder (rebuild.log, overwritten on each rebuild): rebuilding happens only at startup,
+     * belongs to this game, and is included in the game-details drawer's log bundle.
      */
     private suspend fun rebuild(pack: File): PrepareOutcome? {
         val writer = try {
@@ -622,7 +622,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
             }
         }
         try { writer?.close() } catch (e: Exception) {}
-        // 重建是这局的事：记进那局的档案（玩家问「刚才为什么重编了一遍」时查得到）
+        // Rebuilding belongs to this game session: record it in that session's archive (so the player can check why a rebuild happened).
         Gamespec.appendEvent(
             paths.nxHome,
             packTitleId.orEmpty(),
@@ -677,7 +677,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
     }
 
-    // ---- 开跑：加载宿主 → 游戏进视图树 → Native.start（全部在主线程上，SurfaceView 最后进）----
+    // ---- Start: load host → add game to view tree → Native.start (all on the main thread, with SurfaceView added last) ----
 
     private fun startGame(host: String) {
         preparePhase = PreparePhase.IDLE
@@ -700,14 +700,14 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
         val pack = packPath ?: return endProcess()
         val titleId = packTitleId
         // the title id keeps this game's saves, temp and log apart from the others' (host_start_common)
-        // 抽屉里的偏好写游戏页自己的文件（nx2a.game）：主进程写 nx2a，见 PrefsStore.game 的注释
+        // Drawer preferences are written to the game page's own file (nx2a.game); the main process writes nx2a—see the PrefsStore.game comment.
         val gamePrefs = PrefsStore.game(this)
         fgSettings = titleId?.let { FrameGenSettings(gamePrefs, it) }
         rateSettings = titleId?.let { RateSettings(gamePrefs, it) }
         motionSettings = titleId?.let { MotionSettings(gamePrefs, it) }
         cheatSettings = titleId?.let { CheatSettings(gamePrefs, it) }
-        padPlayers = PadPlayers(this, PadPlayers.GLOBAL)   // 谁玩谁是全局一份（手柄中心与这里读写同一份）
-        // 手柄的枚举先扫：会话档案要按游戏进程现在看到的设备 id 落到当前档案键上
+        padPlayers = PadPlayers(this, PadPlayers.GLOBAL)   // Player assignments are global (the gamepad hub and this page read and write the same data).
+        // Enumerate gamepads first: the session archive must resolve current profile keys using the device IDs the game process currently sees.
         GamepadScan.start(this)
         loadPadProfiles()
         // the default driver: a game whose driver was never picked runs on the app's built-in one (the row goes
@@ -726,7 +726,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
         hudFields = HudField.of(gamePrefs.str(PrefsStore.HUD_FIELDS, "").split(",").filter { it.isNotBlank() })
             .ifEmpty { HudField.DEFAULT }
         hudFahrenheit = gamePrefs.bool(PrefsStore.HUD_TEMP_F, false)
-        // 助手的游戏内入口：默认在画面上，玩家可以在设置里收走
+        // The assistant's in-game entry point: visible on the image by default, but players can hide it in settings.
         agentBadge = agentSetup.ready && agentGate.enabled && prefs.bool(PrefsStore.AGENT_BADGE, true)
         // The chosen save root: the host's setenv(..., 0) lets this row replace its internal default.
         // When no root is chosen, no row is sent and today's internal folder is used exactly.
@@ -742,7 +742,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
             }
             arrayOf("DM_SAVE=${live.path}")
         }
-        // 体感的两行也交给宿主：开不开（默认按设备有没有陀螺仪）与保留甩动方向（每个游戏各一份）
+        // Motion-control settings also go to the host: enabled (defaults to whether the device has a gyroscope) and preserve flick direction (stored per game).
         val env = (fgSettings?.load()?.envLines(LosslessDll.ensure(this)?.absolutePath) ?: emptyArray()) +
             (motionSettings?.load(hasGyroscope(this))?.envLines() ?: emptyArray()) +
             (cheatSettings?.envLine(cheatsDir()) ?: emptyArray()) + saveEnv
@@ -752,35 +752,35 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         hostRunning = true
         beginPrewarmWait()   // keep the opaque layer up until recorded pipelines are checked
-        // 手柄的显示与浓淡：App 的偏好是唯一真值，宿主只留运行时的副本（settings.txt 不再写这两项）
+        // Gamepad visibility and opacity: app preferences are the sole source of truth; the host keeps only a runtime copy (these two items are no longer written to settings.txt).
         runCatching { Native.padPrefs(padView.shown, padView.opacity) }
-        // 手柄的映射表：每只手柄的档案推给宿主（老包没有那个入口，推不动就算了）
+        // Gamepad mappings: push each gamepad's profile to the host (older packages lack that entry point, so skip the push).
         pushPadMapping()
-        // 外接屏：宿主能接第二个窗口吗（老包没有那个能力位，这个模式对它没有意义）
+        // External display: can the host drive a second window? (Older packages lack that capability flag, so the mode is meaningless for them.)
         setupExternalDisplay()
-        // 玩家选的性能偏好：start 之后才下发——包的 env.txt 在宿主启动时读过，晚 setenv 的那份留下来，
-        // 玩家的选择盖过档案自己的 DM_FPS_PIN / DM_GPU_TURBO。没选过就不下发，档案的默认继续说话。
+        // The player's performance preferences: sent only after start—the package's env.txt is read when the host starts, and the later setenv is retained,
+        // so the player's choice overrides the profile's DM_FPS_PIN / DM_GPU_TURBO. If no choice was made, nothing is sent and the profile defaults continue to apply.
         rateSettings?.load()?.let { pin -> runCatching { Native.perfPinSet(pin.fps) } }
         rateSettings?.loadTurbo()?.let { mode -> runCatching { Native.gpuTurboSet(mode) } }
-        // 金手指页的状态：宿主起来了才知道这个 build 的编号（下载过的文件在不在、出处）
+        // Cheats-page state: the build ID is unknown until the host starts (whether downloaded files exist, and their source).
         refreshCheatStatus()
         awaitCheatBuild()
         watchControllers()
     }
 
-    /** 游戏的视图树：SurfaceView + 外接屏遮罩 + 手柄层 + 抽屉（准备完成才建——见类注释） */
+    /** The game's view tree: SurfaceView + external-display overlay + gamepad layer + drawer (created only after preparation completes—see the class comment). */
     private fun installGameUi() {
         val frame = FrameLayout(this)
         gameFrame = frame
         val surface = SurfaceView(this)
         surface.holder.addCallback(this)
         frame.addView(surface, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-        // 外接屏接管时盖住手机上的那块画面（宿主不再往它画，留在那里的是旧的一帧）
+        // Cover the old phone display when the external display takes over (the host no longer draws to it, leaving the previous frame there).
         screenBlank = View(this).apply { setBackgroundColor(android.graphics.Color.BLACK); visibility = View.GONE }
         frame.addView(screenBlank, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-        // 虚拟手柄绘制层（android-virtual-pad）：画在游戏画面之上、抽屉之下；不消费触点——命中与分流在宿主
+        // Virtual gamepad drawing layer (android-virtual-pad): above the game image and below the drawer; it does not consume touch events—hit testing and routing happen in the host.
         padView = PadView(this, PrefsStore(this), packPath?.let { File(it) }, packTitleId)
-        padView.onMenuTapped = { runOnUiThread { if (drawerOpen) drawerOpen = false else openDrawer() } }   // ☰ 按钮：App 开自己的抽屉
+        padView.onMenuTapped = { runOnUiThread { if (drawerOpen) drawerOpen = false else openDrawer() } }   // ☰ button: opens the app's own drawer.
         frame.addView(padView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         // the drawer's layer: a ComposeView over the game's surface (the composition needs the activity's owners on the view)
         val compose = ComposeView(this)
@@ -794,62 +794,62 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
         gameUiReady = true
     }
 
-    // ---- 外接屏：游戏到大屏上，手机当手柄 ----
+    // ---- External display: the game on the big screen, phone as gamepad ----
 
     /**
-     * 外接屏的承载：这个宿主能不能接第二个窗口，开关与那块屏的 presentation。
-     * 宿主启动之后才问得出能力位（老运行时没有那个入口）；页面被重建时也走这里，
-     * 外接屏的模式跟着新页面继续（上一个页面收掉时游戏先回到手机，新页面再把它送上去）。
+     * External-display container: whether this host can drive a second window, plus the switch and that display's presentation.
+     * The capability can only be queried after the host starts (older runtimes lack that entry point); page recreation also comes through here,
+     * so external-display mode continues with the new page (the game returns to the phone when the old page is removed, and the new page sends it back out).
      */
     private fun setupExternalDisplay() {
         if (externalDisplay != null) return
         externalSupported = runCatching { Native.frontCaps() }.getOrDefault(0) and Native.FRONT_CAPS_EXTERNAL != 0
         externalDisplay = ExternalDisplay(this, object : ExternalDisplay.Listener {
             override fun surfaceChanged(surface: Surface, width: Int, height: Int) {
-                runCatching { Native.externalSurface(surface) }   // 游戏画到那块屏上
-                setScreenBlank(true)                            // 手机上的旧画面盖住
+                runCatching { Native.externalSurface(surface) }   // Draw the game onto that display.
+                setScreenBlank(true)                            // Cover the old phone display.
             }
             override fun surfaceLost() {
-                runCatching { Native.externalSurface(null) }      // 屏没了：游戏回到手机
+                runCatching { Native.externalSurface(null) }      // Display disconnected: return the game to the phone.
                 setScreenBlank(false)
             }
         })
-        // 玩家开过这个模式吗（App 的偏好是唯一真值；这个开关只游戏页写，所以它在游戏页的文件里）
+        // Has the player enabled this mode? (App preferences are the sole source of truth; only the game page writes this switch, so it lives in the game page's file.)
         externalOn = PrefsStore.game(this).bool(PrefsStore.EXTERNAL_DISPLAY, false)
         if (externalOn && externalSupported) startExternal()
     }
 
-    /** 开始找外接屏：找到了就把它的画面交给宿主（游戏就到大屏上去了，手机剩下手柄） */
+    /** Start looking for an external display: once found, hand its surface to the host (the game moves to the big screen, leaving only the gamepad on the phone). */
     private fun startExternal() {
         externalDisplay?.start()
     }
 
-    /** 不找外接屏了：宿主把游戏放回手机自己的画面 */
+    /** Stop looking for an external display: the host returns the game to the phone's own display. */
     private fun stopExternal() {
         externalDisplay?.stop()
     }
 
-    /** 外接屏现在接上了吗（问系统，实时：插上拔下都要看得见） */
+    /** Is an external display currently connected? (Ask the system in real time so both connection and disconnection are visible.) */
     private fun externalScreenAttached(): Boolean = externalDisplay?.available() == true
 
     /**
-     * 外接屏接管了游戏：手机上那块画面是旧的（宿主不再往它画），盖住它——
-     * 手机上只剩手柄，玩家不会以为游戏还在手机上。
+     * The external display has taken over the game: the phone display is stale (the host no longer draws to it), so cover it—
+     * only the gamepad remains on the phone, and the player will not think the game is still running there.
      */
     private fun setScreenBlank(on: Boolean) {
         if (::screenBlank.isInitialized) screenBlank.visibility = if (on) View.VISIBLE else View.GONE
     }
 
-    /** 抽屉的开关：外接屏模式（即时生效：插上屏就切过去，拔掉就切回来） */
+    /** Drawer switch: external-display mode (takes effect immediately: switch when a display is connected, and switch back when disconnected). */
     private fun setExternal(on: Boolean) {
         externalOn = on
         PrefsStore.game(this).put(PrefsStore.EXTERNAL_DISPLAY, on)
         if (on) startExternal() else stopExternal()
     }
 
-    // ---- 金手指（宿主那边跑，App 只下发开关）----
+    // ---- Cheats (run on the host; the app only sends on/off commands) ----
 
-    /** App 自己的金手指目录（下载来的文件在这里：重打包不动它） */
+    /** The app's own cheats directory (downloaded files live here: repackaging does not touch it). */
     private fun cheatsDir(): String? {
         val tid = packTitleId ?: return null
         val dir = CheatRepo.dir(filesDir, tid)
@@ -857,8 +857,8 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     /**
-     * 金手指的总开关：开着就让宿主加载这个 build 的金手指文件（运行时就能开关每一条），
-     * 关着就让宿主什么都不加载、不执行。开关本身按游戏记着（下次启动照旧）。
+     * Cheats master switch: when on, let the host load this build's cheats file (individual cheats can still be toggled at runtime);
+     * when off, the host loads and executes nothing. The switch itself is remembered per game (and applies on the next launch).
      */
     private fun setCheatsMaster(on: Boolean) {
         val s = cheatSettings ?: return
@@ -867,15 +867,15 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
         if (on && dir != null) runCatching { Native.cheatsOpen(dir) } else runCatching { Native.cheatsClose() }
     }
 
-    /** 开关一条金手指：宿主那边改状态并记下来（它自己知道这个 build 的编号与条目名） */
+    /** Toggle one cheat: the host changes and records its state (it knows this build's ID and the entry name). */
     private fun setCheat(index: Int, on: Boolean) {
         AppLog.line("cheats: cheat $index -> ${if (on) "on" else "off"}")
         runCatching { Native.cheatsSet(index, on) }
     }
 
     /**
-     * 这个游戏的金手指文件在不在手机上（下载过没有）：宿主那边按 build 编号找文件，
-     * 所以这里也按它的编号找。
+     * Whether this game's cheats file is on the phone (whether it has been downloaded): the host looks it up by build ID,
+     * so look it up here by the same ID.
      */
     private fun cheatFile(): File? {
         val tid = packTitleId ?: return null
@@ -884,8 +884,8 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     /**
-     * 这个 build 的编号（金手指文件按它命名）：宿主知道自己这个 build（它加载完模块就有了），
-     * 宿主还没加载完时先看数据包里的重写器表（同一份 BUILD_ID，不用等）。
+     * This build's ID (used to name the cheats file): the host knows its build once it has loaded its modules;
+     * before that finishes, read the rewriter table in the data package instead (the same BUILD_ID, no need to wait).
      */
     private fun cheatBuild(): String? {
         val fromHost = runCatching { Native.cheatsBuild() }.getOrNull()?.takeIf { it.length >= 16 }
@@ -893,8 +893,8 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     /**
-     * 数据包里重写器记的 main 的 build ID（fixups 表的头一行，和宿主读到的是同一个值）：
-     * 宿主还没加载完模块时，App 靠它知道这个游戏的版本。
+     * The main build ID recorded by the data package's rewriter (the first row of the fixups table, the same value the host reads):
+     * before the host finishes loading its modules, the app uses this to identify the game's version.
      */
     private fun packBuildId(): String? {
         val pack = packPath ?: return null
@@ -902,10 +902,10 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     /**
-     * 清掉这个 build 的单条金手指开关（它们记在下载来的文件旁边，宿主启动时读）：
-     * 单条开关不跨游戏次数——每次进游戏都从关开始。
+     * Clear this build's individual cheat switches (stored beside the downloaded file and read by the host at startup):
+     * individual switches do not persist across game sessions—each cheat starts disabled whenever the player enters a game.
      *
-     * 在准备阶段做（宿主还没起，那时的编号从数据包的表里读）。
+     * Do this during preparation (before the host starts, when the ID is read from the data package's table).
      */
     private fun clearCheatToggles() {
         val tid = packTitleId ?: return
@@ -918,42 +918,42 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     /**
-     * 宿主在自己的线程里加载模块：它过一会儿才知道自己这个 build 的编号（金手指文件按它命名）。
-     * 数据包里的表已经能回答了（不必等），这一轮只是等宿主自己知道，好让两边的值对齐。
+     * The host loads modules on its own thread: it learns its build ID later (the cheats file is named after it).
+     * The data package's table already provides the answer (no need to wait); this step merely waits for the host to learn it too, keeping both values aligned.
      */
     private fun awaitCheatBuild() {
         lifecycleScope.launch {
             for (i in 0 until 60) {
                 refreshCheatStatus()
                 if (runCatching { Native.cheatsBuild() }.getOrNull()?.length?.let { it >= 16 } == true) return@launch
-                // 老宿主没有金手指这个入口（调用即抛）：不用再等了
+                // Older hosts lack the cheats entry point (calling it throws): no need to keep waiting.
                 if (runCatching { Native.cheatsList() }.isFailure) return@launch
                 delay(500)
             }
         }
     }
 
-    /** 抽屉打开：这时宿主该知道自己的 build 编号了（金手指页要拿它去库里挑文件） */
+    /** Drawer opened: the host should know its build ID by now (the cheats page needs it to select a file from the library). */
     private fun openDrawer() {
-        // 两个抽屉不叠在一起：助手抽屉让位（游戏继续跑）
+        // Do not stack the two drawers: the assistant drawer gives way (the game keeps running).
         if (agentDrawerOpen) closeAgentDrawer()
         AppLog.line("cheats: the drawer opened")
         drawerOpen = true
         refreshCheatStatus()
     }
 
-    /** 助手的抽屉打开：游戏照常跑着——助手要看着它抓帧、翻日志，停了就什么都看不到 */
+    /** Assistant drawer opened: the game keeps running—the assistant needs to watch it, capture frames, and inspect logs; if it stops, there is nothing to see. */
     private fun openAgentDrawer() {
         agentDrawerOpen = true
-        drawerOpen = false        // 设置抽屉让位：两个抽屉不叠在一起
+        drawerOpen = false        // Settings drawer gives way: do not stack the two drawers.
     }
 
-    /** 助手抽屉收起：游戏本来就在跑，这里只是把抽屉收走 */
+    /** Assistant drawer closed: the game was already running, so this only dismisses the drawer. */
     private fun closeAgentDrawer() {
         agentDrawerOpen = false
     }
 
-    /** 金手指页的状态：文件在不在、出处是什么（进游戏时读一遍，之后下载完再读） */
+    /** Cheats-page state: whether files exist and where they came from (read on game entry, then reread after downloads finish). */
     private fun refreshCheatStatus() {
         var downloaded = false
         var credit = ""
@@ -963,14 +963,14 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
             val note = CheatRepo.creditFile(file.parentFile, file.name.removeSuffix(".txt"))
             if (note.isFile) credit = runCatching { note.readText() }.getOrDefault("").trim()
         }
-        // 能不能下载：得有这个游戏的 title ID（库的地址用它）与它这个 build 的编号（挑哪一节用它）
+        // Whether downloading is possible: requires the game's title ID (used in the library URL) and this build's ID (used to select the section).
         val canDownload = packTitleId != null && cheatBuild() != null
         cheatStatus = cheatStatus.copy(downloaded = downloaded, credit = credit, canDownload = canDownload)
     }
 
     /**
-     * 从社区库下载这个 build 的金手指（要联网）：文件下到 App 自己的目录里，
-     * 下好了让宿主把新文件加载起来（总开关开着才跑）。
+     * Download this build's cheats from the community library (requires a network connection): the file goes into the app's own directory,
+     * and once downloaded, the host loads the new file (and runs it only if the master switch is on).
      */
     private fun downloadCheats() {
         val tid = packTitleId ?: return
@@ -1013,7 +1013,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
         PackEnvStore.ensureDriverDefault(pack, builtIn.library.absolutePath)
     }
 
-    // ---- 性能 HUD 的开关与字段（App 的偏好，唯一真值）----
+    // ---- Performance HUD switches and fields (app preferences, the sole source of truth) ----
 
     private fun saveHudStats(on: Boolean) { hudStats = on; PrefsStore.game(this).put(PrefsStore.HUD_STATS, on) }
     private fun saveHudDevice(on: Boolean) { hudDevice = on; PrefsStore.game(this).put(PrefsStore.HUD_DEVICE, on) }
@@ -1024,35 +1024,35 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun saveHudFahrenheit(on: Boolean) { hudFahrenheit = on; PrefsStore.game(this).put(PrefsStore.HUD_TEMP_F, on) }
 
     /**
-     * 帧率档位：App 的偏好是唯一真值（按游戏记着），宿主那边只是运行时的副本——
-     * 钉住一档（60/40/30）或放它自由自适应（0），即时生效（perf_android.c 的 fps_pin 每 30 帧重读一次）。
+     * Frame-rate mode: app preferences are the sole source of truth (stored per game), while the host's copy is runtime-only—
+     * pin a rate (60/40/30) or let it adapt freely (0), effective immediately (perf_android.c's fps_pin is reread every 30 frames).
      */
     private fun saveRatePin(pin: RatePin) {
         rateSettings?.save(pin)
         runCatching { Native.perfPinSet(pin.fps) }
     }
 
-    /** GPU 时钟：App 的偏好按游戏记着，运行中的副本即时生效（宿主每 60 个 present 重读一次）。 */
+    /** GPU clock: app preferences are stored per game, and the running copy takes effect immediately (the host rereads it every 60 presents). */
     private fun saveGpuTurbo(mode: String) {
         rateSettings?.saveTurbo(mode)
         runCatching { Native.gpuTurboSet(mode) }
     }
 
-    /** 宿主现在的体感开关（位 1 = 体感开着，位 2 = 保留甩动方向）：宿主是唯一真源 */
+    /** The host's current motion-control switches (bit 1 = motion controls on, bit 2 = preserve flick direction): the host is the sole source of truth. */
     private fun motionState(): Int =
         runCatching { Native.motionGet() }.getOrDefault(0)
 
-    /** 抽屉的操作页：体感瞄准的两个开关（即时下发，顺手记下，下一次启动还是这个） */
+    /** Drawer controls page: the two motion-aiming switches (sent immediately, saved along the way, and retained for the next launch). */
     private fun saveMotion(on: Boolean, raw: Boolean) {
         motionSettings?.save(MotionKnobs(on, raw))
         runCatching { Native.motionSet(on, raw) }
     }
 
     /**
-     * 宿主的上行通知（front_player.c 的 dm_app_notice）：宿主不知道抽屉，它只说发生了什么。
-     * 1 = 玩家点了 ☰（轻点不是拖动）→ 抽屉开关；2 = 宿主打开了自己的面板（文本输入/布局编辑器/存档选择）
-     * → 抽屉收起，面板画在游戏画面上，不被抽屉盖住；3 = 游戏要文字 → App 用系统输入法问玩家。
-     * 通知可能来自宿主的任何线程（触摸那条在主线程，文本输入那条在游戏的线程上），状态只在主线程上改。
+     * Upstream notifications from the host (front_player.c's dm_app_notice): the host knows nothing about the drawer; it only reports what happened.
+     * 1 = the player tapped ☰ (a tap, not a drag) → toggle the drawer; 2 = the host opened its own panel (text entry/layout editor/save picker)
+     * → close the drawer so the panel is drawn over the game image without being covered; 3 = the game requests text → the app asks the player using the system IME.
+     * Notifications may come from any host thread (touch on the main thread, text entry on the game thread); state is changed only on the main thread.
      */
     fun onHostNotice(what: Int) {
         runOnUiThread {
@@ -1064,35 +1064,35 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
     }
 
-    /** 游戏要问的内容（宿主那边挂着，等着 App 的回答） */
+    /** What the game wants to ask (pending on the host, waiting for the app's answer). */
     private fun readTextRequest(): TextReq? = runCatching {
         val o = JSONObject(Native.textRequest())
         TextReq(o.optString("title"), o.optString("text"), o.optInt("max", 0))
     }.getOrNull()
 
-    /** 玩家的回答：文字交回宿主，游戏的线程继续 */
+    /** The player's answer: text goes back to the host, and the game thread continues. */
     private fun submitText(ok: Boolean, text: String) {
         textReq = null
         runCatching { Native.textResult(ok, text) }
     }
 
-    // ---- 布局编辑器（App 自己的面板）：游戏等着，触摸归编辑器 ----
+    // ---- Layout editor (the app's own panel): the game waits, and the editor owns touch input ----
 
     private fun openEditor() {
         drawerOpen = false
         editorOpen = true
         padView.openEditor()
-        runCatching { Native.hold(true) }   // 游戏先等着（时钟不走，声音静下来）
+        runCatching { Native.hold(true) }   // The game waits first (the clock stops and audio goes quiet).
     }
 
-    /** 关闭编辑器：改动已经存好了（拖动松手就存，大小对话框确定才存），这里只是收尾 */
+    /** Close the editor: changes have already been saved (on drag release, or when the size dialog is confirmed); this is just cleanup. */
     private fun closeEditor() {
         editorOpen = false
         padView.closeEditor()
         runCatching { Native.hold(false) }
     }
 
-    /** 恢复默认布局：控件回到布局自己放的地方与大小（存进数据包的 settings.txt） */
+    /** Restore the default layout: controls return to the positions and sizes defined by the layout (saved in the data package's settings.txt). */
     private fun resetPadLayout() {
         padView.resetControls()
     }
@@ -1100,7 +1100,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
     /** the drawer's tree: the HUD, the panel, and the paused overlay (the surface keeps presenting through it) */
     @Composable
     private fun DrawerRoot() {
-        // 手柄：接着的设备与它们此刻的输入（中心的面板用）
+        // Gamepads: connected devices and their current input (for the hub panel).
         val padDevices by GamepadScan.devices.collectAsState()
         Box(Modifier.fillMaxSize()) {
             if (paused) {
@@ -1111,8 +1111,8 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
                 ) { Text(locale.str(R.string.drawer_paused_overlay), color = Color.White,
                     style = MaterialTheme.typography.titleLarge) }
             }
-            // 性能 HUD：画在游戏画面之上（App 自己画，宿主不再往画面里画东西）；顶中，避开刘海与挖孔。
-            // 它排在抽屉之前：抽屉是前景的面板，HUD 该在它下面——否则读数会压在抽屉的顶上。
+            // Performance HUD: drawn above the game image (the app draws it itself; the host no longer draws into the image); top center, avoiding the notch and cutout.
+            // It is ordered before the drawer: the drawer is the foreground panel, and the HUD belongs below it—otherwise the readings would appear on top of the drawer.
             HudOverlay(
                 enabled = hudStats,
                 deviceLine = hudDevice,
@@ -1123,9 +1123,9 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
                 packPath = packPath,
                 modifier = Modifier.align(Alignment.TopCenter).displayCutoutPadding().padding(top = 8.dp),
             )
-            // 助手的徽标：右边缘垂直居中的一条小把手，点它就滑出助手抽屉。
-            // 它排在设置抽屉之前——设置抽屉开着的时候，那块遮罩把它盖住。
-            // 玩家可以在设置里收走它（那条把手是画面上的东西，游戏画面该是游戏的）。
+            // Assistant badge: a small vertical handle centered on the right edge; tapping it slides out the assistant drawer.
+            // It is ordered before the settings drawer—when that drawer is open, its scrim covers the badge.
+            // Players can hide it in settings (the handle is an overlay on the image, which should show only the game).
             if (agentBadge && !agentDrawerOpen) {
                 AgentEdgeBadge(
                     onClick = { openAgentDrawer() },
@@ -1156,29 +1156,29 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
                 onHudFields = { saveHudFields(it) },
                 hudFahrenheit = { hudFahrenheit },
                 onHudFahrenheit = { saveHudFahrenheit(it) },
-                // 谁玩谁：这个游戏里哪只手柄是几号玩家（存的是手柄的指纹）
+                // Player assignments: which gamepad is which player in this game (stores gamepad fingerprints).
                 pads = { GamepadScan.devices.value },
                 players = { padPlayers?.load() ?: PadAssignment() },
                 onPlayers = { assignment ->
                     padPlayers?.save(assignment)
-                    pushPadMapping()   // 新的表立刻推给宿主：手柄换人，游戏里立刻就是新的玩家
-                    updatePadVisibility()   // 玩家 1 空出来了，虚拟按键回来（它是玩家 1 的手柄）
+                    pushPadMapping()   // Push the new table to the host immediately: changing players immediately changes who the game sees.
+                    updatePadVisibility()   // Player 1 is free, so the virtual buttons return (they are player 1's gamepad).
                 },
                 onLayoutEditor = { openEditor() },
                 onResetPadLayout = { resetPadLayout() },
-                // 外接屏：游戏到大屏上，手机当手柄
+                // External display: the game on the big screen, phone as gamepad.
                 externalSupported = { externalSupported },
                 externalOn = { externalOn },
                 externalAvailable = { externalScreenAttached() },
                 onExternal = { setExternal(it) },
-                // 金手指：总开关与每条的开关（宿主那边加载、跑、记）
+                // Cheats: master switch and individual switches (loaded, run, and recorded on the host).
                 cheatsMaster = { cheatSettings?.master() == true },
                 onCheatsMaster = { setCheatsMaster(it) },
                 onCheatToggle = { i, on -> setCheat(i, on) },
-                // 金手指文件：社区库下载的（那一行）或玩家导入的；这一页只显示状态
+                // Cheats files: downloaded from the community library (that row) or imported by the player; this page only shows status.
                 cheatStatus = { cheatStatus },
                 onCheatsDownload = { downloadCheats() },
-                // 暂停/继续：游戏原地停/起，抽屉不收——玩家可以一边停着一边调设置
+                // Pause/resume: stop/start the game in place without closing the drawer—players can adjust settings while paused.
                 onPauseGame = {
                     paused = true
                     Native.lifecycle(0)
@@ -1192,8 +1192,8 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
                     endProcess()
                 },
             )
-            // 助手的侧抽屉：从右边滑出来的那张（与首页同一套），开着的时候游戏照常跑着
-            // 第一次打开之前不组合它：徽标点开之后它才进组合，然后就一直留着
+            // Assistant side drawer: slides in from the right (the same one as on the home screen); the game keeps running while it is open.
+            // Do not compose it before its first opening: it enters the composition only after the badge is tapped, then remains there.
             LaunchedEffect(agentDrawerOpen) { if (agentDrawerOpen) agentEverOpened = true }
             if (agentEverOpened && agentGate.enabled) {
                 AgentDrawerHost(
@@ -1204,14 +1204,14 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
                         R.string.agent_chip_game_fps,
                         R.string.agent_chip_game_build,
                     ),
-                    haze = null,   // 游戏画面是 SurfaceView，磨砂糊不到它：走玻璃的兜底底色
+                    haze = null,   // The game image is a SurfaceView, so frosted glass cannot blur it: use the glass effect's fallback background color.
                     onCollapse = { closeAgentDrawer() },
                     onExpand = {},
                     onOpenSettings = {},
                     onExportGamespec = { packTitleId?.let { exportGamespec(it) } },
                 )
             }
-            // 布局编辑器：App 自己的面板，画在游戏画面上（游戏先等着）
+            // Layout editor: the app's own panel, drawn over the game image (the game waits first).
             if (editorOpen) {
                 PadEditor(
                     controls = { padView.controls() },
@@ -1220,12 +1220,12 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
                     onSizePreview = { c, s -> padView.previewSize(c, s) },
                     onSizeCommit = { c, s -> padView.commitSize(c, s) },
                     onSizeCancel = { c -> padView.cancelPreview(c) },
-                    onLongPress = { c -> padView.hideControl(c) },   // 长按：把它藏起来
-                    onShow = { c -> padView.showControl(c) },        // 点一下幽灵：把它找回来
+                    onLongPress = { c -> padView.hideControl(c) },   // Long press: hide it.
+                    onShow = { c -> padView.showControl(c) },        // Tap the ghost: bring it back.
                     onDone = { closeEditor() },
                 )
             }
-            // 游戏的文本输入：系统的输入法（宿主那边挂起游戏等着）
+            // Game text input: the system IME (the host suspends the game while waiting).
             textReq?.let { req ->
                 key(req.title + req.text) {
                     TextPrompt(req.title, req.text, req.max,
@@ -1243,15 +1243,15 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     // ---- input: the touches are the app's now (it works out what they hit); the keys go to the host ----
     override fun onTouchEvent(e: MotionEvent): Boolean {
-        if (!gameUiReady) return true   // Loading 期：还没有手柄，触摸就地吃掉
-        if (editorOpen) return true   // 编辑器开着：触摸归编辑器
+        if (!gameUiReady) return true   // During Loading: no gamepad yet, so consume touch events locally.
+        if (editorOpen) return true   // Editor open: touch input belongs to the editor.
         padView.onTouch(e)
         return true
     }
 
     override fun onGenericMotionEvent(e: MotionEvent): Boolean {
-        if (!gameUiReady) return super.onGenericMotionEvent(e)   // Loading 期：宿主还没载入，别碰它
-        noteController(e.source, e.deviceId)   // 手柄动了：它算「在用」（玩家 1 被占时虚拟手柄让位）
+        if (!gameUiReady) return super.onGenericMotionEvent(e)   // During Loading: the host has not loaded yet, so do not touch it.
+        noteController(e.source, e.deviceId)   // Gamepad moved: it counts as "in use" (the virtual gamepad gives way when player 1 is occupied).
         Native.motion(e.source, e.deviceId, e.action, IntArray(0), FloatArray(0), FloatArray(0), axes(e))
         return true
     }
@@ -1264,51 +1264,51 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
      * Back goes to the frontmost thing:
      * the drawer closes it, the host's own panel (text entry, layout editor, save picker) steps back in it
      * (dm_menu_state: -1 closed, else a panel is up), and with nothing up Back opens the drawer.
-     * 游戏暂停时也一样：暂停遮罩吃掉了所有触摸（菜单按钮点不到），Back 是那时唯一能叫出抽屉的入口。
+     * The same is true while the game is paused: the pause overlay consumes all touch input (the menu button cannot be tapped), so Back is the only way to open the drawer then.
      */
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
-        if (!gameUiReady) {   // Loading 期：Back 接管（不可返回），其余按键也没有去处（宿主还没载入）
+        if (!gameUiReady) {   // During Loading: Back is intercepted (no navigation back), and the other keys have nowhere to go (the host has not loaded yet).
             return forwardsKeyToGame(e.keyCode)
         }
-        if (!forwardsKeyToGame(e.keyCode)) return false   // 音量键：系统的事，游戏与宿主都不沾
-        // 助手抽屉开着的时候，键是输入框的事：中文输入法的删除键走的是按键事件这条路，
-        // 被这里转走就删不掉了（英文输入法走 deleteSurroundingText，所以它没事）。
-        // 键也不进游戏——玩家在打字，不是在玩。
+        if (!forwardsKeyToGame(e.keyCode)) return false   // Volume keys: handled by the system; neither the game nor the host is involved.
+        // While the assistant drawer is open, keys belong to the text field: the Chinese IME's Delete key arrives as a key event,
+        // and diverting it here prevents deletion (the English IME uses deleteSurroundingText, so it is unaffected).
+        // Keys do not reach the game either—the player is typing, not playing.
         if (agentDrawerOpen) {
             if (e.keyCode == KeyEvent.KEYCODE_BACK && e.action == KeyEvent.ACTION_DOWN) {
                 closeAgentDrawer()
             }
-            return super.dispatchKeyEvent(e)   // 交给焦点所在的输入框
+            return super.dispatchKeyEvent(e)   // Send to the focused text field.
         }
-        // 游戏的文本输入框开着的时候，编辑键（删除、光标）也归输入框——
-        // 中文输入法的删除键走按键事件这条路，转给宿主就删不掉了。
-        // Back 照旧给宿主：那个提示框是它提的，它自己管。
+        // While the game's text field is open, editing keys (Delete, cursor movement) also belong to the text field—
+        // the Chinese IME's Delete key arrives as a key event and cannot delete if forwarded to the host.
+        // Back still goes to the host: it created that dialog and manages it itself.
         if (textReq != null && e.keyCode != KeyEvent.KEYCODE_BACK) {
             return super.dispatchKeyEvent(e)
         }
         if (e.keyCode == KeyEvent.KEYCODE_BACK) {
             if (e.action == KeyEvent.ACTION_DOWN) {
-                val hostPanel = !drawerOpen && hostPanelUp()   // 抽屉在前面时，Back 归抽屉
+                val hostPanel = !drawerOpen && hostPanelUp()   // When the drawer is in front, Back belongs to it.
                 when {
-                    editorOpen -> closeEditor()   // 编辑器：Back 是收工（改动早就存好了）
+                    editorOpen -> closeEditor()   // Editor: Back closes it (changes were saved long ago).
                     drawerOpen -> drawerOpen = false
-                    hostPanel -> Native.key(e.deviceId, e.source, e.keyCode, e.action, e.metaState, e.repeatCount)   // 宿主的面板在后退一步
+                    hostPanel -> Native.key(e.deviceId, e.source, e.keyCode, e.action, e.metaState, e.repeatCount)   // Step the host's panel back one level.
                     else -> openDrawer()
                 }
             }
-            return true   // Back 只在宿主的面板开着时交给宿主
+            return true   // Send Back to the host only while its panel is open.
         }
         if (e.action == KeyEvent.ACTION_DOWN || e.action == KeyEvent.ACTION_UP) {
-            noteController(e.source, e.deviceId)   // 手柄按了键：它算「在用」（玩家 1 被占时虚拟手柄让位）
-            // 宿主带扫描码（新的运行时）就用带扫描码的那个入口；老运行时只有旧的那个。
-            // 扫描码是位置（出厂字典按它判），丢了它整套面键就会按 Android 的名字走 —— 所以
-            // 这里以「真的发不出去」为准，不靠上面那个标志：标志掉了也照样先试带扫描码的那个。
+            noteController(e.source, e.deviceId)   // Gamepad button pressed: it counts as "in use" (the virtual gamepad gives way when player 1 is occupied).
+            // If the host supports scan codes (the newer runtime), use that entry point; older runtimes only have the old one.
+            // Scan codes indicate position (the default mapping table uses them); without them, all face buttons would fall back to Android's names — so
+            // use "actually cannot send" as the criterion here, not the flag above: even if the flag is missing, try the scan-code entry point first.
             if (scanSupported) {
                 try {
                     Native.keyScan(e.deviceId, e.source, e.keyCode, e.scanCode, e.action, e.metaState, e.repeatCount)
                 } catch (t: Throwable) {
-                    scanSupported = false   // 老运行时：没有那个入口
+                    scanSupported = false   // Older runtime: that entry point is unavailable.
                     Native.key(e.deviceId, e.source, e.keyCode, e.action, e.metaState, e.repeatCount)
                 }
             } else {
@@ -1318,19 +1318,19 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
         return true
     }
 
-    /** 宿主自己的面板开着吗（文本输入、布局编辑器、存档选择；dm_menu_state: -1 是关着的） */
+    /** Is the host's own panel open? (text entry, layout editor, save picker; dm_menu_state: -1 means closed). */
     private fun hostPanelUp(): Boolean =
         runCatching { Native.menuState().substringBefore(' ').toIntOrNull() ?: -1 }.getOrDefault(-1) != -1
 
     // ---- lifecycle: the same dance as the NativeActivity's callbacks ----
     override fun onResume() {
         super.onResume()
-        // 助手看得见的页面状态：游戏页在前台时它说了算（这一局是哪一局、跑的是什么参数）
+        // Page state visible to the assistant: the game page has the final say while in the foreground (which session this is and which parameters it runs with).
         pageState.setGame(gamePageState())
-        if (!gameUiReady) return   // Loading 期：宿主与手柄都还没就位
+        if (!gameUiReady) return   // During Loading: neither the host nor gamepads are ready.
         Native.lifecycle(1)
         padView.fetchLayout()
-        // 玩家可能刚在首页改过手柄的档案：重读一遍，再推给宿主
+        // The player may have just edited gamepad profiles on the home screen: reload them, then push them to the host.
         if (::padController.isInitialized) {
             padController.reload()
             pushPadMapping()
@@ -1339,23 +1339,23 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     /**
-     * Android 的游戏模式：系统给的档位（性能 / 标准）推给宿主，宿主据此换节奏策略
-     * （性能档里游戏自己的周期说话）。每次 resume 都问一遍 —— 玩家在游戏页时可以在系统里改模式
-     * （上游的 #294：游戏在后台时模式可能变）。
+     * Android game mode: push the system-provided mode (performance / standard) to the host, which adjusts its pacing strategy accordingly
+     * (in performance mode, the game's own timing takes precedence). Query on every resume — the player can change the mode in system settings while on the game page
+     * (upstream #294: the mode may change while the game is in the background).
      */
     private fun pushGameMode() {
         val mode = GameMode.forward(systemGameMode(), packGraphics())
         runCatching { Native.perfGameMode(mode) }
     }
 
-    /** 系统现在给的档位（2 = 性能，1 = 标准，-1 = 不支持；没有那个服务就是 0） */
+    /** The system's current mode (2 = performance, 1 = standard, -1 = unsupported; 0 if the service is unavailable). */
     private fun systemGameMode(): Int {
         if (Build.VERSION.SDK_INT < 31) return 0   // GameManager is Android 12 and later
         val gm = getSystemService(GameManager::class.java) ?: return 0
         return runCatching { gm.gameMode }.getOrDefault(0)
     }
 
-    /** 这个游戏的图形接口（包的清单里的 graphics）：宿主自己画的那些才归宿主的节奏策略管 */
+    /** This game's graphics API (the package manifest's graphics field): only what the host draws itself is governed by the host's pacing strategy. */
     private fun packGraphics(): String {
         val pack = packPath ?: return ""
         return runCatching {
@@ -1364,9 +1364,9 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     /**
-     * 导出这局的攻关档案：在环境里跑打包器，把 zip 放进下载目录，再把玩家送到提 issue 的页面。
+     * Export this session's playthrough archive: run the packager in the environment, put the zip in the downloads directory, then send the player to the issue-reporting page.
      *
-     * 玩家拿去提 issue 用的是这个包（表单里自己附上）。档案本身不动——导出是快照，导出完了还能继续往里记。
+     * Players use this package when reporting issues (attaching it themselves in the form). The archive itself is untouched—an export is a snapshot, and logging can continue afterward.
      */
     private fun exportGamespec(titleId: String) {
         lifecycleScope.launch {
@@ -1392,19 +1392,19 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     override fun onDestroy() {
-        // 这一局没了：助手看到的页面状态回到主界面那一页
+        // This game session is gone: the page state seen by the assistant returns to the main screen.
         pageState.setGame(null)
         ctrlListener?.let { runCatching { inputManager.unregisterInputDeviceListener(it) } }
         ctrlListener = null
-        externalDisplay?.stop()   // 外接屏：把它收起来，宿主那边也放回手机
+        externalDisplay?.stop()   // External display: dismiss it and return the host to the phone as well.
         super.onDestroy()
     }
 
 
     /**
-     * 这一页没了，进程也走：宿主在一个进程里只能跑一次（见类注释）。
-     * 游戏没起来也一样要把进程带走——只结束页面不结束进程，会留下一个「有进程没游戏」的幽灵，
-     * 库页会以为游戏还在跑（点「运行」就会去回到一个已经不在的页面）。
+     * This page is gone, and the process goes with it: the host can run only once per process (see the class comment).
+     * The process must also end when the game fails to start—ending only the page would leave a "process without a game" ghost,
+     * and the library would think the game is still running (tapping "Run" would try to return to a page that no longer exists).
      */
     private fun endProcess() {
         finish()

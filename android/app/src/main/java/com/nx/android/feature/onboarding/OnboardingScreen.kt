@@ -43,8 +43,8 @@ import com.nx.android.feature.filepicker.PickerRequest
  * The guided setup, five steps: the permission and the space, the environment's unpack, the keys, the games'
  * folder, done. The gates are OnboardingLogic's; this view only draws and sends intents.
  *
- * 这一层是有状态的（它读 ViewModel，把动作接上）；画的那部分在 [OnboardingContent] 里，是无状态的，
- * 所以预览可以拿假状态单独看它。
+ * This layer is stateful (it reads the ViewModel and wires up actions); the drawing part is in [OnboardingContent], which is stateless,
+ * so previews can render it independently with fake state.
  */
 @Composable
 fun OnboardingScreen(viewModel: OnboardingViewModel, actions: AppActions, onRequest: (PickerRequest) -> Unit) {
@@ -80,7 +80,7 @@ fun OnboardingScreen(viewModel: OnboardingViewModel, actions: AppActions, onRequ
     )
 }
 
-/** 页面上的动作：下一步、上一步、进入游戏库、要权限、要电池豁免、解包、选 keys、跳过 keys */
+/** Page actions: next, previous, enter the library, request permission, request a battery exemption, unpack, select keys, skip keys */
 internal data class OnboardingActions(
     val onNext: () -> Unit,
     val onBack: () -> Unit,
@@ -90,15 +90,15 @@ internal data class OnboardingActions(
     val onUnpack: () -> Unit,
     val onChooseKeysFile: () -> Unit,
     val onKeysSkippedChange: (Boolean) -> Unit,
-    // 固件（可选）：整机级的一份，导入 zip 解到 App 的私有目录
+    // Firmware (optional): one system-wide copy; import a zip and extract it to the app's private directory
     val firmware: String = "",
     val onChooseFirmwareFile: () -> Unit = {},
 )
 
 /**
- * 引导页画的那一层：头（走到哪一步）、那一步、尾（上一步与这一步的主动作）。
+ * The onboarding screen's content layer: header (current step), the step itself, and footer (previous action and this step's primary action).
  *
- * 无状态——只有 [uiState] 与动作；闸门（这一步能不能往下走）是纯函数算的。
+ * Stateless—only [uiState] and actions; the gate (whether this step can proceed) is computed by a pure function.
  */
 @Composable
 internal fun OnboardingContent(uiState: OnboardingUiState, actions: OnboardingActions) {
@@ -180,7 +180,7 @@ private fun primaryLabel(s: ObStep, can: Boolean): String = when (s) {
     ObStep.DONE -> stringResource(R.string.onb_enter_library)
 }
 
-/** 预览：第一步（权限与空间） */
+/** Preview: first step (permissions and storage) */
 @Preview(name = "Step, welcome", widthDp = 1280, heightDp = 800, showBackground = true)
 @Composable
 private fun OnboardingWelcomePreview() {
@@ -189,7 +189,7 @@ private fun OnboardingWelcomePreview() {
     }
 }
 
-/** 预览：第二步（环境还没准备好，主动作是灰的） */
+/** Preview: second step (environment not ready, primary action disabled) */
 @Preview(name = "Step, environment", widthDp = 1280, heightDp = 800, showBackground = true)
 @Composable
 private fun OnboardingEnvPreview() {
@@ -198,7 +198,7 @@ private fun OnboardingEnvPreview() {
     }
 }
 
-/** 预览：第三步（keys） */
+/** Preview: third step (keys) */
 @Preview(name = "Step, keys", widthDp = 1280, heightDp = 800, showBackground = true)
 @Composable
 private fun OnboardingKeysPreview() {
@@ -207,7 +207,7 @@ private fun OnboardingKeysPreview() {
     }
 }
 
-/** 预览：最后一步（进入游戏库） */
+/** Preview: final step (enter the library) */
 @Preview(name = "Step, done", widthDp = 1280, heightDp = 800, showBackground = true)
 @Composable
 private fun OnboardingDonePreview() {

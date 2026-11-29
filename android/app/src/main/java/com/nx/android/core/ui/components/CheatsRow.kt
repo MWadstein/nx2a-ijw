@@ -31,7 +31,7 @@ fun CheatsRow(
 ) {
     InfoRow(
         title = stringResource(R.string.cheats_title),
-        // 没导入时不写「没导入」：状态点的颜色已经说了，重复一遍只是噪音
+        // When nothing is imported, do not write "not imported": the status dot's colour already says it, and repeating it is just noise
         value = if (games > 0) stringResource(R.string.cheats_imported, games, files) else null,
         leading = { StatusDot(if (games > 0) NxPalette.Ready else NxPalette.Unbuilt, 8.dp) },
         trailing = {

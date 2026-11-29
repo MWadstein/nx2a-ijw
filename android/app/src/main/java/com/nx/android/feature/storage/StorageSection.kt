@@ -53,28 +53,30 @@ import java.text.SimpleDateFormat
 import java.util.Date
 
 /**
- * 存储：库里每个游戏占了多少（构建工作区 + 数据包），一共占了多少。
+ * Storage: how much each game in the library takes (build workspace + pack), and the total.
  *
- * 这一页只报数字（清理构建缓存与删除游戏仍然在游戏库里做）。统计是**故意**的一次文件
- * 遍历，所以它有三个规矩：
+ * This page only reports numbers (clearing build caches and deleting games still happen in the library). The
+ * measurement is **deliberately** a file walk, so it has three rules:
  *
- * - **闸门**：这一节可见不足 [StorageUsage.SCAN_GATE_MS] 就离开 ⇒ 一次遍历都没发生
- *   （闸门挂在协程的挂起点上，被取消即什么都不做）；
- * - **可取消**：离开这一节、切换分区、关闭设置页、应用退到后台 ⇒ 遍历在下一个取消点
- *   立刻停下（`domain/StorageUsage` 里的 `ensureActive()`）；已经测出的那一段留下当下界，
- *   标为「部分统计」；
- * - **当天复用**：当天量过、且量的是现在这份内容 ⇒ 直接用落盘的那份，不重复遍历。
+ * - **Gate**: leaving this section after it has been visible for less than [StorageUsage.SCAN_GATE_MS] ⇒ not a
+ *   single walk happened (the gate hangs on the coroutine's suspension point; cancelled means nothing is done);
+ * - **Cancellable**: leaving this section, switching sections, closing the settings page or the app going to the
+ *   background ⇒ the walk stops immediately at the next cancellation point (`ensureActive()` in
+ *   `domain/StorageUsage`); the part already measured stays as a lower bound, marked "partial";
+ * - **Reuse within the day**: measured today and the measurement covers the current content ⇒ use the persisted
+ *   copy and do not walk again.
  *
- * 数字逐行呈现：量完一段先出数，其余随后补齐，不拿空白的合计堵住整页。
+ * Numbers appear row by row: a segment's number shows as soon as it is measured and the rest fill in after; a
+ * blank total does not block the whole page.
  *
- * 排版：汇总一行大字，每行一个缩略图 + 名字 + 拆分，底下一条占比条——谁大谁小一眼就
- * 看出来，不必去比数字。
+ * Layout: a summary line in large text, then one row per game with thumbnail + name + breakdown, with a share bar
+ * underneath — which is bigger is plain at a glance, without comparing numbers.
  */
 @Composable
 fun StorageSection(viewModel: StorageViewModel, actions: AppActions, onRequest: (PickerRequest) -> Unit) {
     val locale = LocalAppLocale.current
 
-    // 应用退到后台：这一节不再算数，统计立刻停下（协程被取消 ⇒ 遍历在下一个取消点停）
+    // App goes to the background: this section no longer counts, so measurement stops at once (coroutine cancelled ⇒ walk stops at the next cancellation point)
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -92,13 +94,13 @@ fun StorageSection(viewModel: StorageViewModel, actions: AppActions, onRequest: 
     val snapshot = uiState.snapshot
     val items = snapshot.items
     val biggest = items.maxOfOrNull { it.bytes } ?: 0L
-    // 合计在这里算：它与下面各行取的是同一份清单，同一帧里必然对得上
-    // （以前合计与各行各算各的，统计进行中时会各说各话）。
+    // The total is computed here: it uses the same list as the rows below, so within one frame it always matches
+    // (the total and the rows used to be computed separately, so they disagreed while a measurement was in progress).
     val total = items.sumOf { it.bytes }
     val lowerBound = items.any { it.partial }
 
     SummaryRow(total, lowerBound)
-    // 统计进行中：已经量完几项，一眼可见
+    // Measurement in progress: how many items are done is visible at a glance
     if (snapshot.scanning) {
         val measured = items.count { item ->
             item.parts.none { it.state == StorageUsage.State.PENDING || it.state == StorageUsage.State.RUNNING }
@@ -118,7 +120,7 @@ fun StorageSection(viewModel: StorageViewModel, actions: AppActions, onRequest: 
     NoteRow(stringResource(R.string.storage_note_scope))
     NoteRow(stringResource(R.string.storage_note_rules))
 
-    // 存档根目录：选一次，游戏与库页共用同一个；没有回退、不复制，重置回到默认位置
+    // Save root: pick it once and games and the library share it; no fallback, no copying; reset returns to the default location
     val saveRoot = actions.saveRoot()
     InfoRow(
         title = stringResource(R.string.save_root_title),
@@ -137,7 +139,7 @@ fun StorageSection(viewModel: StorageViewModel, actions: AppActions, onRequest: 
     NoteRow(stringResource(R.string.save_root_note))
 }
 
-/** 汇总：合计（大字 + 品牌色） */
+/** Summary: the total (large text + brand color) */
 @Composable
 private fun SummaryRow(total: Long, lowerBound: Boolean) {
     Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -151,7 +153,7 @@ private fun SummaryRow(total: Long, lowerBound: Boolean) {
     }
 }
 
-/** 一个游戏的一行：缩略图、名字、拆分与路径、占用；底下那条是它占的比例 */
+/** One row per game: thumbnail, name, breakdown and path, usage; the bar underneath is its share */
 @Composable
 private fun StorageItemRow(item: StorageUsage.Item, biggest: Long) {
     Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -178,7 +180,7 @@ private fun StorageItemRow(item: StorageUsage.Item, biggest: Long) {
         Spacer(Modifier.width(10.dp))
         Text(valueText(item), style = MaterialTheme.typography.titleMedium, color = valueColor(item))
     }
-    // 占比条：相对最大的一项，谁大谁小一眼就看出来
+    // Share bar: relative to the largest item, so which is bigger is obvious at a glance
     if (item.bytes > 0L && biggest > 0L) {
         Box(Modifier.fillMaxWidth().padding(top = 6.dp).height(4.dp)
             .clip(RoundedCornerShape(2.dp)).background(NxPalette.Background)) {
@@ -188,7 +190,7 @@ private fun StorageItemRow(item: StorageUsage.Item, biggest: Long) {
     }
 }
 
-/** 缩略图：包里的封面，没有就用名字的首字母；兜底那一项用文件夹图标 */
+/** Thumbnail: the cover in the pack, or the name's initial if there is none; the catch-all entry uses a folder icon */
 @Composable
 private fun Thumb(item: StorageUsage.Item) {
     val icon by rememberGameIcon(item.icon.takeIf { it.isNotEmpty() }, 128)
@@ -211,27 +213,27 @@ private fun Thumb(item: StorageUsage.Item) {
     }
 }
 
-/** 这一项叫什么：游戏名；兜底那一项是「未登记的包与残留」 */
+/** What this item is called: the game name; the catch-all entry is "Unregistered packs and leftovers" */
 @Composable
 private fun itemName(item: StorageUsage.Item): String =
     if (item.id == StorageUsage.ORPHAN_ID) stringResource(R.string.storage_orphan)
     else item.name
 
-/** 这一项的数字：量到了多少；量不到就说明白 */
+/** This item's number: how much was measured; if it cannot be measured, say so plainly */
 @Composable
 private fun valueText(item: StorageUsage.Item): String {
     if (item.parts.isEmpty()) return sizeText(0L)
     val unknown = item.parts.any { it.role != StorageUsage.Role.OUTSIDE && it.state == StorageUsage.State.UNKNOWN }
     val failed = item.parts.any { it.role != StorageUsage.Role.OUTSIDE && it.state == StorageUsage.State.FAILED }
     val measured = item.parts.any { it.state == StorageUsage.State.DONE || it.state == StorageUsage.State.PARTIAL }
-    // 一样都没量到、且有够不着的：那是「大小未知」，不是 0
+    // Nothing measured at all and something unreachable: that is "size unknown", not 0
     if (unknown && !measured) return stringResource(R.string.storage_unreachable)
-    // 有一段只量了一半 / 够不着 / 失败：给出的数是下界
+    // A segment was only half measured / unreachable / failed: the number given is a lower bound
     if (unknown || failed || item.partial) return stringResource(R.string.storage_partial_value, sizeText(item.bytes))
     return sizeText(item.bytes)
 }
 
-/** 数字的颜色：下界与量不到的要让人看出来 */
+/** Color of the number: lower bounds and unmeasurable values must be noticeable */
 @Composable
 private fun valueColor(item: StorageUsage.Item) = when {
     item.parts.any { it.role != StorageUsage.Role.OUTSIDE && it.state == StorageUsage.State.UNKNOWN } -> MaterialTheme.colorScheme.onSurfaceVariant
@@ -239,7 +241,7 @@ private fun valueColor(item: StorageUsage.Item) = when {
     else -> MaterialTheme.colorScheme.onSurface
 }
 
-/** 拆分：工作区多少、数据包多少 */
+/** Breakdown: how much workspace, how much pack */
 @Composable
 private fun breakdownText(item: StorageUsage.Item): String {
     val bits = ArrayList<String>()
@@ -256,7 +258,7 @@ private fun breakdownText(item: StorageUsage.Item): String {
             StorageUsage.State.PENDING -> "$role ${stringResource(R.string.storage_not_measured)}"
             StorageUsage.State.RUNNING -> "$role ${stringResource(R.string.storage_measuring)}"
             StorageUsage.State.FAILED -> "$role ${stringResource(R.string.storage_failed)}"
-            // App 之外的文件：不算进合计，只说明它在哪
+            // Files outside the app: not counted in the total, only shown where they are
             StorageUsage.State.UNKNOWN -> if (p.role == StorageUsage.Role.OUTSIDE) "$role ${stringResource(R.string.storage_outside_not_counted)}"
                 else "$role ${stringResource(R.string.storage_unreachable)}"
         }
@@ -264,7 +266,7 @@ private fun breakdownText(item: StorageUsage.Item): String {
     return bits.joinToString(" · ")
 }
 
-/** 路径：被统计的目录在哪（面板上要能查） */
+/** Path: where the measured directories are (the panel must let you check) */
 @Composable
 private fun pathText(item: StorageUsage.Item): String {
     val paths = ArrayList<String>()
@@ -272,7 +274,7 @@ private fun pathText(item: StorageUsage.Item): String {
     return paths.joinToString(" · ")
 }
 
-/** 统计的时间：今天的只给时刻，别的日子连日期一起 */
+/** When it was measured: today shows just the time, other days include the date */
 @Composable
 private fun measuredAtText(scannedAt: Long): String {
     if (scannedAt <= 0L) return stringResource(R.string.storage_not_measured)

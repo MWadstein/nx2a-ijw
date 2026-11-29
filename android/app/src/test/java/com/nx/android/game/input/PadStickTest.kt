@@ -5,29 +5,29 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
 
-/** 触摸摇杆：原点是手指落下的那一点，落点周围有死区，边缘是满量程 */
+/** Touch stick: the origin is the finger-down point, with a dead zone around it and full scale at the edge. */
 class PadStickTest {
 
-    /** 一根摇杆：中心在 (0.5, 0.8)，半径（半宽）是窗口高度的 0.08 */
+    /** One stick: center at (0.5, 0.8), radius (half-width) 0.08 of the window height. */
     private val stick = PadControl(
         name = "stick_l", kind = "stick", btn = 0L,
         cx = 0.5f, cy = 0.8f, hw = 0.08f, hh = 0.08f, r = 0.04f, reach = 0.04f, s = 1f,
     )
 
-    private val H = 1000f   // 窗口高度（像素）
+    private val H = 1000f   // Window height (pixels).
 
-    /** 按下并拖到 (x, y)（窗口高度为单位），返回游戏收到的那一份 */
+    /** Press and drag to (x, y) (in window-height units), returning what the game receives. */
     private fun drag(x: Float, y: Float, ctrls: List<PadControl> = listOf(stick)): PadOutput {
         val r = PadRouter()
         val out = PadOutput()
         val ids = intArrayOf(0)
-        // 落下：手指按在 (x, y)
+        // Press: finger down at (x, y).
         r.route(PadRouter.ACTION_DOWN, 0, ids, floatArrayOf(x * H), floatArrayOf(y * H), 1, ctrls, H, out)
-        // 拖到 (x, y)（同一处）：偏移为 0
+        // Drag to (x, y) (the same point): offset is 0.
         return out
     }
 
-    /** 按下后拖到 (tx, ty)（窗口高度为单位） */
+    /** After pressing, drag to (tx, ty) (in window-height units). */
     private fun dragTo(downX: Float, downY: Float, tx: Float, ty: Float, ctrls: List<PadControl> = listOf(stick)): PadOutput {
         val r = PadRouter()
         val out = PadOutput()
@@ -39,21 +39,21 @@ class PadStickTest {
 
     @Test
     fun `the finger's landing point is the origin`() {
-        // 按在摇杆的边缘（右边），原地不动：没有偏移，就是零（原点是落点，不是控件中心）
+        // Press on the stick's edge (right side) and stay still: no offset, so zero (the origin is the touch-down point, not the control center)
         val out = dragTo(0.5f + 0.08f, 0.8f, 0.5f + 0.08f, 0.8f)
         assertEquals(0, out.lx)
         assertEquals(0, out.ly)
-        // 从落点继续往右拖满一个半径：满量程（浮点下差一两个计数不算什么）
+        // Drag right from the touch-down point by a full radius: full scale (a count or two off in floating point does not matter)
         val full = dragTo(0.5f + 0.08f, 0.8f, 0.5f + 0.16f, 0.8f)
         assertTrue(abs(full.lx - PadRouter.STICK_MAX) <= 2)
     }
 
     @Test
     fun `a thumb on the rim has output right away`() {
-        // 按在摇杆中心偏右一点（离中心 0.04，摇杆半径 0.08），再往右拖 0.04：有输出
+        // Press slightly right of the stick center (0.04 from center, stick radius 0.08), then drag right another 0.04: there is output
         val out = dragTo(0.5f + 0.04f, 0.8f, 0.5f + 0.08f, 0.8f)
         assertTrue("the stick moved to the right", out.lx > 0)
-        // 偏移是 (0.08 - 0.04) / 0.08 = 0.5，出了死区后按剩下的行程重标定：(0.5 - 0.05) / 0.95
+        // Offset is (0.08 - 0.04) / 0.08 = 0.5; past the dead zone it is rescaled over the remaining travel: (0.5 - 0.05) / 0.95
         val v = 0.5f
         val expect = (((v - PadRouter.STICK_DEAD) / (1f - PadRouter.STICK_DEAD)) * PadRouter.STICK_MAX).toInt()
         assertEquals(expect, out.lx)
@@ -61,7 +61,7 @@ class PadStickTest {
 
     @Test
     fun `the dead zone around the landing point is quiet`() {
-        // 按在中心，拖动 0.02（摇杆半径 0.08 的 25%，在 5% 的死区外一点）
+        // Press at the center and drag 0.02 (25% of the 0.08 stick radius, just past the 5% dead zone)
         val out = dragTo(0.5f, 0.8f, 0.5f + 0.001f, 0.8f)
         assertEquals(0, out.lx)
         assertEquals(0, out.ly)
@@ -78,7 +78,7 @@ class PadStickTest {
         val right = stick.copy(name = "stick_r", cx = 0.8f)
         val leftOut = dragTo(0.5f, 0.8f, 0.5f + 0.04f, 0.8f)
         val rightOut = dragTo(0.8f, 0.8f, 0.8f + 0.04f, 0.8f, listOf(right))
-        // 同样的偏移，右摇杆给得更少（低速更精细），但拉满时一样满
+        // Same offset, the right stick gives less (finer at low speed), but at full deflection it is just as full
         assertTrue("the right stick gives less at low speed", rightOut.rx < leftOut.lx)
         val rightFull = dragTo(0.8f, 0.8f, 0.8f + 0.08f, 0.8f, listOf(right))
         val leftFull = dragTo(0.5f, 0.8f, 0.5f + 0.08f, 0.8f)
@@ -92,7 +92,7 @@ class PadStickTest {
         val ids = intArrayOf(0)
         r.route(PadRouter.ACTION_DOWN, 0, ids, floatArrayOf(0.5f * H), floatArrayOf(0.8f * H), 1, listOf(stick), H, out)
         r.route(PadRouter.ACTION_MOVE, 0, ids, floatArrayOf((0.5f + 0.04f) * H), floatArrayOf(0.8f * H), 1, listOf(stick), H, out)
-        // 球心上的量就是游戏收到的那一份（按 STICK_MAX 折算回去）
+        // The value at the sphere center is exactly what the game receives (scaled back by STICK_MAX)
         val fromGame = out.lx.toFloat() / PadRouter.STICK_MAX
         assertEquals(fromGame, r.knobs[0], 0.001f)
     }
@@ -102,7 +102,7 @@ class PadStickTest {
         val out = drag(0.2f, 0.2f, ctrls = listOf(stick))
         assertEquals(0, out.buttons.toInt())
         assertEquals(0, out.lx)
-        // 这次触摸交给了游戏（作为游戏的触点）
+        // This touch was passed to the game (as a game touch point).
         assertEquals(1, out.ids.size)
     }
 }

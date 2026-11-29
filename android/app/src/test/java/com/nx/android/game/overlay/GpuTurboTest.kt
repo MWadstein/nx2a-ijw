@@ -3,7 +3,7 @@ package com.nx.android.game.overlay
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** GPU 提频的三档：关、一直最高、掉帧才拉高；认不出来的值当「关」 */
+/** Three GPU overclocking tiers: off, always maximum, and boost only when frames drop; treat an unrecognized value as "off" */
 class GpuTurboTest {
 
     @Test

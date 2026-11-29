@@ -18,16 +18,15 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * 「存储」分区背后的状态：库里每个游戏占了多少（工作区 + 数据包），以及一共占了多少。
+ * State behind the Storage section: how much each game in the library takes (workspace + pack), and the total.
  *
- * 统计是**故意**的一次文件遍历，所以这一层管住它的代价：
+ * The measurement is **deliberately** a file walk, so this layer bounds its cost:
  *
- * - 闸门在界面那边（可见不足 [GATE_MS] 就一次都不遍历）；
- * - 遍历跑在后台低优先级的单线程上（[background]），不与界面渲染抢核；
- * - 每段有预算（文件数/耗时），触顶即按「下界」呈现（见 `domain/StorageUsage`）；
- * - 取消靠协程：离开分区/切换分区/关页面/退后台 ⇒ 遍历在下一个取消点停下，
- *   已测得的那一段留下当下界；
- * - 结果落盘（`files/usage.json`），当天再进直接用，不重��。
+ * - The gate sits in the UI (visible for less than [GATE_MS] means no walk at all);
+ * - The walk runs on a background low-priority single thread ([background]) and does not compete with UI rendering;
+ * - Each segment has a budget (file count / time); hitting it is presented as a "lower bound" (see `domain/StorageUsage`);
+ * - Cancellation goes through coroutines: leaving the section / switching sections / closing the page / going to the background ⇒ the walk stops at the next cancellation point, and the part already measured stays as the lower bound;
+ * - The result is persisted (`files/usage.json`) and reused directly for the rest of the day, without walking again.
  */
 @Singleton
 class StorageUsageState @Inject constructor(
@@ -36,14 +35,14 @@ class StorageUsageState @Inject constructor(
     private val libraryRepository: GameLibraryRepository,
 ) : StorageUsageController {
 
-    /** 面板看到的状态 */
+    /** State the panel sees */
     override var snapshot by mutableStateOf(StorageUsage.Snapshot()); private set
 
     /**
-     * 遍历用的专用低优先级线程：不与界面渲染和游戏抢核。
+     * Dedicated low-priority thread for the walk: it does not compete with UI rendering or the game for cores.
      *
-     * `Process.setThreadPriority` 只对**调用它的线程**生效，所以必须放在线程体的第一行，
-     * 而不是线程工厂里（工厂在创建线程的那个线程上执行）。
+     * `Process.setThreadPriority` only affects the thread that **calls it**, so it must be the first line of
+     * the thread body, not inside the thread factory (the factory runs on the thread creating the thread).
      */
     private val background: CoroutineDispatcher = Executors.newSingleThreadExecutor { r ->
         Thread({
@@ -55,9 +54,10 @@ class StorageUsageState @Inject constructor(
     }.asCoroutineDispatcher()
 
     /**
-     * 读回落盘的快照（当天量过就不再遍历）。
+     * Read back the persisted snapshot (no walk if it was measured today).
      *
-     * 快照是「今天量过一次就别再量」的凭据：面板进来先读它，够新就直接用。
+     * The snapshot is the proof that "it was measured once today, so don't measure again": the panel reads it
+     * on entry and uses it directly if it is fresh enough.
      */
     override fun load() {
         if (snapshot.items.isNotEmpty() || snapshot.scannedAt > 0L) return
@@ -66,34 +66,35 @@ class StorageUsageState @Inject constructor(
     }
 
     /**
-     * 列清单的骨架：库里每个游戏一项（工作区 + 它的数据包），末尾是兜底那一项。
+     * Skeleton of the list: one entry per game in the library (workspace + its pack), with a catch-all entry at the end.
      *
-     * 不遍历任何目录——只把要量的地方摆出来（上一轮量到的数字原样留着）。
-     * 取数要读各个卷的端口目录（认包），所以它跑在后台线程上。
+     * It walks no directories — it only lays out what is to be measured (the numbers from the previous run are
+     * carried over as-is). Building it reads each volume's port directory (to recognise packs), so it runs on a
+     * background thread.
      */
     override suspend fun prepare() {
-        val gameSnapshot = library.visible()        // 主线程读：库里的清单
+        val gameSnapshot = library.visible()        // Read on the main thread: the library list
         val items = withContext(background) { libraryRepository.usageItems(gameSnapshot) }
         val previous = snapshot.items.associateBy { it.id }
         snapshot = snapshot.copy(
             items = items.map { item ->
                 val old = previous[item.id]
-                // 各段一一对上：路径与角色相同才算同一段
+                // Segment by segment: a match requires the same path and role
                 val oldParts = old?.parts?.associateBy { it.role to it.path } ?: emptyMap()
                 val sameShape = old != null && old.parts.size == item.parts.size &&
                     item.parts.all { oldParts.containsKey(it.role to it.path) }
                 item.copy(
                     parts = item.parts.map { p ->
                         val o = oldParts[p.role to p.path]
-                        // 只把上一轮的**数字**搬过来，状态用现在的：够不着就是够不着。
-                        // 拿上一轮「量到了」的状态盖住「卡不在了」⇒ 面板会说「数据包 0 B」，
-                        // 那是在编一个数字（其实那一段根本够不着）。
+                        // Bring over the previous run's **numbers** only, with the current state: unreachable is unreachable.
+                        // Overlaying the previous run's "measured" state onto "the card is gone" ⇒ the panel would say "pack 0 B",
+                        // which is making a number up (the segment is not reachable at all).
                         if (o != null && p.state == StorageUsage.State.PENDING &&
                             (o.state == StorageUsage.State.DONE || o.state == StorageUsage.State.PARTIAL))
                             p.copy(bytes = o.bytes, files = o.files, state = o.state)
                         else p
                     },
-                    // 各段都还是原来那些 ⇒ 指纹还有效（当天不必重量）
+                    // Every segment is still the same ⇒ the fingerprint is still valid (no re-measure needed today)
                     fingerprint = if (sameShape) old!!.fingerprint else "",
                 )
             },
@@ -101,11 +102,13 @@ class StorageUsageState @Inject constructor(
     }
 
     /**
-     * 统计一遍（当天量过、且量的是现在这份内容，就不量），量完落盘。
+     * Measure once (not if it was measured today and that measurement covers the current content), then persist.
      *
-     * 统计在调用方的上下文里推进（面板从 `LaunchedEffect` 调它），只有遍历本身在后台线程上。
-     * 面板关闭 / 切换分区 ⇒ 协程被取消 ⇒ 遍历在下一个取消点停下；已经测出的那一段作为
-     * 下界留在那一项上，标为部分统计。**统计没跑完就不落盘**：半份数字不算「今天量过」。
+     * The measurement advances on the caller's context (the panel calls it from `LaunchedEffect`); only the
+     * walk itself is on a background thread. Closing the panel / switching sections ⇒ the coroutine is
+     * cancelled ⇒ the walk stops at the next cancellation point; the segment already measured stays on its
+     * entry as a lower bound, marked as partial. **Nothing is persisted unless the measurement finished**: half
+     * a set of numbers is not "measured today".
      */
     override suspend fun scan(force: Boolean) {
         val result = StorageUsage.scanAndSave(
@@ -124,9 +127,9 @@ class StorageUsageState @Inject constructor(
 
     companion object {
         /**
-         * 误触保护的闸门：面板可见不足这么久就不统计。
+         * Mis-tap guard gate: if the panel is visible for less than this, do not measure.
          *
-         * 玩家「点进去马上又退出」是常态，闸门让这次进入**零遍历**。
+         * Players often "tap in and immediately back out"; the gate makes that visit **zero walks**.
          */
         const val GATE_MS = StorageUsage.SCAN_GATE_MS
     }

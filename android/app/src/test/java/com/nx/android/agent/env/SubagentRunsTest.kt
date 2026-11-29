@@ -8,9 +8,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 跑完的和在跑的合成一份清单：谁压谁、类型和任务从哪儿来。
+ * Combine finished and running entries into one list: ordering, and where types and tasks come from.
  *
- * 一条记录 = 一次运行。同一个 agent 跑第二次，id 不变、记录多一条——界面要分得清。
+ * One record = one run. When the same agent runs a second time, the ID stays the same but there is another record—the UI must distinguish them.
  */
 class SubagentRunsTest {
 
@@ -47,7 +47,7 @@ class SubagentRunsTest {
 
     @Test
     fun `a running run carries what it has spent so far`() {
-        // 正在跑的那一次：尾巴里那些回答各自的用量加起来
+        // The running entry: sum the usage from each response at the end of its transcript
         val usage = org.json.JSONObject()
             .put("input", 5)
             .put("output", 20)
@@ -117,7 +117,7 @@ class SubagentRunsTest {
 
     @Test
     fun `a continued run is not swallowed by the finished one`() {
-        // 同一个 agent：第一次跑完了（一条记录），第二次正在跑（transcript 里两条 user 消息）
+        // Same agent: the first run finished (one record), the second is running (two user messages in the transcript)
         val merged = SubagentRuns.merge(
             finished = listOf(finished("a", 10L, prompt = "first task")),
             live = listOf(transcript("a", "first task", 20L, runIndex = 2)),
@@ -140,7 +140,7 @@ class SubagentRunsTest {
 
     @Test
     fun `a transcript of a run that ended is not a running one`() {
-        // 一条记录 = 跑完一次；transcript 里只有一条 user 消息 = 跑过一次 → 没有在跑的
+        // One record = one completed run; only one user message in the transcript = one run → nothing is running
         val merged = SubagentRuns.merge(
             finished = listOf(finished("a", 10L)),
             live = listOf(transcript("a", "first task", 20L, runIndex = 1)),
@@ -164,7 +164,7 @@ class SubagentRunsTest {
 
     @Test
     fun `the call that continued a run is found by the agent it points at`() {
-        // 第一次运行（已完成）+ 第二次运行（续跑，正在跑）
+        // First run (completed) + second run (resumed, currently running)
         val runs = SubagentRuns.merge(
             finished = listOf(finished("a", 10L, prompt = "first task")),
             live = listOf(transcript("a", "first task", 20L, runIndex = 2)),
@@ -180,7 +180,7 @@ class SubagentRunsTest {
             ),
             runs = runs,
         )
-        // 第一次的调用对上第一次的运行，续跑的调用对上续跑的那次
+        // The first invocation matches the first run; the resumed invocation matches the resumed run
         assertEquals("completed", link.byCall["call-1"]?.status)
         assertEquals("running", link.byCall["call-2"]?.status)
         assertEquals("Implement", link.byRun[link.byCall["call-2"]!!.runId]?.description)
@@ -206,7 +206,7 @@ class SubagentRunsTest {
 
     @Test
     fun `a run the app killed is interrupted, not running`() {
-        // App 死了，引擎跟着死了：transcript 停在那儿，永远不会再写一行
+        // The app died, and the engine died with it: the transcript stops there and will never gain another line
         val merged = SubagentRuns.merge(
             finished = emptyList(),
             live = listOf(transcript("d", "measure the crash", 40L, interrupted = true)),
@@ -218,8 +218,8 @@ class SubagentRunsTest {
 
     @Test
     fun `a run the session switch cut off is interrupted, not running`() {
-        // 切走会话，引擎把正在跑的子代理掐了：引擎那边补了一条「已中断」的记录，
-        // 那条 transcript 就不再被当成在跑的那一次
+        // Switching sessions makes the engine interrupt running subagents: the engine adds an "interrupted" record,
+        // so that transcript is no longer treated as the running entry
         val merged = SubagentRuns.merge(
             finished = listOf(finished("e", 50L, status = "interrupted")),
             live = listOf(transcript("e", "fix the crash", 50L, runIndex = 1)),
@@ -228,22 +228,22 @@ class SubagentRunsTest {
         assertEquals(1, merged.size)
         assertEquals("interrupted", merged.first().status)
         assertTrue(!merged.first().running)
-        // 中断不是失败：它不是跑砸了，只是没跑完
+        // Interrupted is not failed: it did not fail, it simply did not finish
         assertTrue(!merged.first().failed)
     }
 
     @Test
     fun `a transcript older than the app process belongs to the last one`() {
-        // 上一个进程留下的东西：进程起来之前写下的，就是上一个进程那次跑的
+        // Left by the previous process: anything written before this process started belongs to the previous process's run
         assertTrue(SubagentRuns.interrupted(writtenAt = 1_000L, processStartedAt = 10_000L))
     }
 
     @Test
     fun `a transcript the running process wrote is not interrupted`() {
         assertTrue(!SubagentRuns.interrupted(writtenAt = 20_000L, processStartedAt = 10_000L))
-        // 刚起来的那一秒：手劲
+        // The first second after startup: grace period
         assertTrue(!SubagentRuns.interrupted(writtenAt = 9_500L, processStartedAt = 10_000L))
-        // 没有写过：不知道，不乱说
+        // Never written: unknown, so do not claim otherwise
         assertTrue(!SubagentRuns.interrupted(writtenAt = 0L, processStartedAt = 10_000L))
     }
 }

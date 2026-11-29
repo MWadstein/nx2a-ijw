@@ -44,10 +44,10 @@ object AgentLayout {
     fun seedOwned(file: File, seed: String) {
         val text = file.takeIf { it.isFile }?.readText()
         when {
-            text == null -> writeSeeded(file, seed)          // 没有这一份：写进去
-            text == seed -> adopt(file, text)                // 已经是这一份：认领它
-            isOurs(file, text) -> writeSeeded(file, seed)   // 我们写的旧版本：换成新的
-            else -> Unit                                    // 玩家或助手改过的：不碰
+            text == null -> writeSeeded(file, seed)          // No such entry: write it.
+            text == seed -> adopt(file, text)                // Already this entry: claim it.
+            isOurs(file, text) -> writeSeeded(file, seed)   // An older version we wrote: replace it with the new one.
+            else -> Unit                                    // Modified by the player or assistant: leave it alone.
         }
     }
 

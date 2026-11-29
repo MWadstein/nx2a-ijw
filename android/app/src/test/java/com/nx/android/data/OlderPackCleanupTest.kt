@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
-/** 同 title ID 的旧包：新包落盘后旧的那个收走（存档先搬过去），别的游戏不碰 */
+/** An old package with the same title ID: after the new package is written, clean up the old one (move the saves first); leave other games untouched */
 class OlderPackCleanupTest {
 
     private fun tmpDir(): File = File.createTempFile("nx2a-packs", "").let { f -> f.delete(); f.mkdirs(); f }
@@ -43,7 +43,7 @@ class OlderPackCleanupTest {
         assertEquals("save", File(new, "saves/slot0.bin").readText())
     }
 
-    /** 两边都有存档：都不动，玩家的数据不静默销毁 */
+    /** Saves on both sides: leave both alone, never silently destroy player data */
     @Test
     fun `two packs with saves stay`() {
         val ports = tmpDir()
@@ -55,7 +55,7 @@ class OlderPackCleanupTest {
         assertTrue(lines.any { it.contains("delete it by hand") })
     }
 
-    /** 另一个游戏（区域版有自己的 title ID）：不碰 */
+    /** A different game (the regional release has its own title ID): leave it alone */
     @Test
     fun `another game is untouched`() {
         val ports = tmpDir()
@@ -65,7 +65,7 @@ class OlderPackCleanupTest {
         assertTrue(other.exists())
     }
 
-    /** 不是包的目录（没有清单）：不碰 */
+    /** Not a pack directory (no manifest): leave it alone */
     @Test
     fun `a folder without a manifest is untouched`() {
         val ports = tmpDir()

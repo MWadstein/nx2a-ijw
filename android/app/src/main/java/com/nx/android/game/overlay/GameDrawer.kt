@@ -114,7 +114,7 @@ import com.nx.android.core.ui.theme.GlassSheet
 import com.nx.android.core.ui.theme.NxPalette
 import kotlinx.coroutines.delay
 
-/** 抽屉的标签页（存档的导出与导入在库页的抽屉里，这里不再有） */
+/** Drawer tabs (save export and import are in the library page's drawer, not here) */
 enum class DrawerTab(@StringRes val label: Int, val icon: ImageVector) {
     PERF(R.string.drawer_tab_perf, Icons.Filled.Speed),
     HUD(R.string.drawer_tab_hud, Icons.Filled.QueryStats),
@@ -126,18 +126,18 @@ enum class DrawerTab(@StringRes val label: Int, val icon: ImageVector) {
 }
 
 /**
- * 游戏内抽屉（:play 进程自己的 UI）：虚拟手柄的菜单按钮、物理手柄菜单键或系统返回手势唤出，
- * 玻璃卡样式与应用一致，五个标签页（性能 / HUD / 插帧 / 操作 / 音频）+ 底部动作行。
+ * In-game drawer (UI belonging to the :play process): opened by the virtual controller's menu button, a physical controller's menu button, or the system back gesture,
+ * with glass-card styling consistent with the app, five tabs (Performance / HUD / Frame Generation / Controls / Audio) + a bottom action row.
  *
- * 帧率档位与帧生成即改即生效（JNI）；手柄的显示与浓淡是 App 自己的偏好（唯一真值），其余是宿主自己的设置
- * （震动、底座模式，即改即生效并存进包的 settings.txt）。宿主不再画任何面板：没有暂停菜单、
- * 没有布局编辑器、没有存档选择器、没有软键盘——游戏的文本输入走系统输入法（App 弹自己的对话框）。
+ * Frame-rate tiers and frame generation take effect immediately (JNI); controller visibility and opacity are app preferences (the single source of truth), while the rest are the host's own settings
+ * (vibration, dock mode; changes take effect immediately and are saved to the package's settings.txt). The host no longer draws any panels: no pause menu,
+ * no layout editor, no save selector, no soft keyboard—the game's text input uses the system input method (the app shows its own dialog).
  *
- * 动作行只有两个：主按钮关抽屉（游戏在暂停时顺带恢复），退出的按钮是红的。暂停游戏本身在顶部
- * 的一条动作里，点了即暂停并收起抽屉——玩家看到画面上的暂停遮罩。
+ * The action row has only two: the primary button closes the drawer (and resumes the game if it was paused); the exit button is red. Pausing the game itself is in the top
+ * action row; tapping it pauses immediately and closes the drawer—the player sees the pause overlay on screen.
  *
- * 存档不在这里——导出与导入都在库页选中游戏后的抽屉里（下次启动游戏时生效）。
- * Back 不经过这里（GameActivity 分流）。
+ * Saves are not here—export and import are in the drawer after selecting a game on the library page (they take effect the next time the game starts).
+ * Back does not go through here (GameActivity routes it).
  */
 @Composable
 fun GameDrawer(
@@ -191,49 +191,49 @@ fun GameDrawer(
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).clickable { onOpenChange(false) }) {
                 var status by remember { mutableStateOf("-1 not tried") }
                 var ratePin by remember { mutableStateOf(0) }
-                // 宿主有没有帧率档位这个入口：老包里的旧宿主没有，调用会抛 UnsatisfiedLinkError——
-                // 那就整个不显示（玩家不该点一个按不动的开关）
+                // Whether the host has a frame-rate tier entry point: old hosts in old packages do not, and calling it throws UnsatisfiedLinkError—
+                // Then hide it entirely (the player should not tap a switch that does nothing)
                 val rateSupported = remember { runCatching { Native.perfPinGet() }.isSuccess }
-                // 体感（设备的转动带动六轴传感器）：老宿主也没有这个入口，整组不显示
+                // Motion controls (device rotation drives the six-axis sensor): old hosts also lack this entry point, so hide the entire group
                 val motionSupported = remember { runCatching { Native.motionGet() }.isSuccess }
                 var motionState by remember { mutableIntStateOf(if (motionSupported) motion() else 0) }
-                // 音频输出与 GPU 提频：老宿主也没有这两个入口（调用会抛 UnsatisfiedLinkError）——整行不显示
+                // Audio output and GPU overclocking: old hosts also lack both entry points (calling them throws UnsatisfiedLinkError)—hide the entire row
                 val audioGet = remember { runCatching { Native.audioGet() } }
                 val audioSupported = audioGet.isSuccess
                 var audioId by remember { mutableIntStateOf(if (audioSupported) audioGet.getOrDefault(0) else 0) }
                 val turboGet = remember { runCatching { Native.gpuTurboGet() } }
                 val turboSupported = turboGet.isSuccess
                 var turboMode by remember { mutableStateOf(if (turboSupported) GpuTurbo.normalize(turboGet.getOrNull()) else GpuTurbo.OFF) }
-                // 系统现在有的输出设备：插上耳机就多一个，所以边开边读
+                // Output devices currently available to the system: plugging in headphones adds one, so read the list while the drawer is open
                 val context = LocalContext.current
                 var audioDevices by remember { mutableStateOf(emptyList<AudioOutput>()) }
-                // 手柄：插上拔下要看得见（玩家页指着它们指派）
+                // Controllers: show connections and disconnections (the player page uses them for assignment)
                 var pads by remember { mutableStateOf(emptyList<GamepadScan.Info>()) }
-                // 外接屏：插上拔下也要看得见（开着这个模式却没有屏，要告诉玩家）
+                // External displays: show connections and disconnections too (if this mode is enabled but no display is connected, tell the player)
                 var extAvailable by remember { mutableStateOf(externalAvailable()) }
-                // 金手指：老宿主没有这个入口（调用即抛 UnsatisfiedLinkError）——那一页给一句话说明，别留一个空页
+                // Cheats: old hosts lack this entry point (calling it immediately throws UnsatisfiedLinkError)—show an explanatory message on that page instead of leaving an empty page
                 val cheatsGet = remember { runCatching { Native.cheatsList() } }
                 val cheatsSupported = cheatsGet.isSuccess
-                // 总开关的样子自己记着：宿主那边的开关改了以后这一页未必会重画（金手指一条都没有时列表不变），
-                // 玩家点了开关却看见它没动，就白按了
+                // Remember the master switch's appearance ourselves: after the host-side switch changes, this page may not redraw (the cheat list is unchanged when there are no cheat entries),
+                // so the player would tap the switch but see no visible change
                 var cheatsMasterOn by remember { mutableStateOf(cheatsMaster()) }
-                // 宿主那边可能自己关掉一条（比如它要改游戏的代码，跑一次就关了），所以开着抽屉时每次轮询都读一遍
+                // The host may disable an entry itself (for example, it needs to modify the game's code and disables it after one run), so read every entry on each poll while the drawer is open
                 var cheatList by remember { mutableStateOf(if (cheatsSupported) parseCheats(cheatsGet.getOrDefault("")) else emptyList()) }
                 var tick by remember { mutableIntStateOf(0) }
-                LaunchedEffect(open) {   // 打开期间 2 Hz 轮询宿主的状态串与帧率档位
+                LaunchedEffect(open) {   // Poll the host's status string and frame-rate tier at 2 Hz while the drawer is open
                     while (open) {
                         runCatching { status = Native.frameGenStatus() }
                         if (rateSupported) runCatching { ratePin = Native.perfPinGet() }
                         if (motionSupported) runCatching { motionState = motion() }
                         if (audioSupported) runCatching { audioId = Native.audioGet() }
                         if (turboSupported) runCatching { turboMode = GpuTurbo.normalize(Native.gpuTurboGet()) }
-                        // 设备列表：两秒读一次（插拔耳机要看得见）
+                        // Device list: read every two seconds (headphone connections and disconnections must be visible)
                         if (audioSupported && tick % 4 == 0) runCatching { audioDevices = audioOutputDevices(context) }
-                        // 手柄列表：每次都读（插上手柄要立刻看得见）
+                        // Controller list: read every time (a newly connected controller must be visible immediately)
                         runCatching { pads = pads() }
-                        // 外接屏：每次都读（插上显示器要立刻看得见）
+                        // External displays: read every time (a newly connected monitor must be visible immediately)
                         if (externalSupported()) runCatching { extAvailable = externalAvailable() }
-                        // 金手指：每次都读（宿主可能自己关掉了一条）
+                        // Cheats: read every time (the host may have disabled an entry)
                         if (cheatsSupported) {
                             runCatching { cheatList = parseCheats(Native.cheatsList()) }
                             cheatsMasterOn = cheatsMaster()
@@ -243,9 +243,9 @@ fun GameDrawer(
                     }
                 }
                 Column(
-                    // 抽屉是全屏高的：面板从屏幕顶边到下边，左边贴着屏幕边（直角），右边留圆角
+                    // The drawer is full-screen height: the panel runs from the top to the bottom of the screen, with square corners on the left edge and rounded corners on the right
                     Modifier.align(Alignment.CenterStart).width(420.dp).fillMaxHeight()
-                        // 面板自己消费点击：点在行与行之间（或纯文本上）不至于冒泡到遮罩把抽屉关掉
+                        // The panel consumes clicks itself: taps between rows (or on plain text) do not bubble to the scrim and close the drawer
                         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
                 ) {
                     GlassSheet(
@@ -254,16 +254,16 @@ fun GameDrawer(
                     ) {
                         Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 14.dp)) {
                             var tab by remember { mutableIntStateOf(0) }
-                            // 顶部的页签行：图标在上、文字在下，选中项下面一条滑动的短杠
+                            // Top tab row: icon above text, with a sliding short bar below the selected item
                             DrawerTabBar(tab) { tab = it; AppLog.line("drawer: the tab -> ${DrawerTab.entries[it].name}") }
                             Spacer(Modifier.height(10.dp))
-                            // 内容页：滚动，占据动作行之上的全部空间（动作行在本列底部，不可能被挤出）
+                            // Content page: scrollable, occupying all space above the action row (the action row stays at the bottom of the column and cannot be pushed off-screen)
                             Column(
                                 Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 when (DrawerTab.entries[tab]) {
-                                    // 性能页：极限性能、帧率档位、GPU 提频与底座模式（都是性能取舍，与帧生成无关）
+                                    // Performance page: maximum performance, frame-rate tier, GPU overclocking, and dock mode (all performance trade-offs, unrelated to frame generation)
                                     DrawerTab.PERF -> PerfRows(ratePin, { pin -> ratePin = pin.fps; onRatePin(pin) }, rateSupported,
                                         turboSupported, turboMode, { mode -> turboMode = mode; onGpuTurbo(mode) })
                                     DrawerTab.HUD -> HudRows(hudStats, onHudStats, hudDevice, onHudDevice,
@@ -275,7 +275,7 @@ fun GameDrawer(
                                         motionSupported, { motionState }, motionHasGyro,
                                         onMotion = { on, raw ->
                                             onMotion(on, raw)
-                                            // 即时反馈：开关的显示别等下一轮轮询（宿主的 env 已经改了）
+                                            // Immediate feedback: do not wait for the next poll to update a switch's display (the host's env has already changed)
                                             motionState = (if (on) 1 else 0) or (if (raw) 2 else 0)
                                         },
                                         externalSupported = { externalSupported() },
@@ -283,12 +283,12 @@ fun GameDrawer(
                                         externalAvailable = { extAvailable },
                                         onExternal = onExternal,
                                         )
-                                    // 音频页：声音走哪个设备（宿主换了流，即时出声）
+                                    // Audio page: which device the game's sound goes to (the host changes the stream, and the sound switches immediately)
                                     DrawerTab.AUDIO -> AudioRows(audioSupported, audioId, audioDevices,
                                         onPick = { id -> audioId = id; Native.audioSet(id) })
-                                    // 玩家页：谁玩谁（这个游戏里哪只手柄是几号玩家）
+                                    // Player page: who is playing (which controller is player N in this game)
                                     DrawerTab.PLAYERS -> PlayerRows(pads, players, onPlayers)
-                                    // 金手指页：这个游戏的金手指与它们的开关（宿主那边跑，App 只显示与下发）
+                                    // Cheats page: this game's cheats and their switches (they run on the host; the app only displays them and sends changes)
                                     DrawerTab.CHEATS -> CheatRows(cheatList, cheatsMasterOn, cheatsSupported,
                                         cheatStatus(), { on -> cheatsMasterOn = on; onCheatsMaster(on) },
                                         onCheatToggle, onCheatsDownload)
@@ -296,9 +296,9 @@ fun GameDrawer(
                             }
                             Spacer(Modifier.height(8.dp))
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                            // 动作行：暂停/继续（同一个按钮，词随状态翻转）与退出。
-                            // 抽屉没有自己的关闭按钮——关它靠点遮罩或系统返回手势；
-                            // 暂停也不收抽屉：玩家可以一边停着一边调设置。
+                            // Action row: pause/resume (the same button, with its label flipping based on state) and exit.
+                            // The drawer has no close button of its own—close it by tapping the scrim or using the system back gesture;
+                            // Pausing does not close the drawer either: the player can adjust settings while the game is paused.
                             Row(
                                 Modifier.fillMaxWidth().padding(vertical = 6.dp),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -318,15 +318,15 @@ fun GameDrawer(
 }
 
 /**
- * 抽屉顶部的页签行：图标在上、文字在下，选中的页签下面有一条滑动的短杠。
+ * Tab row at the top of the drawer: icon above text, with a sliding short bar below the selected tab.
  *
- * 瓦片透明底、按下去弹性缩一点，短杠（2dp 的圆角胶囊）用动画滑到选中瓦片的下面。
- * 页签一行放不下就横着滚——短杠画在滚动内容里，跟着一起滚，不用另外算偏移。
+ * Tiles have a transparent background and spring slightly when pressed; the short bar (a 2dp rounded capsule) animates beneath the selected tile.
+ * If the tabs do not fit on one line, scroll horizontally—the bar is drawn inside the scrolling content and scrolls with it, with no separate offset calculation.
  */
 @Composable
 private fun DrawerTabBar(selected: Int, onSelect: (Int) -> Unit) {
     val density = LocalDensity.current
-    // 每个瓦片在滚动行里的位置与宽度：短杠照着选中瓦片走
+    // Position and width of each tile in the scrolling row: the short bar follows the selected tile
     val bounds = remember { mutableStateMapOf<Int, Rect>() }
     val selectedBounds = bounds[selected]
     val indicatorX by animateDpAsState(
@@ -339,7 +339,7 @@ private fun DrawerTabBar(selected: Int, onSelect: (Int) -> Unit) {
         animationSpec = tween(240, easing = FastOutSlowInEasing),
         label = "tabIndicatorWidth",
     )
-    // 第一次量出位置之前不画短杠（否则它会从 0 滑过来）
+    // Do not draw the short bar before its position has been measured for the first time (otherwise it slides in from 0)
     val indicatorAlpha by animateFloatAsState(
         targetValue = if (selectedBounds != null) 1f else 0f,
         animationSpec = tween(160),
@@ -351,7 +351,7 @@ private fun DrawerTabBar(selected: Int, onSelect: (Int) -> Unit) {
                 DrawerTabTile(t, selected == i, onClick = { onSelect(i) }, onBounds = { bounds[i] = it })
             }
         }
-        // 短杠：贴在页签行下沿
+        // Short bar: flush with the bottom edge of the tab row
         Box(
             Modifier.align(Alignment.BottomStart)
                 .offset(x = indicatorX)
@@ -364,7 +364,7 @@ private fun DrawerTabBar(selected: Int, onSelect: (Int) -> Unit) {
     }
 }
 
-/** 一个页签瓦片：图标在上、文字在下；按下时弹性缩一点 */
+/** A tab tile: icon above, text below; springs smaller when pressed */
 @Composable
 private fun DrawerTabTile(
     tab: DrawerTab,
@@ -400,7 +400,7 @@ private fun DrawerTabTile(
     }
 }
 
-/** 退出：红色描边，和主按钮一眼分得开（误触的代价不对称） */
+/** Exit: red outline, clearly distinct from the primary button (accidental taps have asymmetric consequences) */
 @Composable
 private fun ExitButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     OutlinedButton(
@@ -417,14 +417,14 @@ internal fun HintRow(text: String) {
     Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
-/** 分组的小标题：页里的东西按组走，一眼能扫 */
+/** Small heading for a group: page content is organized by group for easy scanning */
 @Composable
 internal fun GroupLabel(text: String) {
     Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
          fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
 }
 
-/** 一行：图标 + 标题 + 小字提示 + 控件 */
+/** A row: icon + title + small hint text + control */
 @Composable
 internal fun DrawerRow(
     icon: ImageVector,
@@ -446,7 +446,7 @@ internal fun DrawerRow(
     }
 }
 
-/** 一行：图标 + 标题 + 小字提示 + 药丸开关（App 自己的那套）。enabled=false 时开关灰着，按不动 */
+/** A row: icon + title + small hint text + pill switch (the app's own style). When enabled=false, the switch is gray and disabled */
 @Composable
 internal fun ToggleRow(
     icon: ImageVector, title: String, hint: String? = null,
@@ -471,7 +471,7 @@ internal fun ToggleRow(
     }
 }
 
-/** 一行：图标 + 标题 + 小字提示 + 展开的箭头（点了去某个地方）。enabled=false 时灰着，按不动 */
+/** A row: icon + title + small hint text + expansion arrow (tapping goes somewhere). When enabled=false, it is gray and disabled */
 @Composable
 internal fun ActionRow(
     icon: ImageVector, title: String, hint: String? = null,
@@ -497,7 +497,7 @@ internal fun ActionRow(
     }
 }
 
-/** HUD 页：画面上的信息（性能 HUD 与设备信息线） */
+/** HUD page: on-screen information (performance HUD and device information line) */
 @Composable
 private fun HudRows(
     hudStats: () -> Boolean, onHudStats: (Boolean) -> Unit,
@@ -519,7 +519,7 @@ private fun HudRows(
     }
     if (stats) {
         Text(stringResource(R.string.hud_fields), style = MaterialTheme.typography.bodyMedium)
-        // 字段：chips（勾上的显示，没勾上的不采样）
+        // Fields: chips (checked fields are displayed; unchecked fields are not sampled)
         for (row in HUD_FIELD_ROWS) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                 for ((f, label) in row) {
@@ -544,15 +544,15 @@ private fun HudRows(
 }
 
 /**
- * 性能页：帧率档位（钉住呈现的那一档）、GPU 提频与底座模式（更清晰的画面，更耗电）。
- * 宿主那边每 30 帧重读一次档位、每 60 个 present 重读一次提频，所以改完即时生效；底座模式是宿主自己的设置，即改即生效。
+ * Performance page: frame-rate tier (pins the tier used for presentation), GPU overclocking, and dock mode (clearer visuals, higher power consumption).
+ * The host rereads the tier every 30 frames and overclocking every 60 presents, so changes take effect immediately; dock mode is the host's own setting and also takes effect immediately.
  */
 @Composable
 private fun PerfRows(pin: Int, onPick: (RatePin) -> Unit, rateSupported: Boolean,
                       turboSupported: Boolean, turboMode: String, onTurbo: (String) -> Unit) {
     if (rateSupported) {
         GroupLabel(stringResource(R.string.drawer_group_rate))
-        // 选项的词先取好：回调里不能取词
+        // Resolve option labels in advance: they cannot be resolved inside the callback
         val labels = rateLabels()
         OptionRow(Icons.Filled.Speed, stringResource(R.string.drawer_rate_row), labels, rateLabel(pin)) { name ->
             val i = labels.indexOf(name)
@@ -562,7 +562,7 @@ private fun PerfRows(pin: Int, onPick: (RatePin) -> Unit, rateSupported: Boolean
         Spacer(Modifier.height(4.dp))
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
     }
-    // GPU 提频：老宿主没有这个入口，整组不显示
+    // GPU overclocking: old hosts lack this entry point, so hide the entire group
     if (turboSupported) {
         GroupLabel(stringResource(R.string.drawer_group_clock))
         val labels = turboLabels()
@@ -581,7 +581,7 @@ private fun PerfRows(pin: Int, onPick: (RatePin) -> Unit, rateSupported: Boolean
     }
 }
 
-/** 提频三档的词（顺序与 GpuTurbo.MODES 一致） */
+/** Labels for the three overclocking tiers (order matches GpuTurbo.MODES) */
 @Composable
 private fun turboLabels() = listOf(
     stringResource(R.string.drawer_gpu_turbo_off),
@@ -589,21 +589,21 @@ private fun turboLabels() = listOf(
     stringResource(R.string.drawer_gpu_turbo_auto),
 )
 
-/** 当前提频档的词（宿主不认得的值就是关） */
+/** Label for the current overclocking tier (an unrecognized value from the host means off) */
 @Composable
 private fun turboLabel(mode: String, labels: List<String>) =
     labels.getOrNull(GpuTurbo.MODES.indexOf(GpuTurbo.normalize(mode))) ?: labels[0]
 
-/** 档位的选项：跟随游戏在前，后面是宿主的三档（顺序与 RatePin.PINS 一致） */
+/** Tier options: game-following first, then the host's three tiers (order matches RatePin.PINS) */
 @Composable
 private fun rateLabels() = listOf(stringResource(R.string.drawer_follow_game), "60", "40", "30")
 
-/** 当前档位的词（宿主不认得的值就是自由自适应） */
+/** Label for the current tier (an unrecognized value from the host means unrestricted adaptive mode) */
 @Composable
 private fun rateLabel(pin: Int) =
     rateLabels().getOrNull(RatePin.indexOf(pin)) ?: stringResource(R.string.drawer_follow_game)
 
-/** 操作页：手柄（显示、浓淡、布局）与宿主的震动 */
+/** Controls page: controller (visibility, opacity, layout) and host vibration */
 @Composable
 private fun ControlRows(
     padShown: () -> Boolean, onPadShown: (Boolean) -> Unit,
@@ -624,14 +624,14 @@ private fun ControlRows(
     var opacity by remember { mutableStateOf(padOpacity()) }
     var style by remember { mutableStateOf(padStyle()) }
     var rumble by remember { mutableStateOf(Native.menuGet(2) != 0) }
-    // 两个选项的文案（自带 / 默认）：下拉里显示的就是它们
+    // Labels for the two options (Bundled / Default): these are what the dropdown displays
     val packLabel = stringResource(R.string.drawer_pad_style_pack)
     val defaultLabel = stringResource(R.string.drawer_pad_style_default)
 
     GroupLabel(stringResource(R.string.drawer_group_pad))
     ToggleRow(Icons.Filled.SportsEsports, stringResource(R.string.drawer_virtual_pad), null, shown) { shown = it; onPadShown(it) }
     OpacityRow(opacity) { opacity = it; onPadOpacity(it) }
-    // 按键风格：自带（数据包的主题贴图）或默认（app 里的默认主题包）。只换皮，布局与命中不变
+    // Button style: Bundled (the data package's theme texture) or Default (the app's default theme package). Skin only; layout and hit detection stay unchanged
     OptionRow(Icons.Filled.Palette, stringResource(R.string.drawer_pad_style), listOf(packLabel, defaultLabel),
         if (style == PadStyle.DEFAULT) defaultLabel else packLabel) { name ->
         val picked = if (name == defaultLabel) PadStyle.DEFAULT else PadStyle.PACK
@@ -643,8 +643,8 @@ private fun ControlRows(
     Spacer(Modifier.height(4.dp))
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
     ToggleRow(Icons.Filled.Vibration, stringResource(R.string.drawer_rumble), null, rumble) { rumble = it; Native.menuSet(2, if (it) 1.0 else 0.0) }
-    // 体感：设备的转动带动游戏里的六轴传感器（王国之泪的弓）。宿主是唯一真源（档案的 env.txt 也可能写它），
-    // 改完即时下发；老宿主没有这个入口，整组不显示。
+    // Motion controls: device rotation drives the game's six-axis sensor (the bow in The Legend of Zelda: Tears of the Kingdom). The host is the sole source of truth (the profile's env.txt may also set it),
+    // and changes are sent immediately; old hosts lack this entry point, so hide the entire group.
     if (motionSupported) {
         Spacer(Modifier.height(4.dp))
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
@@ -660,13 +660,13 @@ private fun ControlRows(
             onMotion(on, !raw)
         }
     }
-    // 外接屏：游戏到大屏上，手机当手柄。老运行库没有这个能力（宿主接不了第二个窗口），整组不显示
+    // External display: the game goes on a big screen and the phone acts as the controller. Old runtimes lack this capability (the host cannot attach a second window), so hide the entire group
     if (externalSupported()) {
         Spacer(Modifier.height(4.dp))
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
         GroupLabel(stringResource(R.string.drawer_group_display))
         var ext by remember { mutableStateOf(externalOn()) }
-        // 没接上显示器时说清楚：开关开着也没有屏可去
+        // If no monitor is connected, say so clearly: the switch may be on, but there is no screen to send output to
         val hint = if (externalAvailable()) stringResource(R.string.drawer_external_hint)
                    else stringResource(R.string.drawer_external_no_display)
         ToggleRow(Icons.Filled.Cast, stringResource(R.string.drawer_external_display), hint, ext) {
@@ -677,12 +677,12 @@ private fun ControlRows(
 }
 
 /**
- * 玩家页：谁玩谁（这个游戏里哪只手柄是几号玩家）。
+ * Player page: player assignments (which controller is player N in this game).
  *
- * 玩家 1 永远是手机：触屏的虚拟按键与手机的体感都是它的，它再接手柄。默认「自动」——
- * **没被指派走的手柄都算玩家 1**（跟今天一样：单人游戏插两只手柄都能玩）；也可以锁死某一只，
- * 别的就闲置了（按了没人管）。玩家 2~4 各自一只手柄，也可以空着。
- * 一只手柄只能属于一个玩家：把它指派给谁，它就从原来那个人手里挪走。
+ * Player 1 is always the phone: the touchscreen virtual buttons and phone motion controls belong to it, and it can also have a controller. The default is "Auto"—
+ * **all controllers not assigned elsewhere count as player 1** (as today: both controllers work in a single-player game when two are plugged in); alternatively, lock to one specific controller,
+ * leaving the others idle (button presses ignored). Players 2–4 each have one controller, or none.
+ * A controller can belong to only one player: assigning it to someone moves it away from its previous owner.
  */
 @Composable
 private fun PlayerRows(
@@ -690,12 +690,12 @@ private fun PlayerRows(
     players: () -> PadAssignment,
     onAssign: (PadAssignment) -> Unit,
 ) {
-    // 指派在抽屉里自己先改（画面的即时反馈），再存下发
+    // Update the assignment in the drawer first (immediate on-screen feedback), then save and send it
     var assignment by remember { mutableStateOf(players()) }
     GroupLabel(stringResource(R.string.drawer_group_players))
     val auto = stringResource(R.string.drawer_player_auto)
     val none = stringResource(R.string.drawer_player_none)
-    // 同型号的两只分不清：名字后面加设备号（跟手柄中心一样）
+    // Two controllers of the same model are hard to distinguish: append the device number to the name (same as Controller Center)
     val repeats = pads.groupingBy { it.name }.eachCount()
     val labels = pads.map { if ((repeats[it.name] ?: 0) > 1) "${it.name} · ${it.id}" else it.name }
     for (player in 0..3) {
@@ -705,7 +705,7 @@ private fun PlayerRows(
         val current = when {
             key.isEmpty() && player == 0 -> auto
             key.isEmpty() -> none
-            index < 0 -> key   // 那只手柄现在没接着：还是记着它（插回来还是这个玩家）
+            index < 0 -> key   // That controller is currently disconnected: still remember it (when it is reconnected, it belongs to the same player)
             else -> labels[index]
         }
         OptionRow(Icons.Filled.SportsEsports, stringResource(R.string.drawer_player_n, player + 1),
@@ -720,13 +720,13 @@ private fun PlayerRows(
 }
 
 /**
- * 金手指页：总开关、这个游戏的金手指，以及把它们弄到手的那一行。
+ * Cheats page: master switch, this game's cheats, and the row for obtaining them.
  *
- * 总开关关着的时候宿主不加载也不执行任何金手指（这一页不列条目）；打开后每条一个开关。
- * 不能跑的那条（要改游戏的代码）开关是灰的，小字写着原因。
+ * When the master switch is off, the host neither loads nor executes any cheats (this page lists no entries); when it is on, each entry has a switch.
+ * An entry that cannot run (it requires modifying the game's code) has a disabled switch with the reason in small text.
  *
- * 金手指文件不在 App 里，两条路都有：抽屉里从社区库下载（那一行），或者玩家在设置里导入一个 zip
- * （设置 → 环境 → 金手指）。哪一条都行，提示一直写着（总开关开不开都看得见）。
+ * Cheat files are not in the app; both routes are available: download from the community library in the drawer (that row), or have the player import a zip in settings
+ * (Settings → Environment → Cheats). Either route works, and the hint is always visible (whether the master switch is on or off).
  */
 @Composable
 private fun CheatRows(
@@ -745,18 +745,18 @@ private fun CheatRows(
     GroupLabel(stringResource(R.string.drawer_group_cheats))
     ToggleRow(Icons.Filled.Extension, stringResource(R.string.drawer_cheats_master),
         stringResource(R.string.drawer_cheats_master_hint), master, onChange = onMaster)
-    // 怎么把金手指弄到手：一直写着（总开关关着的时候玩家也得知道去哪儿导入）
+    // How to obtain cheats: always shown (even with the master switch off, the player needs to know where to import them)
     HintRow(stringResource(R.string.drawer_cheats_get_hint))
     if (!master) {
         HintRow(stringResource(R.string.drawer_cheats_off_hint))
         return
     }
     if (!status.canDownload) {
-        // 不知道这个游戏的编号：下不了（这一页只说明没有金手指）
+        // This game's ID is unknown: it cannot be downloaded (this page only explains that there are no cheats)
         HintRow(stringResource(R.string.drawer_cheats_none))
         return
     }
-    // 下载这一行：社区库里按 build 编号放文件（每个 build 一份）
+    // Download row: the community library stores files by build ID (one per build)
     val downloading = status.download == CheatDownload.DOWNLOADING
     val title = when {
         downloading -> stringResource(R.string.drawer_cheats_downloading)
@@ -774,7 +774,7 @@ private fun CheatRows(
     }
     ActionRow(Icons.Filled.Download, title, hint, enabled = !downloading) { onDownload() }
     if (cheats.isEmpty()) {
-        // 文件在，但没有条目（或者还没下）：下好了才有东西列
+        // The file is present but has no entries (or has not been downloaded yet): there is nothing to list until the download finishes
         if (status.downloaded) HintRow(stringResource(R.string.drawer_cheats_none))
         return
     }
@@ -789,9 +789,9 @@ private fun CheatRows(
 }
 
 /**
- * 音频页：游戏的声音走哪个设备（蓝牙耳机、USB 声卡……）。
- * 宿主那边换过去即刻出声（共享的音频后端把在播的流停掉、在新设备上重启），不用重启游戏。
- * 老宿主没有这个入口（老包），这一页给一句话说明，别留一个空页。
+ * Audio page: which device the game's sound goes to (Bluetooth headphones, USB audio interfaces, ...).
+ * The host switch takes effect immediately (the shared audio backend stops the active stream and restarts it on the new device), with no game restart.
+ * Old hosts lack this entry point (old packages); show an explanation on this page rather than leaving it empty.
  */
 @Composable
 private fun AudioRows(supported: Boolean, current: Int, devices: List<AudioOutput>, onPick: (Int) -> Unit) {
@@ -804,8 +804,8 @@ private fun AudioRows(supported: Boolean, current: Int, devices: List<AudioOutpu
 }
 
 /**
- * 声音输出这一行：第一个是「跟随系统」，后面是系统现在有的设备（蓝牙用自己的产品名）。
- * 下拉比别的行宽一点：设备的名字有长有短（蓝牙耳机的名字是系统给的）。
+ * Sound output row: first is "Follow system," followed by the devices currently available to the system (Bluetooth uses its product name).
+ * The dropdown is wider than other rows: device names vary in length (Bluetooth headset names are supplied by the system).
  */
 @Composable
 private fun AudioRow(current: Int, devices: List<AudioOutput>, onPick: (Int) -> Unit) {
@@ -818,7 +818,7 @@ private fun AudioRow(current: Int, devices: List<AudioOutput>, onPick: (Int) -> 
     }
 }
 
-/** 设备的词：跟随系统 + 每个设备的说法（外接设备带自己的名字） */
+/** Device labels: Follow system + a label for each device (external devices use their own names) */
 @Composable
 private fun audioLabels(devices: List<AudioOutput>): List<String> {
     val follow = stringResource(R.string.drawer_audio_follow)
@@ -836,7 +836,7 @@ private fun audioLabels(devices: List<AudioOutput>): List<String> {
     }
 }
 
-/** 手柄浓淡：标题行带当前值，滑杆占一整行（与上面那些行一样从文字列开始） */
+/** Controller opacity: the title row shows the current value, and the slider occupies a full row (starting at the text column, like the rows above) */
 @Composable
 private fun OpacityRow(opacity: Int, onChange: (Int) -> Unit) {
     Column {
@@ -859,14 +859,14 @@ private fun pushGen(settings: FrameGenSettings, knobs: FrameGenKnobs) {
     Native.frameGenSet(knobs.on, knobs.mult, knobs.target, knobs.flow)
 }
 
-/** 帧生成组：开关、状态、倍率、目标帧率、光流质量（即改即生效） */
+/** Frame generation group: switch, status, multiplier, target frame rate, and optical flow quality (changes take effect immediately) */
 @Composable
 private fun FrameGenRows(settings: FrameGenSettings, status: String) {
     var knobs by remember { mutableStateOf(settings.load()) }
     val state = status.substringBefore(' ').toIntOrNull() ?: -1
     val reason = status.substringAfter(' ', "")
     val ctx = LocalContext.current
-    // 没有 Lossless.dll 就根本跑不起来：别让玩家对着一个用不了的开关和一堆用不上的选项发呆
+    // Without Lossless.dll nothing can run: do not leave the player staring at an unusable switch and a set of irrelevant options
     val dllReady = remember { LosslessDll.ensure(ctx) != null }
 
     GroupLabel(stringResource(R.string.drawer_tab_framegen))
@@ -877,7 +877,7 @@ private fun FrameGenRows(settings: FrameGenSettings, status: String) {
         Text(stringResource(R.string.drawer_no_dll), style = MaterialTheme.typography.bodySmall, color = NxPalette.Danger)
         return
     }
-    // 状态行：宿主的判定是唯一真源（设备能力、DLL、显示节奏都在它那边）
+    // Status row: the host's determination is the sole source of truth (device capabilities, DLLs, and display timing all come from it)
     Text(
         when (state) {
             1 -> stringResource(R.string.drawer_generating)
@@ -890,7 +890,7 @@ private fun FrameGenRows(settings: FrameGenSettings, status: String) {
         color = when (state) { 1 -> NxPalette.Ready; 2 -> NxPalette.Building; -1 -> NxPalette.Danger; else -> MaterialTheme.colorScheme.onSurfaceVariant },
     )
     if (state >= 0) {
-        // 选项的词先取好：回调里不能取词
+        // Resolve option labels in advance: they cannot be resolved inside the callback
         val targets = targetLabels()
         val auto = stringResource(R.string.drawer_auto)
         OptionRow(Icons.Filled.Layers, stringResource(R.string.drawer_multiplier), listOf("2x", "3x", "4x"), "${knobs.mult}x") { name ->
@@ -906,7 +906,7 @@ private fun FrameGenRows(settings: FrameGenSettings, status: String) {
     }
 }
 
-/** 性能 HUD 的字段：chips 的两行（每行四个） */
+/** Performance HUD fields: two rows of chips (four per row) */
 private val HUD_FIELD_ROWS = listOf(
     listOf(
         HudField.FPS to R.string.hud_field_fps,
@@ -938,7 +938,7 @@ internal fun OptionRow(icon: ImageVector, label: String, options: List<String>, 
     var open by remember { mutableStateOf(false) }
     DrawerRow(icon, label) {
         Box {
-            // 与库页的字段同一做法：按钮定宽，箭头钉在右端，几行的箭头排成一列
+            // Same approach as the library page's fields: fixed-width buttons, arrows pinned to the right, with the arrows forming a column across rows
             QuietButton(current, onClick = { open = !open },
                 modifier = Modifier.width(width),
                 trailing = { Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.size(18.dp)) })

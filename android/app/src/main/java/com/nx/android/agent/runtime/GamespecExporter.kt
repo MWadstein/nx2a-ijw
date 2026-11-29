@@ -12,9 +12,9 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * 导出一局的攻关档案：在环境里跑打包器，把 zip 放进下载目录。
+ * Export a playthrough archive: run the packager in the environment and put the zip in the downloads directory.
  *
- * 档案本身不动——导出是快照，导出完了还能继续往里记。玩家拿去提 issue 用的是这个包。
+ * The archive itself is left untouched—an export is a snapshot, and logging can continue afterward. This is the package players use when reporting issues.
  */
 @Singleton
 class GamespecExporter @Inject constructor(
@@ -23,9 +23,9 @@ class GamespecExporter @Inject constructor(
 ) {
 
     /**
-     * 打包一局的档案。
+     * Package a playthrough archive.
      *
-     * @return 成功时是下载目录里那份 zip；失败时是失败的原因（一句话，给玩家看的）
+     * @return the zip in the downloads directory on success; on failure, the reason in one sentence for the player
      */
     suspend fun export(context: Context, titleId: String): Result<File> {
         if (titleId.isBlank()) return Result.failure(IllegalArgumentException("no title id"))
@@ -43,7 +43,7 @@ class GamespecExporter @Inject constructor(
         }.getOrElse { it.message ?: "the export failed" }
         if (failure != null) return Result.failure(IllegalStateException(failure))
 
-        // 分享出去的与下载目录里的是同一份：玩家在文件管理器里也能找到
+        // The shared file is the same as the one in the downloads directory: players can also find it in a file manager.
         val dir = File(SaveShare.packagesDir(context), "gamespec")
         val target = File(dir, "$titleId-gamespec.zip")
         runCatching {
@@ -55,23 +55,23 @@ class GamespecExporter @Inject constructor(
 
     companion object {
         /**
-         * 提 issue 的页面：玩家拿着导出的包去那里说问题。
+         * Issue-reporting page: players use the exported package there to describe the problem.
          *
-         * 直接落在「Case file」那个模板上：包、机型、版本、附件都在表单里，玩家不用自己挑模板。
+         * Go straight to the "Case file" template: package, device, version, and attachments are all in the form, so players do not need to choose a template themselves.
          */
         const val ISSUE_URL = "${UpdateVersion.REPO_URL}/issues/new?template=case_file.yml"
     }
 }
 
 /**
- * 打开提 issue 的页面：导出成功之后把玩家送到那儿，包他自己在表单里附上。
+ * Open the issue-reporting page: after a successful export, send the player there to attach the package in the form.
  *
- * 没有浏览器就安静地过去——App 里没有别的路可以走到那里。
+ * If there is no browser, fail quietly—there is no other way to reach it from the app.
  */
 fun openGamespecIssue(context: Context) {
     try {
         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(GamespecExporter.ISSUE_URL)))
     } catch (e: Exception) {
-        // 没有浏览器：App 里没有别的路可以走到那里，安静地过去
+        // No browser: there is no other way to reach it from the app, so fail quietly.
     }
 }

@@ -61,10 +61,10 @@ class Env @Inject constructor(@ApplicationContext private val ctx: Context, priv
     /** The engine's folder inside the assistant's: the player installs it there, the rebuild leaves it alone. */
     val agentRuntime = paths.agentRuntime
 
-    /** 移植产出的数据包：移植器写在这里（NX2A_WORK 的旁边），游戏库也只在这里找包 */
+    /** Data package produced by porting: the porting tool writes it here (beside NX2A_WORK), and the library only looks for packages here */
     val ports = paths.ports
 
-    /** 移植的工作区（NX2A_WORK）：解包、重写、着色器都在这里，一个游戏一个子目录 */
+    /** Porting workspace (NX2A_WORK): unpacking, rewriting, and shaders all happen here, with one subdirectory per game */
     val work = paths.work
 
     val loader = File(rootfs, "usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1")

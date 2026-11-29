@@ -3,7 +3,7 @@ package com.nx.android.data
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** 金手指的总开关与启动时给宿主的那一行 */
+/** The cheats master switch and the line handed to the host at launch */
 class CheatSettingsTest {
 
     @Test

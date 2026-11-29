@@ -1454,8 +1454,8 @@ class Port:
                 target = Path(runtimes) / self.g.id.lower()
 
                 def copy_into(src, name):
-                    # 拷贝语义（原子写）：宿主、钩子与驱动在构建树/工具树里还有正本，
-                    # 移走会让之后的移植与重建找不到它们。
+                    # Copy semantics (atomic write): the host, hooks, and drivers still have their authoritative copies in the build/tool trees,
+                    # so moving them would make later ports and rebuilds unable to find them.
                     target.mkdir(parents=True, exist_ok=True)
                     pending = target / (name + '.part')
                     with src.open('rb') as f, pending.open('wb') as dst:
@@ -1475,9 +1475,9 @@ class Port:
                 files[host] = self.so
                 for d in self.loader_libs(): files[f'drivers/{d.name}'] = d
                 drivers = sorted({f'drivers/{d.name}' for d in self.loader_libs()})
-            # 档案随包走：构建这份宿主实际用的**整个档案目录**（实验性是派生/扩容后的副本，含
-            # shader_map 等数据表——指纹按目录整体计算，缺文件会让重建误判漂移）写进包内
-            # profile/<title ID>/，重建运行库时它是第一候选——导出、导入与 PC 的包因此自给自足。
+            # The profile travels with the package: write the **entire profile directory actually used to build this host** (experimental profiles are derived/expanded copies containing
+            # data tables such as shader_map—the fingerprint is computed over the whole directory, so missing files would cause rebuilds to misjudge drift) into
+            # profile/<title ID>/ inside the package, where it is the first candidate when rebuilding the runtime—making exported, imported, and PC packages self-contained.
             for src in sorted(self.g.dir.iterdir()):
                 if src.is_file():
                     files[f'profile/{self.g.id}/{src.name}'] = src

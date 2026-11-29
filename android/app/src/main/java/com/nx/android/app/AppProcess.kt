@@ -7,16 +7,17 @@ import android.os.Build
 
 internal object AppProcess {
     /**
-     * 这个 App 进程起来的那一刻。
+     * The moment this app process started.
      *
-     * 比它还老的东西是上一个进程留下的：那个进程死的时候，它正在写的东西就停在那一刻。
-     * 子代理的 transcript 就是这样——App 被杀掉时正在跑的那一次，永远不会再写一行，
-     * 也不会有记录收尾（记录是引擎跑完时写的）。
+     * Anything older than this was left by the previous process: when that process died, whatever it was
+     * writing stopped at that moment. Subagent transcripts are like that — a run that was in progress when
+     * the app was killed never writes another line, and never gets a closing record (records are written when
+     * the engine finishes).
      */
     @Volatile var startedAt: Long = System.currentTimeMillis()
         private set
 
-    /** App 起来了：这一刻就是「这个进程从哪儿开始算」。 */
+    /** The app has started: this moment is "where this process starts counting from". */
     fun markStarted() {
         startedAt = System.currentTimeMillis()
     }

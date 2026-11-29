@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 藏起来的控件：名单按游戏各记一份，存的是控件的名字 */
+/** Hidden controls: the list is stored per game and contains control names. */
 class PadHiddenTest {
 
     @Test

@@ -84,11 +84,11 @@ class GameLibraryRepositoryImpl @Inject constructor(
     override fun portsDirs(): List<File> = listOf(paths.ports) + StorageVolumes.removablePortsDirs(context).map { it.second }
 
     /**
-     * 库里每个游戏的占用来源：工作区与它的数据包。
+     * Storage usage sources for each game in the library: its workspace and data package.
      *
-     * 占用统计照着这个清单去量（见 `appstate/StorageUsageState.kt`）：一项 = 一个游戏，
-     * 项里若干段 = 若干目录（工作区 / 数据包）。每个卷上可能各有一份数据包，够不着的
-     * 那份（卡不在）标成「够不着」，不当成 0。
+     * Usage statistics measure according to this list (see `appstate/StorageUsageState.kt`): one item = one game,
+     * and several segments within an item = several directories (workspace / data package). Each volume may have its own package copy; an unreachable
+     * copy (card absent) is marked "unreachable," not treated as 0.
      */
     @Synchronized
     override fun usageItems(games: List<GameEntry>): List<StorageUsage.Item> {
@@ -110,7 +110,7 @@ class GameLibraryRepositoryImpl @Inject constructor(
             for (p in unreachablePacks(e)) {
                 parts += StorageUsage.Part(StorageUsage.Role.PACK, p.absolutePath, state = StorageUsage.State.UNKNOWN)
             }
-            // 导入的包：文件在 App 之外（玩家自己挑的目录），App 不拥有那些字节，也不去量它
+            // Imported package: the files are outside the app (in a player-selected directory); the app does not own those bytes and does not measure them
             if (e.isImported && e.imported != null) {
                 parts += StorageUsage.Part(StorageUsage.Role.OUTSIDE, e.imported.path, state = StorageUsage.State.UNKNOWN)
             }
@@ -118,12 +118,12 @@ class GameLibraryRepositoryImpl @Inject constructor(
                 id = e.key,
                 name = e.label,
                 icon = e.pack?.icon?.absolutePath.orEmpty(),
-                // 快照要是不变的值：这里给一份拷贝，别把还在拼的列表挂出去
+                // A snapshot is an immutable value: provide a copy here instead of exposing the list while it is still being assembled
                 parts = parts.toList(),
             )
         }
 
-        // 兜底：占了地方却不对应库里任何游戏的东西（认不出是哪个游戏的工作区）。它们没人管，数字也该有人报。
+        // Fallback: things that take up space but correspond to no game in the library (workspaces whose game cannot be identified). No one manages them, but their size should still be reported.
         val orphans = ArrayList<StorageUsage.Part>()
         for (d in portsDirs()) {
             for (p in d.listFiles() ?: emptyArray()) {
@@ -155,7 +155,7 @@ class GameLibraryRepositoryImpl @Inject constructor(
         games.firstOrNull { it.sourcePath == source.absolutePath }?.pack?.pack?.parentFile
 
     override fun packsOf(entry: GameEntry): List<File> {
-        // 导入的包不在 App 自己的目录里：它不在这些卷上（它的位置是玩家挑的那个文件夹）
+        // Imported packages are outside the app's own directories: they are not on these volumes (their location is the folder selected by the player)
         if (entry.isImported) return emptyList()
         val packs = ArrayList<File>()
         for (dir in portsDirs()) {
@@ -170,7 +170,7 @@ class GameLibraryRepositoryImpl @Inject constructor(
 
     @Synchronized
     override fun unreachablePacks(entry: GameEntry): List<File> {
-        // 导入的包够不着就是够不着（卡不在）：它不在这份记忆里
+        // If an imported package is unreachable, it is unreachable (the card is absent): it is not in the path cache
         if (entry.isImported) return emptyList()
         val path = packPaths[entry.titleId] ?: return emptyList()
         val pack = File(path)
@@ -213,10 +213,10 @@ class GameLibraryRepositoryImpl @Inject constructor(
     }
 
     /**
-     * 登记一个导入的文件夹：路径就是它的身份。
+     * Register an imported folder: its path is its identity.
      *
-     * 同一个文件夹不登记两次（它已经在库里了）；游戏的数据一个字节都不动，只是把 DLC 与系统
-     * 数据的行指到它现在的位置。
+     * Do not register the same folder twice (it is already in the library); not a byte of game data is changed—only the DLC and system
+     * data rows are pointed to its current location.
      */
     @Synchronized
     override fun registerImported(dir: File, validation: PortablePack.Validation): PortablePack.Imported? {
@@ -229,7 +229,7 @@ class GameLibraryRepositoryImpl @Inject constructor(
         return record
     }
 
-    /** 忘掉一个导入的文件夹：文件留在原地（那是玩家的文件）。 */
+    /** Forget an imported folder: leave the files in place (they belong to the player). */
     @Synchronized
     override fun forgetImported(path: String) {
         if (imported.remove(path) != null) saveImported()
@@ -239,12 +239,12 @@ class GameLibraryRepositoryImpl @Inject constructor(
     override fun importedPacks(): List<PortablePack.Imported> = imported.values.toList()
 
     /**
-     * 导出一个完成的移植：一个文件夹（数据包 + 散装的游戏文件）。
+     * Export a completed port: one folder (data package + loose game files).
      *
-     * 导出不动 App 里的任何东西：游戏照常能玩。
+     * Exporting changes nothing in the app: the game remains playable.
      *
-     * 这里不加锁：导出要拷十几 GB，锁住这段时间会把扫库与存储统计一起堵住。它只读参数里的包，
-     * 不碰这份记忆。
+     * No lock is held here: exporting copies tens of GB, and holding a lock for that long would block library scans and storage statistics together. It only reads the package from the parameters,
+     * not this state.
      */
     override fun exportPack(entry: GameEntry, targetDir: File,
                             onProgress: (PortablePack.Progress) -> Unit): PortablePack.Result {
@@ -291,9 +291,9 @@ class GameLibraryRepositoryImpl @Inject constructor(
     }
 
     /**
-     * 登记过的导入文件夹：路径 → 它是什么游戏。
+     * Registered imported folders: path → the game it contains.
      *
-     * 记着游戏的名字与 title ID 是为了文件夹够不着的时候（卡没插）卡还在库里。
+     * Remembering the game's name and title ID keeps its card in the library while the folder is unreachable (card not inserted).
      */
     private fun readImported(): LinkedHashMap<String, PortablePack.Imported> {
         val out = LinkedHashMap<String, PortablePack.Imported>()

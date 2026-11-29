@@ -12,7 +12,7 @@ interface GameLibraryRepository {
     fun internalPortsDir(): File
     fun workRoot(): File
     fun existingWorkspace(titleId: String): File?
-    /** 统一目录里这个游戏的运行库文件夹（runtimes/<title ID 小写>）：删游戏时一并清理 */
+    /** Runtime folder for this game in the shared directory (runtimes/<lowercase title ID>): cleaned up when the game is deleted. */
     fun runtimeDir(titleId: String): File
     fun partialPacks(): List<File>
     fun usageItems(games: List<GameEntry>): List<StorageUsage.Item>
@@ -27,12 +27,12 @@ interface GameLibraryRepository {
     fun noteDone(source: String, pack: String): String?
     fun forget(titleId: String)
 
-    /** 导入的包：登记一个文件夹（路径就是它的身份），返回登记好的那条 */
+    /** Imported package: register a folder (its path is its identity) and return the registered entry. */
     fun registerImported(dir: File, validation: PortablePack.Validation): PortablePack.Imported?
-    /** 导入的包：忘掉一个文件夹（文件留在原地） */
+    /** Imported package: forget a folder (files remain in place). */
     fun forgetImported(path: String)
-    /** 导入的包：登记过的文件夹 */
+    /** Imported package: registered folders. */
     fun importedPacks(): List<PortablePack.Imported>
-    /** 导出一个完成的移植：一个文件夹（数据包 + 散装游戏文件） */
+    /** Export a completed port: one folder (data package + loose game files). */
     fun exportPack(entry: GameEntry, targetDir: File, onProgress: (PortablePack.Progress) -> Unit): PortablePack.Result
 }

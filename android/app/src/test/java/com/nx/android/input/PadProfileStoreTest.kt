@@ -9,7 +9,7 @@ import java.io.File
 import java.nio.file.Files
 
 /**
- * 手柄的档案：每只手柄一份，存在 App 自己的目录里；坏了就当没有（回到出厂映射）。
+ * Pad profiles: one per pad, stored in the app's own directory; a corrupt one is treated as absent (back to the factory mapping).
  */
 class PadProfileStoreTest {
 
@@ -113,16 +113,16 @@ class PadProfileStoreTest {
         val dir = Files.createTempDirectory("nx2a-pad").toFile()
         try {
             val store = store(dir)
-            // 老档案里存过逐键绑定（现在没有逐键改键了）：读得出来，绑定不作数
+            // Old profiles stored per-key bindings (there is no per-key remapping now): they read fine, the bindings just do not count
             val raw = """{"schemaVersion":1,"pads":{"device:x":{"labels":true,
                 "bindings":{"scan:305":"a","nonsense":"a"},
                 "disabled":["scan:314"]}}}"""
             val profiles = store.decode(raw)
             val profile = profiles["device:x"]!!
             assertTrue(profile.labels)
-            assertTrue(profile.layoutConfirmed)   // 老档案选了按印字，视为已经确认过
-            assertFalse(profile.printCoded)   // 老档案没有这一位：按位置上报（那是绝大多数手柄）
-            assertEquals("", profile.name)   // 档案里没写名字就是空的
+            assertTrue(profile.layoutConfirmed)   // An old profile chose by-label, treated as already confirmed
+            assertFalse(profile.printCoded)   // An old profile has no such bit: positional reporting (which is what the vast majority of pads do)
+            assertEquals("", profile.name)   // No name in the profile means empty
         } finally {
             dir.deleteRecursively()
         }

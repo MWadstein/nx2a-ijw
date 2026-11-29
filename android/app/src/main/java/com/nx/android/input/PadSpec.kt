@@ -1,32 +1,32 @@
 package com.nx.android.input
 
 /**
- * 推给宿主的映射表（行式文本，宿主那边读它：nxnative/dm/android/pad_map.h）。
+ * Mapping table sent to the host (line-oriented text, read by the host at nxnative/dm/android/pad_map.h).
  *
- * 宿主没有 JSON 解析器，所以 App 存 JSON、推文本。一只设备一段：
+ * The host has no JSON parser, so the App stores JSON and sends text. One section per device:
  *
  * ```
  * v1
  * dev 3 labels=1 coded=1 dz=0.15 tr=0.55 player=1
  * ```
  *
- * 设备是 Android 的 input device id：宿主按事件的 device 查同一张表，所以同型号的两只手柄各查各的。
- * player 是它当几号玩家：0 是玩家 1（不写也是它），1~3 是玩家 2~4，-1 是闲置（它按了也没人管）。
+ * A device is identified by its Android input device ID: the host looks up the same table using the event's device, so two controllers of the same model are mapped independently.
+ * player is the player number: 0 means player 1 (also the default when omitted), 1~3 mean players 2~4, and -1 means idle (its input is ignored).
  */
 object PadSpec {
 
-    /** 一只设备在宿主那边的那一段。 */
+    /** One device's section on the host side. */
     data class Device(
         val deviceId: Int,
         val labels: Boolean,
-        val printCoded: Boolean = false,  // 它按印字上报（代码名就是印字）：宿主换一张面键表
+        val printCoded: Boolean = false,  // It reports by printed label (the code name is the label): the host switches to a different face-button table.
         val player: Int = 0,
         val calibration: PadCalibration = PadCalibration(),
-        val zTrig: Boolean = false,   // 它的扳机在 Z/RZ（单向）：宿主从这两根轴取 ZL/ZR
-        val rxStick: Boolean = false, // 它的右摇杆在 RX/RY：宿主的右摇杆改吃这两根轴
+        val zTrig: Boolean = false,   // Its triggers are on Z/RZ (unidirectional): the host reads ZL/ZR from these two axes.
+        val rxStick: Boolean = false, // Its right stick is on RX/RY: the host's right stick reads these two axes instead.
     )
 
-    /** 整张表。 */
+    /** The entire table. */
     fun build(devices: List<Device>): String {
         val out = StringBuilder("v1\n")
         for (device in devices) {
@@ -43,7 +43,7 @@ object PadSpec {
         return out.toString()
     }
 
-    /** 小数用宿主读得懂的样子（它用 atof，逗号不行）。 */
+    /** Format decimals in a way the host understands (it uses atof, so commas are not accepted). */
     private fun format(value: Float): String {
         val text = value.toString()
         return if (text.endsWith(".0")) text.dropLast(2) else text

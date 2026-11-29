@@ -1,29 +1,29 @@
 package com.nx.android.game.input
 
 /**
- * 虚拟手柄的按键风格。
+ * Button style for the virtual controller.
  *
- * 自带：数据包自带的主题贴图（游戏专属的那套，或它自己的默认包）。
- * 默认：app 里的默认主题包（ergo，淡蓝半透明那副——实验性移植与没有专属主题的游戏就是它）。
+ * Bundled: theme texture bundled with the data package (the game-specific set, or its own default package).
+ * Default: the app's default theme package (ergo, the light-blue translucent one—used for experimental ports and games without a dedicated theme).
  *
- * 风格只改「画什么」，不改「在哪、多大、命中哪」——命中判定来自宿主给的布局，与贴图无关，
- * 所以换风格不动任何输入语义。
+ * The style only changes "what is drawn," not "where it is, how big it is, or what it hits"—hit detection comes from the host-provided layout and is independent of the texture,
+ * so changing the style does not alter input semantics.
  */
 enum class PadStyle(val key: String) {
-    /** 数据包自带的主题贴图 */
+    /** Theme texture bundled with the data package */
     PACK("pack"),
-    /** app 里的默认主题包（ergo） */
+    /** Default theme package in the app (ergo) */
     DEFAULT("default");
 
     companion object {
-        /** 偏好键的前缀，后面接 title ID（每个游戏各记一份） */
+        /** Preference key prefix followed by the title ID (stored separately for each game) */
         const val KEY_PREFIX = "pad.style"
 
-        /** 按游戏的偏好键：同一个游戏记得自己选过的风格 */
+        /** Per-game preference key: the same game remembers its selected style */
         fun key(titleId: String?): String =
             if (titleId.isNullOrEmpty()) KEY_PREFIX else "$KEY_PREFIX.$titleId"
 
-        /** 偏好里存的值 → 风格；认不出来的（没存过、坏数据）回落到自带 */
+        /** Value stored in preferences → style; unrecognized values (unset or corrupt) fall back to bundled */
         fun of(value: String?): PadStyle = entries.firstOrNull { it.key == value } ?: PACK
     }
 }

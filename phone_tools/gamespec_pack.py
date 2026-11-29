@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""把一局的攻关档案导成一个交给上游的 zip。
+"""Export a game's walkthrough notes as a zip for upstream.
 
-    python3 $NX2A_REPO/tools/gamespec_pack.py --game <title ID>            # 打那局的档案
+    python3 $NX2A_REPO/tools/gamespec_pack.py --game <title ID>            # Package that game's notes
     python3 $NX2A_REPO/tools/gamespec_pack.py --game <title ID> --out <zip>
 
-包里是那局的攻关文档（spec.md）、改过的文件（files/，按它们在工具树里的相对路径）与清单（fix.md）。
-改动前的原件（orig/，同样的相对路径）在包里时，还多一份 diff.patch：那是从原件到改后文件的
-unified diff，上游 `git apply` 直接就能打。导出的是快照：档案本身不动，导出完了还能继续往里记。
+The package contains the game's walkthrough documentation (spec.md), modified files (files/, using their relative paths in the tool tree), and a manifest (fix.md).
+If the originals before modification (orig/, with the same relative paths) are included, the package also contains diff.patch: a
+unified diff from the originals to the modified files that upstream can apply directly with `git apply`. The export is a snapshot: the notes themselves are unchanged, and more can still be added after export.
 
-一条红线守着这个包：游戏文件与密钥不进包。清单里写了游戏文件、密钥或者工具树之外的路径，
-这个包就不打——并说清是哪一项被拒。
+One hard rule governs this package: game files and keys are not included. If the manifest lists game files, keys, or paths outside the tool tree,
+the package is not created—and the rejected item is identified.
 """
 import argparse
 import difflib
@@ -24,23 +24,23 @@ from nx2a_common import add_json, emit, fail, home, size_text  # noqa: E402
 SPEC = 'spec.md'
 MANIFEST = 'fix.md'
 FILES = 'files'
-# 改动前的原件：diff 从这里来（没有原件就只带整份文件，上游自己比）
+# Originals before modification: the diff comes from these (without originals, include only the full files and let upstream compare them)
 ORIG = 'orig'
-# 包里那份 diff：原件 → 改后文件
+# The diff in the package: original → modified file
 PATCH = 'diff.patch'
 
-# 游戏文件与密钥：这些名字的东西不进包（仓库的红线：游戏文件与 prod.keys 不进包、不进聊天）。
+# Game files and keys: nothing with these names goes into the package (repository red line: game files and prod.keys go into neither the package nor chat)
 FORBIDDEN_NAMES = ('prod.keys', '.keys')
 FORBIDDEN_SUFFIXES = ('.nsp', '.nsz', '.xci', '.xcz', '.nca', '.nso')
 
 
 def gamespec_dir(game):
-    """那局的档案文件夹：玩家 nx2android 文件夹下的 gamespec/<title ID>/。"""
+    """That game's notes folder: gamespec/<title ID>/ under the player's nx2android folder."""
     return home() / 'gamespec' / game
 
 
 def refuse_reason(path):
-    """这一项为什么不能进包；None 表示它没问题。"""
+    """Why this item cannot go into the package; None means it is valid."""
     if not path or path.strip() == '':
         return '清单里有一行是空的'
     if path.startswith('/') or (len(path) > 1 and path[1] == ':'):
@@ -60,7 +60,7 @@ def refuse_reason(path):
 
 
 def read_manifest(manifest):
-    """清单里的那些相对路径（空行与注释不算）。"""
+    """Relative paths listed in the manifest (excluding blank lines and comments)."""
     if not manifest.is_file():
         fail(f'这局没有 {MANIFEST}：没有改过文件就没有清单')
     out = []
@@ -73,7 +73,7 @@ def read_manifest(manifest):
 
 
 def collect(case, paths):
-    """包里要收的文件（相对路径 -> 档案里的那份），清单与 files/ 对不上的当场拒。"""
+    """Files to include in the package (relative path -> the copy in the notes folder); reject immediately if the manifest and files/ do not match."""
     files = {}
     for path in paths:
         bad = refuse_reason(path)
@@ -87,7 +87,7 @@ def collect(case, paths):
 
 
 def collect_originals(case, paths):
-    """改动前的原件（相对路径 -> 档案里的那份）：有原件的才有 diff。"""
+    """Originals before modification (relative path -> the copy in the notes folder): only files with originals get a diff."""
     out = {}
     for path in paths:
         source = case / ORIG / path
@@ -97,14 +97,14 @@ def collect_originals(case, paths):
 
 
 def diff_text(path, before, after):
-    """原件 → 改后文件的 unified diff（a/ b/ 前缀，上游 git apply 直接能用）。"""
+    """Unified diff from the original to the modified file (a/ b/ prefixes, directly usable by upstream `git apply`)."""
     old = before.read_text(encoding='utf-8', errors='replace').splitlines(keepends=True)
     new = after.read_text(encoding='utf-8', errors='replace').splitlines(keepends=True)
     return ''.join(difflib.unified_diff(old, new, fromfile=f'a/{path}', tofile=f'b/{path}'))
 
 
 def patch_text(originals, files):
-    """包里那份 patch 的正文：每个有原件的文件一段；改过头的才有内容。"""
+    """Body of the patch in the package: one section per file with an original; only changed files have content."""
     chunks = []
     diffed = []
     for path in sorted(originals):
@@ -116,7 +116,7 @@ def patch_text(originals, files):
 
 
 def pack(case, out, paths, files, originals, patch):
-    """打成 zip：攻关文档、清单、改过的文件（保持它们在工具树里的相对路径），有原件的还带 diff。"""
+    """Build the zip: walkthrough documentation, manifest, and modified files (preserving their relative paths in the tool tree), plus diffs for files with originals."""
     out.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as zf:
         for name in (SPEC, MANIFEST):
@@ -125,7 +125,7 @@ def pack(case, out, paths, files, originals, patch):
                 zf.write(source, name)
         for path, source in sorted(files.items()):
             zf.write(source, f'{FILES}/{path}')
-        # 原件也进包：diff 是从它来的，上游想自己看原始文件时也在手边
+        # Include the originals too: the diff is derived from them, and they are available if upstream wants to inspect the raw files
         for path, source in sorted(originals.items()):
             zf.write(source, f'{ORIG}/{path}')
         if patch:

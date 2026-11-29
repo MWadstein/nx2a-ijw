@@ -8,7 +8,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 固件包的解包：目录被摊平（移植器只扫一层），路径穿越的条目无处可去 */
+/** Unpacking a firmware package: directories are flattened (the porter scans only one level), and path-traversal entries have nowhere to go */
 class FirmwareUnpackTest {
 
     private fun zip(entries: Map<String, String>, dir: File): File {

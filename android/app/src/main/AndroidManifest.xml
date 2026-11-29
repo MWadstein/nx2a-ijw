@@ -74,9 +74,10 @@
 
         <!-- The player: one game at a time, in a process of its own — a crash (or the game's own exit, which
              ends the process) takes the game down, not the app or a port that is running.
-             游戏是独立进程 + 全系统单实例（singleTask、与库页同一个任务）：退出或崩溃后露出底下的库页，
-             最近任务里仍是单卡。所有启动 intent 都路由到这一个实例（onNewIntent）；配置变化都在本页处理
-             （重建的页面接管在跑的游戏的窗口，不重启游戏）。 -->
+             Games run in a separate process with a single system-wide instance (singleTask, in the same task as the library page):
+             after an exit or crash, the library page underneath is revealed, and recent apps still shows a single card.
+             All launch intents are routed to this one instance (onNewIntent); configuration changes are handled on this page
+             (the recreated page takes over the running game's window without restarting the game). -->
         <activity
             android:name=".game.GameActivity"
             android:process=":play"

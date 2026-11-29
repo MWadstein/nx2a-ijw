@@ -12,13 +12,13 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** 一个可以拿到的驱动：叫什么、在哪儿、给哪一家的 GPU */
+/** A driver that can be obtained: its name, location, and the GPU vendor it is for. */
 /**
- * App 能拿到的驱动：Adreno-Tools-Drivers 的 release v39 的三个构建，加上 Turnip 710 的两个构建
- * （通用版与专为 Switch 模拟器调优的版本），各自有固定的地址。
+ * Drivers available to the App: three builds from Adreno-Tools-Drivers release v39, plus two Turnip 710 builds
+ * (a generic build and one tuned specifically for Switch emulators), each with a fixed URL.
  *
- * 不去问 GitHub「最近有什么」：未认证的 API 每个地址每小时只给 60 次，手机在同一个出口地址后面，
- * 列表页常常打不开；固定的地址不会。版本要更新，就换一个地址。
+ * Do not ask GitHub "what is recent": the unauthenticated API allows only 60 requests per URL per hour, and phones sharing the same egress address often
+ * cannot load the listing page; fixed URLs do not have that problem. To update a version, change its URL.
  */
 object DriverCatalog {
 
@@ -39,12 +39,12 @@ object DriverCatalog {
             DriverNote.GPU_7XX_ONE_UI, BASE + "Turnip_v27.0.0-R2-Oneui.zip"),
     )
 
-    /** 内置的那个（assets 里，不用网络） */
+    /** The built-in driver (in assets; no network required). */
     val SHIPPED = RELEASES.first { it.file == "Turnip_Gen8_V39.zip" }
 
     /**
-     * 下载一个驱动并装好。进度从 0 到 1。下载写进 cache 里的 .part 文件，装好了才算数——
-     * 装坏了不会在 App 的目录里留下半个驱动。
+     * Download and install a driver. Progress ranges from 0 to 1. The download goes into a .part file in the cache, and it counts only once installed—
+     * a failed installation will not leave half a driver in the App's directory.
      */
     suspend fun download(context: Context, release: DriverRelease, onProgress: (Float) -> Unit,
                          abis: Array<String> = emptyArray()): Result<Driver> =

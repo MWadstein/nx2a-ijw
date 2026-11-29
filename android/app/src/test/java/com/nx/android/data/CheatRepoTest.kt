@@ -14,11 +14,11 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 /**
- * 金手指文件：两条路都验。
+ * Cheat files: test both paths.
  *
- * 下载：从社区库（switch-cheats-db）按 build 编号挑出来，拼成 Atmosphère 格式的文本；第二个库（MyNXCheats）
- * 的文件树与路径；分辨率类的过滤；下载的几种结局。
- * 导入：玩家自己挑的 zip（社区的几种布局）解到 App 的目录里。
+ * Download: select an entry by build number from the community repository (switch-cheats-db), assemble Atmosphère-format text; test the second repository's (MyNXCheats)
+ * file tree and paths, resolution filtering, and the possible download outcomes.
+ * Import: extract a zip selected by the player (with several community layouts) into the App's directory.
  */
 class CheatRepoTest {
 
@@ -120,7 +120,7 @@ class CheatRepoTest {
         toggles.writeText("Inf HP\n")
         assertTrue(CheatRepo.clearToggles(dir, "df3766a2bb651a3e"))
         assertFalse(toggles.exists())
-        // 没有开关文件时没什么可清的
+        // With no toggle file there is nothing to clean
         assertFalse(CheatRepo.clearToggles(dir, "df3766a2bb651a3e"))
     }
 
@@ -190,7 +190,7 @@ class CheatRepoTest {
         assertEquals("Item/Misc", entries[0].name)
         assertEquals("1. Disable Autosave", entries[1].name)
         assertTrue("the code stays with its entry", entries[1].text.contains("002D4B40"))
-        // 小节标题（没有代码）也在里面，但宿主的解析器把它当标签，不列给玩家
+        // Section headings (no code) are in there too, but the host's parser treats them as labels and does not list them to players
         assertTrue(entries[0].text.startsWith("[Item/Misc]"))
     }
 

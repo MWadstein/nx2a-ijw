@@ -45,7 +45,7 @@ fun AgentModelPickerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        // 跟模型编辑器一样：平台默认的宽度太窄，装不下这份清单
+        // Same as the model editor: the platform default width is too narrow for this list
         modifier = Modifier.padding(horizontal = 16.dp).widthIn(max = 520.dp).fillMaxWidth(),
         properties = DialogProperties(usePlatformDefaultWidth = false),
         title = { Text(stringResource(R.string.agent_model_pick_title)) },

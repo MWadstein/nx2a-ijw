@@ -5,18 +5,21 @@ import android.hardware.Sensor
 import android.hardware.SensorManager
 
 /**
- * 体感：设备转动带动游戏里的六轴传感器（宿主那边 dm_motion_set，王国之泪的弓就是靠它瞄）。
+ * Motion: rotating the device drives the game's six-axis sensor (the host side is dm_motion_set; the bow in
+ * Tears of the Kingdom aims with it).
  *
- * 两个开关：
- * - 开不开：默认按设备有没有陀螺仪（没有就别开）
- * - 保留甩动方向：用实测的方向，不用宿主生成的波形（宿主那边 DM_MOTION_RAW）
+ * Two switches:
+ * - On or off: defaults to whether the device has a gyroscope (leave it off if not)
+ * - Keep the swing direction: use the measured direction rather than the waveform the host generates (the
+ *   host side is DM_MOTION_RAW)
  *
- * 纯值：env 行在这里组好，JVM 上可测。运行前 env 行交给宿主，运行中抽屉里的开关经 JNI 直达
- * （宿主每 250 ms 重读一次环境变量，所以改了立刻生效，不用重启正在跑的游戏）。
+ * Pure values: the env line is assembled here and testable on the JVM. Before launch the env line is handed to
+ * the host; while running, the drawer switches go straight through JNI (the host re-reads the environment
+ * every 250 ms, so changes take effect immediately without restarting the running game).
  */
 data class MotionKnobs(val on: Boolean, val raw: Boolean) {
 
-    /** 启动时交给宿主的 env 行 */
+    /** Env line handed to the host at launch */
     fun envLines(): Array<String> = arrayOf(
         "DM_MOTION=${if (on) 1 else 0}",
         "DM_MOTION_RAW=${if (raw) 1 else 0}",
@@ -24,9 +27,9 @@ data class MotionKnobs(val on: Boolean, val raw: Boolean) {
 }
 
 /**
- * 体感开关：一个游戏一份（跟抽屉里的其它行一样：帧率档位、帧生成都是每个游戏各一份）。
+ * Motion switch: one per game (like the other drawer rows: frame-rate tier and frame generation are also per game).
  *
- * 默认值按设备有没有陀螺仪定；玩家改过之后以他改的为准。
+ * The default follows whether the device has a gyroscope; once the player changes it, their choice wins.
  */
 class MotionSettings(private val prefs: PrefsStore, private val titleId: String) {
 
@@ -43,7 +46,7 @@ class MotionSettings(private val prefs: PrefsStore, private val titleId: String)
     }
 }
 
-/** 这台设备有没有陀螺仪（体感瞄准要它） */
+/** Whether this device has a gyroscope (motion aiming needs it) */
 fun hasGyroscope(context: Context): Boolean =
     (context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager)
         ?.getDefaultSensor(Sensor.TYPE_GYROSCOPE) != null

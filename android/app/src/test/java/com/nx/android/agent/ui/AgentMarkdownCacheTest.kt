@@ -58,7 +58,7 @@ class AgentMarkdownCacheTest {
         )
         cache.ensureAll(messages, streamingId = 1L)
         withTimeout(10_000) { cache.ready.first { it.containsKey(2L) } }
-        // 正在生成的那条不排版：这一轮结束后再排
+        // Do not lay out the message being generated: lay it out after this turn ends
         assertFalse(cache.ready.value.containsKey(1L))
     }
 
@@ -66,7 +66,7 @@ class AgentMarkdownCacheTest {
     fun `the player's own words are not parsed`() = runBlocking {
         val cache = cache()
         cache.ensureAll(listOf(AgentMessage(7L, AgentRole.USER, "看日志")), streamingId = null)
-        // 用户那侧是原样显示的，不用排版
+        // The user side is shown as-is, no formatting needed
         assertFalse(cache.ready.value.containsKey(7L))
     }
 
@@ -77,16 +77,16 @@ class AgentMarkdownCacheTest {
         cache.ensureAll(listOf(message), streamingId = null)
         withTimeout(10_000) { cache.ready.first { it.containsKey(3L) } }
         val first = cache.ready.value[3L]
-        // 再备一遍：还是那一份，解析不重跑
+        // Prepare again: still the same copy, parsing does not rerun
         cache.ensureAll(listOf(message), streamingId = null)
         assertEquals(first, cache.ready.value[3L])
     }
 
     /**
-     * 换一段对话：旧的 AST 一条都不留。
+     * Switching conversations: no old AST entry is kept.
      *
-     * 消息的 id 是每一段对话自己从头数的——新对话的第 2 条消息会撞上旧对话第 2 条的钥匙，
-     * 于是旧答案被当成新答案渲染。清空之后缓存是空的，新回答自己排版。
+     * Message ids restart from the beginning in each conversation — the new conversation's 2nd message collides with the old conversation's 2nd message's key,
+     * so the old answer gets rendered as the new one. After clearing, the cache is empty and the new answer formats itself.
      */
     @Test
     fun `a new conversation starts with an empty cache`() = runBlocking {
@@ -113,23 +113,23 @@ class AgentMarkdownCacheTest {
     }
 
     /**
-     * 清空前起跑的那次解析，落地时不认：旧对话的答案不许趁乱回来。
+     * A parse that started before the clear is not accepted when it lands: the old conversation's answer must not slip back in.
      */
     @Test
     fun `a parse that lands after the clear does not come back`() = runBlocking {
         val gate = CompletableDeferred<Unit>()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val cache = AgentMarkdownCache(scope) { text ->
-            gate.await()   // 解析卡在这里，等测试放它走
+            gate.await()   // Parsing is stuck here, waiting for the test to let it go
             (parseMarkdown(text) as? State.Success)?.let { PreparsedMarkdownState(it) }
         }
         try {
             cache.ensure(2L, "上一段对话的答案")
-            // 解析已经起了（在等门闩），这时候换对话
+            // Parsing has started (waiting on the latch); switch conversations now
             cache.clear()
             gate.complete(Unit)
 
-            // 给它一点时间落地：落下来的那条不该再出现
+            // Give it a moment to land: the one that lands must not appear again
             delay(500)
             assertTrue(cache.ready.value.isEmpty())
         } finally {

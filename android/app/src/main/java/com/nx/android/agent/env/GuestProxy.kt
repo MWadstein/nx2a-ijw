@@ -87,15 +87,15 @@ class GuestProxy @Inject constructor() {
             val head = readHead(client.getInputStream()) ?: return
             val target = CONNECT_LINE.find(head)?.groupValues?.get(1)
             if (target == null) {
-                // 这里只走 https（CONNECT）：明文的 http 请求不会代理，回一句明确的
-                // 405 好过直接断线——助手能把这句读成人话
+                // Only HTTPS (CONNECT) is supported here: plaintext HTTP requests are not proxied; return a clear
+                // 405 instead of disconnecting outright—the assistant can read that as a human-readable message.
                 writeLine(client.getOutputStream(), "HTTP/1.1 405 Method Not Allowed\r\n\r\n")
                 return
             }
             val host = target.substringBeforeLast(':')
             val port = target.substringAfterLast(':').toIntOrNull() ?: 443
-            // 每个域名都放行：助手要能看上游的 issue、从 GitHub 取文件、查库的文档。
-            // 名字照旧是在这边解析的（guest 自己解析不了），TLS 照旧端到端。
+            // Allow every domain: the assistant needs to view upstream issues, fetch files from GitHub, and look up library documentation.
+            // Names are still resolved here (the guest cannot resolve them itself), and TLS remains end-to-end.
             val up = Socket()
             upstream = up
             up.connect(InetSocketAddress(host, port), 15_000)

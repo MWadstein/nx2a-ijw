@@ -46,9 +46,10 @@ interface SaveRepository {
     suspend fun import(titleId: String, source: SaveSource): Result<Unit>
 
     /**
-     * 删除这个游戏的存档（活存档与设备存档）。
+     * Delete this game's saves (live saves and device saves).
      *
-     * 返回删掉了没有：游戏尚未生成存档时返回 false，界面据此给玩家一句实话。
+     * Return whether anything was deleted: return false if the game has not created saves yet, so
+     * the UI can tell the player honestly.
      */
     suspend fun erase(titleId: String): Result<Boolean>
 }

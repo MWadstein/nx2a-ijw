@@ -23,9 +23,9 @@ data class AgentSubagent(
     val startedAt: Long = 0L,
     val completedAt: Long? = null,
     /**
-     * 这一次运行的标识：同一个 agent 跑第二次就是另一个标识。
+     * Identifier for this run: a second run by the same agent gets a different identifier.
      *
-     * 引擎给的 id 是那个 agent 的，续跑时它不变——界面上要分清「哪一次」，不能只靠它。
+     * The id supplied by the engine belongs to that agent and does not change when it resumes—the UI must distinguish "which run," not rely on it alone.
      */
     val runId: String = "$id#$startedAt",
     /** The sub-agent's own session file: its whole conversation. */
@@ -87,10 +87,10 @@ data class AgentSubagentCall(
 )
 
 /**
- * 切会话之前要不要问玩家一句：当前会话有正在跑的子任务时，要问。
+ * Whether to ask the player before switching sessions: ask if the current session has running subtasks.
  *
- * 子代理跟着会话活——切走会把正在跑的那些掐断（引擎那边不会为它们留下记录）。这个判断
- * 只有一条：有没有还在跑的。
+ * Subagents live with the session—switching away interrupts those that are running (the engine keeps no record of them).
+ * There is only one criterion here: whether anything is still running.
  */
 fun needsConfirmBeforeSwitch(runs: List<AgentSubagent>): Boolean = runs.any { it.running }
 

@@ -3,16 +3,17 @@ package com.nx.android.game
 import org.json.JSONArray
 
 /**
- * 一条金手指（宿主那边的一段程序，改写游戏内存里的一个数值）。
+ * A cheat (a program on the host side that changes one value in the game's memory).
  *
- * 名字来自社区那份 Atmosphère 格式的文件；why 是它不能跑的原因（要改游戏的代码之类），空着就是能跑。
+ * The name comes from the community's Atmosphère-format file; why is the reason it cannot run (for example, it requires
+ * changing the game's code); empty means it can run.
  */
 data class Cheat(val name: String, val on: Boolean, val why: String) {
-    /** 它不能跑（这一版只写数据，不改游戏的代码） */
+    /** It cannot run (this version only writes data; it does not modify the game's code) */
     val broken: Boolean get() = why.isNotEmpty()
 }
 
-/** 宿主给的金手指列表（JSON 数组）：每条 {name, on, why} */
+/** Cheat list supplied by the host (JSON array), with each entry {name, on, why} */
 fun parseCheats(json: String): List<Cheat> {
     if (json.isBlank()) return emptyList()
     return runCatching {
@@ -24,24 +25,24 @@ fun parseCheats(json: String): List<Cheat> {
     }.getOrDefault(emptyList())
 }
 
-/** 从社区库下载到哪一步了 */
+/** How far the download from the community repository has progressed */
 enum class CheatDownload {
-    NONE,        // 还没试过
-    DOWNLOADING, // 正在下
-    DONE,        // 下好了
-    NO_BUILD,    // 社区库里没有这个 build 的文件
-    NO_USABLE,   // 库里有这个 build 的文件，但里面能用的没有（都是分辨率类的）
-    FAILED,      // 下载失败（网络）
+    NONE,        // Not attempted yet
+    DOWNLOADING, // Downloading
+    DONE,        // Downloaded
+    NO_BUILD,    // The community repository has no file for this build
+    NO_USABLE,   // The repository has a file for this build, but none of its entries are usable (they are all resolution-related)
+    FAILED,      // Download failed (network)
 }
 
-/** 金手指页的状态：App 那边这个游戏有什么 */
+/** Cheat-page state: what the app has for this game */
 data class CheatStatus(
-    /** 文件已经在手机上了（下载来的或导入的） */
+    /** The file is already on the phone (downloaded or imported) */
     val downloaded: Boolean = false,
-    /** 下载到哪一步了 */
+    /** Download progress */
     val download: CheatDownload = CheatDownload.NONE,
-    /** 出处：社区库自己写的 */
+    /** Source: from the community repository itself */
     val credit: String = "",
-    /** 能不能下载：得知道这个游戏的 title ID 与它这个 build 的编号 */
+    /** Whether it can be downloaded: the game's title ID and this build's number must be known */
     val canDownload: Boolean = false,
 )

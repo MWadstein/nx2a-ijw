@@ -127,7 +127,7 @@ fun AgentScreen(
     val clipboard = remember(context) {
         context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
     }
-    // 复制：把这条回答的原始 Markdown 放上剪贴板（围栏与缩进都在）
+    // Copy: put this response's raw Markdown on the clipboard (including fences and indentation)
     val onCopy: (AgentMessage) -> Unit = { message ->
         clipboard?.setPrimaryClip(ClipData.newPlainText(copyLabel, copyPayloadOf(message)))
         Toast.makeText(context, copiedWord, Toast.LENGTH_SHORT).show()
@@ -142,10 +142,10 @@ fun AgentScreen(
     LaunchedEffect(Unit) {
         // the models are read again: the settings page may have changed them while this was closed
         conversation.refreshModels()
-        // 历史第一次打开就读：引擎起进程那零点几秒由加载态盖住
+        // Load history on first open: the loading state covers the fraction of a second it takes the engine to start its process
         conversation.ensureHistory()
     }
-    // 消息到了才跟：万一开页时对话还没载入，别把这一跟的机会烧掉
+    // Start auto-following only when messages arrive: if the conversation has not loaded when the page opens, do not waste this chance to start following.
     LaunchedEffect(state.messages) {
         if (!shouldFollowToBottom(open = true, followed = followed, messageCount = state.messages.size)) {
             return@LaunchedEffect
@@ -154,18 +154,18 @@ fun AgentScreen(
         followBottom = true
     }
     FollowBottom(listState, follow = followBottom, onStop = { followBottom = false })
-    // 正文一长就把玩家按回底部——但玩家自己往上拖了就不跟了
+    // As the content grows, keep the player pinned to the bottom—but stop following if the player scrolls up
     val pinned = rememberPinnedToBottom(listState)
-    // 子 Agent 的状态变了也带到底部：它跑完了、又开始续跑——玩家贴着底就该看见
+    // Also scroll to the bottom when a sub-agent's status changes: when it finishes or resumes, the player should see it while pinned to the bottom
     val subagentMark = state.subagents.joinToString(",") { "${it.runId}:${it.status}" }
     LaunchedEffect(state.messages.size, last?.text?.length, last?.tools?.size, subagentMark) {
         if (state.messages.isEmpty()) return@LaunchedEffect
         if (!pinned.value) return@LaunchedEffect
         listState.scrollToBottom()
     }
-    // markdown 提前在后台解析好：条目进屏时高度一次就对，滚动不再等解析
+    // Parse Markdown ahead of time in the background: entries have the correct height as soon as they appear, so scrolling no longer waits for parsing
     val mdStates by conversation.markdownCache.ready.collectAsStateWithLifecycle()
-    // markdown 解析落地会改高度：还贴着底就再按一次底（玩家翻上去了就不动）
+    // Markdown parsing changes the height: if still pinned to the bottom, scroll to the bottom again (do nothing if the player has scrolled up)
     LaunchedEffect(mdStates) {
         if (!pinned.value) return@LaunchedEffect
         listState.scrollToBottom()
@@ -240,7 +240,7 @@ fun AgentScreen(
                 )
             }
         }
-        // 切会话前的二次确认：有子代理在跑时，玩家先看一眼代价
+        // Confirmation before switching sessions: when a subagent is running, let the player consider the cost first
         AgentSwitchConfirmDialog(
             ask = state.switchAsk,
             onConfirm = { conversation.confirmSwitch() },
@@ -252,7 +252,7 @@ fun AgentScreen(
 
 // ---- the top bar -----------------------------------------------------------------------------------------------
 
-/** 对话区的占位：历史在路上（加载态）、引擎没装（引导安装）、空白新会话（欢迎）。 */
+/** Placeholder for the conversation area: history loading, engine not installed (installation prompt), or an empty new session (welcome). */
 @Composable
 internal fun HistoryStatus(
     loading: Boolean,
@@ -479,7 +479,7 @@ private fun UserBubbleText(text: String, interrupted: Boolean = false, onCopy: (
                     .padding(horizontal = 14.dp, vertical = 10.dp),
             )
         }
-        // 页脚：右边是复制（回答那条同一个样式），左边是这一轮断在 App 没了时的标记
+        // Footer: copy on the right (same style as the response), and the interruption marker on the left for when the app disappeared during this turn
         if (interrupted || onCopy != null) {
             Row(
                 Modifier.fillMaxWidth().padding(top = 2.dp),
@@ -523,16 +523,16 @@ private fun AssistantBlock(
     onRunGame: (String) -> Unit = {},
 ) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        // 思考过程：模型自己想的那一段，折起来放在最前面（玩家想看就点开）
+        // Thinking process: the model's own reasoning, collapsed at the top (expand on tap)
         if (message.thinking.isNotBlank()) {
             ThinkingBlock(message.thinking, message.tokens, message.id)
         }
-        // 子 Agent 的运行有自己的卡片：类型、任务、状态——折成一行就看不见了
+        // A sub-agent run has its own card: type, task, status—collapsing it into one line hides them
         val subagentCards = message.tools.filter { it.subagent != null }
         val otherTools = message.tools.filter { it.subagent == null }
         subagentCards.forEach { card ->
             val call = card.subagent
-            // 那一次运行：引擎按调用给的把手对上（续跑那次有自己的运行，不挂上一轮的结果）
+            // That run: the handle supplied by the engine matches the invocation (a resumed invocation has its own run and does not inherit the previous run's results)
             val run = subagentRuns[card.id]
                 ?: subagents.firstOrNull { it.prompt != null && it.prompt == call?.prompt }
             AgentRunCard(
@@ -547,13 +547,13 @@ private fun AssistantBlock(
         }
         if (message.text.isNotEmpty()) {
             if (streaming) {
-                // 正在生成：先按纯文本显示——这一轮结束后才排版成 Markdown（省掉逐字重排）
+                // Generating: display as plain text for now—format as Markdown only after this turn ends (avoids reflowing on every character)
                 Text(
                     message.text,
                     style = MaterialTheme.typography.bodyMedium.copy(color = AgentPalette.Ink),
                 )
             } else if (markdownState != null) {
-                // 已经解析好的：高度一次就对（不然解析完高度再变一次，滚动就跳）
+                // Already parsed: the height is correct the first time (otherwise it changes after parsing and the scroll position jumps)
                 Markdown(
                     markdownState = markdownState,
                     colors = markdownColor(),
@@ -563,7 +563,7 @@ private fun AssistantBlock(
                 Markdown(message.text, typography = agentMarkdownTypography())
             }
         }
-        // 助手自己发的案例状态：那条提示挂在这一条回答的下面（助手没发就没有）
+        // Case status reported by the assistant: the notice goes below this response (absent if the assistant did not report one)
         message.caseStatus?.let { status ->
             CaseStatusCard(
                 status = status,
@@ -571,11 +571,11 @@ private fun AssistantBlock(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        // 子 Agent 跑完的通知：一张卡片，不是那坨 XML
+        // Notification that a sub-agent finished: a card, not that blob of XML
         message.notifications.forEach { notification ->
             AgentNotificationCard(notification)
         }
-        // 这一轮断在 App 没了的时候：标出来（字写了一半的也标）
+        // This turn was cut off when the app disappeared: mark it (even if only half the text was written)
         if (message.pending) {
             Text(
                 stringResource(R.string.agent_interrupted),
@@ -583,7 +583,7 @@ private fun AssistantBlock(
                 color = AgentPalette.Ink2,
             )
         }
-        // 页脚：左边是复制，旁边是这一条回答自己花了多少生成量
+        // Footer: copy on the left, next to how many tokens this response generated
         if (message.text.isNotEmpty()) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 if (onCopy != null) {
@@ -657,12 +657,12 @@ private fun ToolSummary(
                     if (tallies.isNotBlank()) " · $tallies" else "",
                 style = MaterialTheme.typography.labelMedium.copy(
                     fontFamily = FontFamily.Monospace,
-                    // 还在跑的时候那行字深一点：它在动，但不再重复一句「正在干活」
+                    // The status line is darker while it is still running: it is active, but no longer repeats "Working"
                     color = if (live) AgentPalette.Ink else AgentPalette.Ink2,
                 ),
                 modifier = Modifier.weight(1f),
             )
-            // 右边永远只是「查看详情」：这行点了就是明细，跑不跑由抽屉下面那条动画说
+            // The right side always says "View details": tapping the row opens the details; the animation below the drawer indicates whether it is running
             Text(
                 stringResource(R.string.agent_state_ready),
                 style = MaterialTheme.typography.labelSmall.copy(

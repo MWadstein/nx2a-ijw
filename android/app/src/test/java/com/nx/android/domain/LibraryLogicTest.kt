@@ -49,7 +49,7 @@ class LibraryLogicTest {
                                           portRunning = false, portGameFile = "", workStartedAt = 0L))
     }
 
-    /** 源文件在不在都一样：跑起来只需要数据包 */
+    /** Source-file presence does not matter: running needs only the data pack */
     @Test
     fun `the game is done whether its source file is there or not`() {
         assertEquals(GameStatus.DONE,
@@ -60,7 +60,7 @@ class LibraryLogicTest {
                                           portRunning = false, portGameFile = "", workStartedAt = 0L))
     }
 
-    /** 包在但宿主没了：卡片仍是「能玩」——游戏页的 Loading 会把运行库补齐 */
+    /** The pack exists but the host is gone: the card still says "Playable"—the game page's Loading step restores the runtime */
     @Test
     fun `a pack whose host went away is still done`() {
         assertEquals(GameStatus.DONE,
@@ -68,7 +68,7 @@ class LibraryLogicTest {
                                           portRunning = false, portGameFile = "", workStartedAt = 0L))
     }
 
-    /** 运行库过期（接口版本对不上）的包也是「能玩」：那一步由游戏页自己做 */
+    /** A pack with an outdated runtime (interface version mismatch) is also "Playable": the game page handles that step itself */
     @Test
     fun `a pack with an outdated runtime is still done`() {
         val stale = port(hostExists = true).copy(playerApiRevision = 0)
@@ -86,7 +86,7 @@ class LibraryLogicTest {
         assertTrue(current.copy(playerApiRevision = PlayerApiRevision.CURRENT + 1).needsRuntimeUpdate)
     }
 
-    /** 正在构建的那个游戏：构建中 */
+    /** The game currently being built: Building */
     @Test
     fun `the game that is being built now is porting`() {
         val path = "/sdcard/Games/Game.nsp"
@@ -95,7 +95,7 @@ class LibraryLogicTest {
                                           portRunning = true, portGameFile = path, workStartedAt = 0L))
     }
 
-    /** 第一次构建还没有源文件的记忆：工作区正在被写就是它 */
+    /** The first build has no memory of a source file yet: a workspace being written is the evidence */
     @Test
     fun `the workspace being written means the build is running`() {
         val work = tmpDir()
@@ -107,7 +107,7 @@ class LibraryLogicTest {
                                           workStartedAt = started))
     }
 
-    /** 源文件在不在不改变卡片状态：没有包就是没移植。 */
+    /** Source-file presence does not change the card status: no pack means not ported. */
     @Test
     fun `a game without a pack is not ported whether source exists or not`() {
         val source = File.createTempFile("nx2a-source", ".xci").apply { writeText("x") }
@@ -120,7 +120,7 @@ class LibraryLogicTest {
         source.delete()
     }
 
-    /** 重新构建失败但旧包还在：游戏照样能玩 */
+    /** A rebuild failed but the old pack remains: the game is still playable */
     @Test
     fun `a finished port wins over a failed build`() {
         assertEquals(GameStatus.DONE,
@@ -128,7 +128,7 @@ class LibraryLogicTest {
                                           portRunning = false, portGameFile = "", workStartedAt = 0L))
     }
 
-    /** 正在构建的永远是构建中 */
+    /** A game being built is always Building */
     @Test
     fun `the running build wins over everything else`() {
         assertEquals(GameStatus.PORTING,
@@ -137,7 +137,7 @@ class LibraryLogicTest {
                                           workStartedAt = 0L))
     }
 
-    /** 合成：同一个 title ID 的包与工作区合成一张卡 */
+    /** Merge: a pack and workspace with the same title ID become one card */
     @Test
     fun `a pack and a workspace of the same game make one card`() {
         val pack = port(hostExists = true)
@@ -155,7 +155,7 @@ class LibraryLogicTest {
         assertEquals("/sdcard/Games/Game.nsp", card.sourcePath)
     }
 
-    /** 只有工作区（构建失败或包被删了）：它也是一张卡 */
+    /** Workspace only (build failed or pack deleted): it still gets a card */
     @Test
     fun `a game with only a workspace still has a card`() {
         val work = tmpDir()
@@ -165,7 +165,7 @@ class LibraryLogicTest {
         assertEquals(work, cards[0].work)
     }
 
-    /** 什么也没有：库里没有卡 */
+    /** Nothing at all: no card in the library */
     @Test
     fun `nothing on the disk means no card`() {
         assertTrue(LibraryLogic.merge(mapOf(), mapOf(), mapOf()).isEmpty())
@@ -183,7 +183,7 @@ class LibraryLogicTest {
             LibraryLogic.preferPack(card, false, internalRunnable, true).first.pack)
     }
 
-    /** 同一个 title ID 的两个包：正式档案的那个（boots）压过临时档案的那个（experimental），与扫到的顺序无关 */
+    /** Two packs with the same title ID: the official profile (boots) wins over the temporary profile (experimental), regardless of scan order */
     @Test
     fun `a pack of a real profile wins over the provisional one`() {
         val provisional = packWith("Provisional", runnable = true).copy(status = "experimental")
@@ -192,7 +192,7 @@ class LibraryLogicTest {
         assertEquals(real.pack, LibraryLogic.preferPack(real, true, provisional, true).first.pack)
     }
 
-    /** 两个包一样时：新的那个赢（和目录名的先后无关） */
+    /** When two packs tie: the newer one wins (regardless of directory-name order) */
     @Test
     fun `the newer pack wins when the two are alike`() {
         val older = packWith("A pack", runnable = true).copy(status = "boots")
@@ -203,7 +203,7 @@ class LibraryLogicTest {
         assertEquals(newer.pack, LibraryLogic.preferPack(newer, true, older, true).first.pack)
     }
 
-    /** 旧包的处理：没存档就删，有存档而新包没有就搬过去，两边都有就都不动 */
+    /** Handling an old pack: delete it if it has no saves; move saves over if it has saves and the new pack does not; leave both alone if both have saves */
     @Test
     fun `an older pack is removed, its saves move, and two packs with saves stay`() {
         assertEquals(OlderPackAction.REMOVE, LibraryLogic.olderPackAction(oldHasSaves = false, newHasSaves = false))
@@ -212,11 +212,11 @@ class LibraryLogicTest {
         assertEquals(OlderPackAction.REMOVE, LibraryLogic.olderPackAction(oldHasSaves = false, newHasSaves = true))
     }
 
-    /** 只有清单的空壳不是移植：不管它多新，都比不过有宿主的那个包（卡片得显示真的那个） */
+    /** A manifest-only empty shell is not a port: however new it is, it loses to a pack with a host (the card must show the real one) */
     @Test
     fun `a pack without a host never wins over the port it sits beside`() {
-        val port = port(hostExists = true).copy(playerApiRevision = 0, name = "Real")   // 有宿主，前端旧了
-        val stub = packWith("Stub", runnable = false)                                   // 只有清单，没有宿主
+        val port = port(hostExists = true).copy(playerApiRevision = 0, name = "Real")   // Has a host, but the frontend is outdated
+        val stub = packWith("Stub", runnable = false)                                   // Manifest only, no host
         stub.pack.setLastModified(2_000_000L)
         port.pack.setLastModified(1_000_000L)
         assertEquals(port.pack, LibraryLogic.preferPack(port, true, stub, true).first.pack)
@@ -236,26 +236,27 @@ class LibraryLogicTest {
         assertTrue(LibraryLogic.sourceMatchesTitle("downloaded-game.nsp", "0100000000010000"))
     }
 
-    /** 正在构建的游戏不能删，别的游戏能删（库页可见时本来就没有游戏在跑） */
+    /** A game being built cannot be deleted; other games can (no game is running while the library page is visible anyway) */
     @Test
     fun `a game that is being ported cannot be deleted`() {
         val path = "/sdcard/Games/Game.nsp"
         assertEquals(GameCleanup.Outcome.BUSY_PORTING,
                      LibraryLogic.removalBlocked(portRunning = true, portGameFile = path, gamePath = path,
                                                 titleId = "0100000000010000"))
-        // 别的游戏在构建：这个游戏照样能删
+        // Another game is building: this game can still be deleted
         assertEquals(null,
                      LibraryLogic.removalBlocked(portRunning = true, portGameFile = "/sdcard/Games/Other.nsp",
                                                 gamePath = path, titleId = "0100000000010000"))
-        // 什么都没在跑：能删
+        // Nothing is running: it can be deleted
         assertEquals(null,
                      LibraryLogic.removalBlocked(portRunning = false, portGameFile = "", gamePath = path,
                                                 titleId = "0100000000010000"))
     }
 
     /**
-     * 门的两层决策（解析在外层）：账本里没游戏在跑 → 启动；跑的正是这一个 → 带回前台；
-     * 跑的是别的（含账本丢了身份的冷启动）→ 拒绝。进程的事不进决策：那是账本的唯一事实。
+     * The gate's two decision layers (resolution happens outside): no game running in the ledger → launch; the running game is
+     * this one → bring it to the foreground; a different game is running (including a cold start whose ledger lost its identity)
+     * → refuse. Process state does not enter the decision: the ledger is its only source of truth.
      */
     @Test
     fun `the gate starts a game when nothing runs`() {
@@ -269,7 +270,7 @@ class LibraryLogicTest {
         assertEquals(LaunchDecision.RESUME,
                      LibraryLogic.launchDecision(running = true, runningTitleId = "0100000000010000",
                                                 requestedTitleId = "0100000000010000"))
-        // title ID 大小写不敏感：卡上的 ID 与包清单里的写法一致才算同一个游戏
+        // Title IDs are case-insensitive: a card and a package manifest count as the same game regardless of how the ID is written
         assertEquals(LaunchDecision.RESUME,
                      LibraryLogic.launchDecision(running = true, runningTitleId = "0100000000010000",
                                                 requestedTitleId = "0100000000010000".lowercase()))
@@ -284,13 +285,13 @@ class LibraryLogicTest {
 
     @Test
     fun `a running game without a known identity refuses like any other game`() {
-        // 冷启动没读回身份（玩家刚升级 App）：任何启动请求都按「有别的游戏在跑」处理
+        // Cold start did not restore an identity (the player just upgraded the app): treat every launch request as "another game is running"
         assertEquals(LaunchDecision.REFUSE,
                      LibraryLogic.launchDecision(running = true, runningTitleId = "",
                                                 requestedTitleId = "0100000000010000"))
     }
 
-    /** 搬移：正在构建 / 正在搬，都不能搬 */
+    /** Moving: a game being built or moved cannot be moved */
     @Test
     fun `a pack cannot be moved while the game is busy`() {
         val path = "/games/Game [0100000000010000].nsp"

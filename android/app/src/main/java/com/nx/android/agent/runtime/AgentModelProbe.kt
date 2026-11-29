@@ -9,66 +9,66 @@ import java.net.URL
 import java.net.UnknownHostException
 
 /**
- * 端点探针：问端点两件事——它有哪些模型、这把密钥通不通。
+ * Endpoint probe: ask the endpoint two things—which models it has and whether this key works.
  *
- * 探针在 App 侧发请求：App 进程有网络，而引擎在 guest 里（那边没有 DNS，得靠 App 的代理）。
- * 地址、解析与归类都是纯 JVM 逻辑，不依赖 Android，单元测试直接驱动。
+ * The probe sends requests from the App side: the App process has network access, while the engine runs in the guest (which has no DNS and must use the App's proxy).
+ * Address handling, parsing, and classification are pure JVM logic with no Android dependency, so unit tests can drive them directly.
  */
 object AgentModelProbe {
 
-    /** 探的结果：通了（带耗时），还是不通（带原因）。 */
+    /** Probe result: reachable (with latency), or unreachable (with a reason). */
     sealed interface Outcome<out T> {
         data class Ok<T>(val value: T, val millis: Long) : Outcome<T>
         data class Failed(val why: Why, val detail: String = "") : Outcome<Nothing>
     }
 
-    /** 不通的原因。 */
+    /** Reason for failure. */
     enum class Why {
-        /** 密钥无效或没权限。 */
+        /** Invalid key or insufficient permissions. */
         BadKey,
 
-        /** 端点上没有这个接口。 */
+        /** This endpoint does not expose the API. */
         NoSuchApi,
 
-        /** 端点不认这个请求。 */
+        /** The endpoint does not recognize this request. */
         NotAccepted,
 
-        /** 这个模型在端点上不可用。 */
+        /** This model is unavailable on the endpoint. */
         ModelUnavailable,
 
-        /** 端点自己出错了。 */
+        /** The endpoint itself failed. */
         ServerSide,
 
-        /** 网络不可达。 */
+        /** Network unreachable. */
         Network,
 
-        /** 明文的 http 被系统拦下了：这个端点得用 https。 */
+        /** Cleartext http was blocked by the system: this endpoint must use https. */
         CleartextBlocked,
 
-        /** 答了，但读不出模型清单。 */
+        /** It responded, but the model list could not be parsed. */
         Unreadable,
 
-        /** 答了个看不懂的东西。 */
+        /** It returned something unintelligible. */
         Unexpected,
     }
 
-    /** 拉到的清单。 */
+    /** The fetched list. */
     data class Catalog(val ids: List<String>)
 
     private const val CONNECT_TIMEOUT_MS = 15_000
     private const val READ_TIMEOUT_MS = 30_000
     private const val MODEL_LIMIT = 200
 
-    /** 清单地址：接口地址去掉尾斜杠，再拼 /models。 */
+    /** Model-list URL: strip the trailing slash from the API URL, then append /models. */
     fun modelsUrl(baseUrl: String): String = baseUrl.trim().trimEnd('/') + "/models"
 
-    /** 对话地址：接口地址去掉尾斜杠，再拼 /chat/completions。 */
+    /** Chat URL: strip the trailing slash from the API URL, then append /chat/completions. */
     fun chatUrl(baseUrl: String): String = baseUrl.trim().trimEnd('/') + "/chat/completions"
 
     /**
-     * 清单里的模型名：先找 data 数组，再找 models 数组；元素取 id，没有 id 就取 name。
+     * Model names in the list: look for the data array first, then the models array; for each element, use id, or name if id is absent.
      *
-     * null = 这不是一份清单（读不出）；空清单 = 端点说自己没有模型。
+     * null = this is not a model list (it could not be parsed); an empty list = the endpoint says it has no models.
      */
     fun parseModels(text: String, limit: Int = MODEL_LIMIT): List<String>? {
         val root = runCatching { JSONObject(text) }.getOrNull() ?: return null
@@ -86,7 +86,7 @@ object AgentModelProbe {
         return ids.toList()
     }
 
-    /** 状态码归类。 */
+    /** Classify by status code. */
     fun whyFor(code: Int): Why = when (code) {
         401, 403 -> Why.BadKey
         404 -> Why.NoSuchApi
@@ -95,7 +95,7 @@ object AgentModelProbe {
         else -> Why.Unexpected
     }
 
-    /** 拉清单：通了给模型名，不通给原因。 */
+    /** Fetch the list: return model names on success, or a reason on failure. */
     fun models(baseUrl: String, apiKey: String): Outcome<Catalog> {
         val answer = call(modelsUrl(baseUrl), apiKey, "GET", null)
         return when (answer) {
@@ -107,7 +107,7 @@ object AgentModelProbe {
         }
     }
 
-    /** 深测：对端点发一条最小的对话，答了就算通。 */
+    /** Deep probe: send a minimal chat request to the endpoint; any response counts as success. */
     fun test(baseUrl: String, apiKey: String, model: String): Outcome<Unit> {
         val body = JSONObject()
             .put("model", model)
@@ -119,7 +119,7 @@ object AgentModelProbe {
         return when (answer) {
             is Outcome.Ok -> Outcome.Ok(Unit, answer.millis)
             is Outcome.Failed ->
-                // 端点认了请求、只是不认这个模型：说的是另一回事
+                // The endpoint accepted the request but does not recognize this model: that is a different issue.
                 if (answer.why == Why.NotAccepted && answer.detail.contains("model", ignoreCase = true)) {
                     Outcome.Failed(Why.ModelUnavailable, answer.detail)
                 } else {
@@ -128,10 +128,10 @@ object AgentModelProbe {
         }
     }
 
-    /** 一次请求的答复。 */
+    /** Response to a single request. */
     private data class Answer(val code: Int, val body: String)
 
-    /** 发一次请求。 */
+    /** Send one request. */
     private fun call(url: String, apiKey: String, method: String, body: String?): Outcome<Answer> {
         val started = System.currentTimeMillis()
         var conn: HttpURLConnection? = null
@@ -164,7 +164,7 @@ object AgentModelProbe {
         } catch (e: UnknownHostException) {
             Outcome.Failed(Why.Network, e.message.orEmpty())
         } catch (e: IOException) {
-            // 明文的 http 被系统拦下来：这不是网络不通，是端点得用 https
+            // Cleartext http was blocked by the system: this is not a network failure; the endpoint must use https.
             val cleartext = e.message?.contains("Cleartext", ignoreCase = true) == true
             Outcome.Failed(if (cleartext) Why.CleartextBlocked else Why.Network, e.message.orEmpty())
         } finally {

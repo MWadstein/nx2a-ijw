@@ -15,10 +15,10 @@ object GameSource {
 
     /** The netdisk folders that sync into the phone's own storage (the names are the netdisks' own) */
     private val CLOUD_FOLDERS = listOf(
-        "/QuarkDownloads/CloudDrive",   // 夸克网盘
+        "/QuarkDownloads/CloudDrive",   // Quark Cloud Drive
         "/QuarkCloudDrive",
-        "/BaiduNetdiskDownload",        // 百度网盘
-        "/AliyunDrive",                 // 阿里云盘
+        "/BaiduNetdiskDownload",        // Baidu Netdisk
+        "/AliyunDrive",                 // Aliyun Drive
         "/OneDrive",
         "/Dropbox",
     )

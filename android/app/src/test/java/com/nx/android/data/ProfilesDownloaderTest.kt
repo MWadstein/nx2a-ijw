@@ -17,7 +17,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 /**
- * 档案包的下载：完整的包落地；被掐断的包不算数（会自己再试一次，试完还没有就当失败）。
+ * Profile-package download: the complete package must land; an interrupted package does not count (it retries automatically; if still incomplete afterward, treat it as failure).
  */
 class ProfilesDownloaderTest {
 
@@ -34,16 +34,16 @@ class ProfilesDownloaderTest {
         servers.clear()
     }
 
-    /** 一个只会说 HTTP 的小服务：它按 [reply] 回话，回完就断开 */
+    /** A tiny service that only speaks HTTP: replies with [reply], then disconnects. */
     private class TinyServer(private val reply: (attempt: Int) -> Reply) {
 
-        /** 一次回话：声明多少字节、真的发多少字节（少发的那些就是被掐断的） */
+        /** One response: how many bytes it declares versus how many it actually sends (the missing bytes simulate an interruption). */
         class Reply(val declared: Int, val sent: ByteArray)
 
         private val socket = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
         private val attempts = AtomicInteger(0)
 
-        /** 这个服务被问过几次 */
+        /** How many times this service has been queried. */
         val count get() = attempts.get()
 
         fun url() = "http://127.0.0.1:${socket.localPort}/package.zip"
@@ -62,7 +62,7 @@ class ProfilesDownloaderTest {
                     try {
                         serve(client, answer)
                     } catch (e: IOException) {
-                        // 客户端自己走了：这一问没有下文
+                        // The client left on its own: this request has no response.
                     }
                 }
             }.apply { isDaemon = true }.start()
@@ -78,7 +78,7 @@ class ProfilesDownloaderTest {
             }
         }
 
-        /** 读完请求头（到空行为止） */
+        /** Finished reading the request headers (through the blank line). */
         private fun readRequest(input: java.io.InputStream) {
             val head = ByteArrayOutputStream()
             while (true) {

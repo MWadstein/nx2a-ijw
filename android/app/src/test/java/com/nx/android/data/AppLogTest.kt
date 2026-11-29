@@ -8,9 +8,9 @@ import java.io.File
 import java.nio.file.Files
 
 /**
- * App 自己那份日志文件：写进去的话读得回来，清掉之后读不到；长过它的上限之后只留尾巴。
+ * The App's own log file: written text can be read back; nothing can be read after it is cleared; once it exceeds its size limit, only the tail is retained.
  *
- * 「清空日志」清的就是它（屏幕上的那份是另一处记忆，见 PortState.clearLog）。
+ * "Clear log" clears this file (the on-screen copy is stored separately; see PortState.clearLog).
  */
 class AppLogTest {
 

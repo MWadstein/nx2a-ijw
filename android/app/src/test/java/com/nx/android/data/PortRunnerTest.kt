@@ -5,7 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 移植的命令行：没有输出目录（数据包落在 App 自己的目录里），多出来的「额外地址空间」只在玩家选了数值时才有（Auto 不带这个参数） */
+/** Port command line: no output directory (the data package lands in the App's own directory); extra address space is included only when the player selects a value (Auto omits the argument). */
 class PortRunnerTest {
 
     private fun args(aliasHeadroom: Int, touch: Boolean = false, fps60: Boolean = false,
@@ -57,7 +57,7 @@ class PortRunnerTest {
         assertTrue(a.contains("--no-lsfg"))
     }
 
-    /** 玩家的覆盖：自己的系统字体、整机那一份固件、多线程回放 */
+    /** Player overrides: their own system font, the device-wide firmware copy, and multithreaded replay. */
     @Test
     fun `the player's own font and the firmware folder go on the command line`() {
         val a = args(-1, sharedFont = "/sdcard/font.ttf", firmware = "/data/user/0/com.nx.android/files/firmware")
@@ -83,7 +83,7 @@ class PortRunnerTest {
         assertTrue(a.contains("--mt-replay"))
     }
 
-    /** 手机自己的语言：游戏支持就跟着它（是一个愿望，不是要求：移植不会因此失败） */
+    /** The phone's own language: follow it if the game supports it (a wish, not a requirement: the port does not fail over it) */
     @Test
     fun `the phone's own language goes on the command line`() {
         val a = args(-1, deviceLanguage = "zh-CN")
@@ -98,7 +98,7 @@ class PortRunnerTest {
         assertFalse("no --language-preferred without one", a.contains("--language-preferred"))
     }
 
-    /** 内存紧张的机器：翻译少开几个进程（默认不传，移植器自己按空闲内存定） */
+    /** Memory-constrained device: run fewer translation processes (omitted by default; the porter chooses based on free memory). */
     @Test
     fun `the low memory mode is a switch`() {
         val a = args(-1, lowMem = true)

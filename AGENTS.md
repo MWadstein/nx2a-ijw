@@ -85,6 +85,7 @@ This line's version represents the **upstream base version** it carries: `porter
 - **adb**: `tools/platform-tools/adb` (not `adb.exe`). The Windows Git Bash `MSYS_NO_PATHCONV` rule does not apply on macOS.
 - **Player configuration**: `~/Library/Application Support/nx2android/config.json` (overridable with `NX2A_HOME`), containing toolchain paths, prod.keys, output directory, and device.
 - **Android SDK** (if present): `~/Library/Android/sdk`.
+- **JDK** (Kotlin, resources, any Gradle task): Android Studio's own runtime, `/Applications/Android Studio.app/Contents/jbr/Contents/Home`. `packaging/android-apk/build_apk.sh` finds it itself (`NX2A_JDK` overrides); a direct `./gradlew` needs `JAVA_HOME` exported to it. Without a JDK no Gradle step runs, and the Java-fixture Python tests fail for want of `javac`.
 - **Python**: `python3`; set `PYTHONUTF8=1` when output contains non-ASCII text (the porter already sets this internally).
 - **zsh heredocs expand variables and backslashes**: use `<<'EOF'` when literal text is required; otherwise write a temporary `.py` file.
 - If the toolchain is missing: `python -m porter tools --download` (about 1 GB).

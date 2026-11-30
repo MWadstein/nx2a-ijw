@@ -76,6 +76,25 @@ tool changes, and keep the base and update NSPs staged in the app's own
 each time. Run targeted tests during iteration; the full suite includes a few
 pre-existing environment-only failures (dotnet/SDK and a stale docs table).
 
+### Kotlin and the app's tests
+
+The app's own build needs a JDK, which `python -m porter tools --download` does
+not install. Android Studio's runtime serves: `build_apk.sh` finds it itself
+(`NX2A_JDK` overrides it), and a direct Gradle call takes it from `JAVA_HOME`:
+
+```
+export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+cd android
+./gradlew :app:processDebugResources      # the resources only: strings, layouts, icons
+./gradlew :app:testDebugUnitTest          # the Kotlin unit tests
+```
+
+`processDebugResources` is the quick check for a string, layout or icon change;
+`testDebugUnitTest` is what the sync and the release run. Two tests fail away
+from the machine they were written on, not in the code: `AppNameTest.theAppHasOneName`
+still expects `nx2androidX` where `app_name` reads `NX2A IJW`, and
+`PiSessionCatalogTest` expects a UTC+8 machine.
+
 ### Saves
 
 `porter saves` does what the app's **Saves** tab does (see the README's [Saves](../README.md#saves)):

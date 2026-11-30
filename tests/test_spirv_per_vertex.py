@@ -2,6 +2,8 @@
 import json, shutil, struct, subprocess, tempfile, unittest
 from pathlib import Path
 
+from test_shader_perspective_cancellation import require_dotnet10
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -9,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class PerVertexInterface(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        require_dotnet10(shutil.which('dotnet'))   # the translator builds for net10.0
         cls.tmp = tempfile.TemporaryDirectory(prefix='nx2a_spirv_')
         cls.out = Path(cls.tmp.name)
         src = ROOT / 'nxnative/dm/gfx/tools/dmsh_xlate'

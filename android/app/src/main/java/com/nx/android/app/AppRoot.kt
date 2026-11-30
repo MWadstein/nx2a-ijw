@@ -321,43 +321,47 @@ fun AppRoot(
             pickerReq?.let { req ->
                 Box(Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.45f))) {
+                    .background(Color.Black.copy(alpha = 0.6f))) {
                     if (!actions.storageOk()) {
-                        // The built-in file manager cannot read storage without all-files access: provide an entry point to grant it
-                        Column(
-                            Modifier
-                                .fillMaxSize()
-                                .padding(24.dp),
-                            verticalArrangement = Arrangement.spacedBy(
-                                12.dp,
-                                Alignment.CenterVertically
-                            ),
-                        ) {
-                            Spacer(Modifier.weight(1f))
-                            Text(
-                                stringResource(R.string.app_storage_permission_needed),
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                stringResource(R.string.app_storage_permission_picker),
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                            Spacer(Modifier.weight(1f))
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        // The built-in file manager cannot list the storage without all-files access: a card explains it and
+                        // offers the setting. The card, not floating text: on the bare scrim the words landed over the page's own
+                        // buttons, and a tap beside them reached the page underneath.
+                        Box(Modifier.fillMaxSize().clickable { pickerReq = null },
+                            contentAlignment = Alignment.Center) {
+                            Column(
+                                Modifier
+                                    .widthIn(max = 480.dp)
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .background(NxPalette.Surface.copy(alpha = 0.95f))
+                                    .clickable(enabled = false) {}
+                                    .padding(20.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                Spacer(Modifier.weight(1f))
-                                QuietButton(
-                                    stringResource(R.string.common_cancel),
-                                    onClick = { pickerReq = null })
-                                CapsuleButton(
-                                    stringResource(R.string.app_grant_permission),
-                                    onClick = {
-                                        pickerReq = null
-                                        actions.onAskStorage()
-                                    })
+                                Text(
+                                    stringResource(R.string.app_storage_permission_needed),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    stringResource(R.string.app_storage_permission_picker),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Row(
+                                    Modifier.align(Alignment.End),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    QuietButton(
+                                        stringResource(R.string.common_cancel),
+                                        onClick = { pickerReq = null })
+                                    CapsuleButton(
+                                        stringResource(R.string.app_grant_permission),
+                                        onClick = {
+                                            pickerReq = null
+                                            actions.onAskStorage()
+                                        })
+                                }
                             }
                         }
                     } else {

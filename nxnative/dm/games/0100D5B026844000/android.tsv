@@ -3,6 +3,10 @@
 # (Snapdragon 860 / Adreno 640, 6 GB, Android 13), Turnip Mesa 27.0.0-devel.
 # Run of 2026-11-24: 28 minutes, 43,073 frames, 66,250 shaders in the bundle, no [RED] line, 21 save commits.
 # The tester saw no rendering errors on the street or in the diner, and frequent drops to about 15 fps; see README.md.
+# 1.0.1 (v65536) was tested 2026-11-19 on the Xiaomi 23117RK66C (Redmi K70 Pro, Snapdragon 8 Gen 3, Adreno 750, Android 16), on the phone's own Vulkan
+# driver: the title, a new save's opening, the motel street at night and the diner, 30 fps throughout (frame time p50 33.44 / p95 40.78 / max 54.69 ms,
+# 0 of 300 frames dropped, footprint 1.99 GB flat). Its upgrade NSP needs [v65536] in the file name, or the pipeline leaves it out.
+# The tested row below is 1.0.2's (the version this profile's build row and tables carry); the 1.0.1 run is kept here as its record.
 status	playable
 tested	v131072 POCO X3 Pro (Snapdragon 860, Adreno 640, Android 13), community test
 package	org.nx2a.t0100d5b026844000

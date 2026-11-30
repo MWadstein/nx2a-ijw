@@ -1,11 +1,15 @@
 # Silver Pines: Android profile for update 1.0.2 (v131072), played on a device by a community tester (README.md).
 # Keys from seedds/nxnative 6e12b9f8471c0ea80628ef33f7ffcfe2380cada5; the 1.0.2 build row and shader tables come from the tester's derived profile.
 # Known unresolved runtime requirements are documented in README.md.
+# The 1.0.0 and 1.0.1 rows register the earlier versions (build IDs from the 1.0.1 bring-up). The shader tables beside this file are 1.0.2's, so a 1.0.0 or
+# 1.0.1 dump builds from a profile derived from it (shader_versions stays v131072, no shader_covers row): the pipeline's usual path for a version without tables.
 title_id	0100D5B026844000
 program_id	0100D5B026844000
 name	Silver Pines
 ipa	SilverPines.ipa
 app_category	public.app-category.adventure-games
+build	v0	1.0.0	main=91046036f8850de3ec306056fcc6ba12	subsdk0=92a5f1a1e8d50e4d05b2212f564bf226	sdk=ab3835b2a37b1916e296f27e82dd4e36
+build	v65536	1.0.1	main=96c4cca112fb0b0233f0f61a68fbd2c2	subsdk0=92a5f1a1e8d50e4d05b2212f564bf226	sdk=ab3835b2a37b1916e296f27e82dd4e36
 build	v131072	1.0.2	main=fde81dd4a0bef165765435c535342489	subsdk0=92a5f1a1e8d50e4d05b2212f564bf226	sdk=ab3835b2a37b1916e296f27e82dd4e36
 package	v131072
 shader_versions	v131072

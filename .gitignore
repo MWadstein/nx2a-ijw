@@ -52,3 +52,7 @@ android/gradle/gradle-daemon-jvm.properties
 # corpus the old pipeline left behind
 .memembed
 /.memembed*/
+
+# OpenChamber's project knowledge: its own private repo, cloned here (see
+# .openchamber/README.md); the app reads notes, todos and plans from it
+/.openchamber/

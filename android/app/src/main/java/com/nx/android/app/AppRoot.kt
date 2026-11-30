@@ -753,7 +753,7 @@ fun MainScreen(
         }
         // The assistant's chat page: also a full cover, and portrait while it is open (the activity turns
         // the screen for it). It is the assistant's "read and type" room — the quick surface is the side
-        // panel with the floating ball, drawn further down
+        // panel, opened from the top bar's assistant icon and drawn further down
         if (agentFullOpen) {
             AgentScreen(
                 conversation = agentState,
@@ -767,11 +767,12 @@ fun MainScreen(
                 // "Go run it" after a fix: back to the game page by title ID
                 onRunGame = { titleId -> actions.onRunByTitleId(titleId) },
             )
-        }        // The assistant's side panel: it docks on the right edge over the page's own content and takes
-        // taps — the page beneath keeps its gamepad keys. The entry that opens it is the page's own button
-        // (bottom right, pinned — the pages draw it, so it never floats over another page's content). The
-        // rail's quick questions follow the page the player is on (the light version of the context-aware
-        // chips — the assistant reads the page state snapshot itself, so the chips need nothing extra)
+        }
+        // The assistant's side panel: it docks on the right edge over the page's own content and takes
+        // taps — the page beneath keeps its gamepad keys. The top bar's assistant icon opens it, and a
+        // game page also has its own "Ask about this game" button inside the page. The rail's quick
+        // questions follow the page the player is on (the light version of the context-aware chips —
+        // the assistant reads the page state snapshot itself, so the chips need nothing extra)
         val agentChips = when (Tab.entries[tab]) {
             Tab.LIBRARY -> listOf(R.string.agent_chip_crash, R.string.agent_chip_no_build, R.string.agent_chip_playable)
             Tab.BUILDS -> listOf(R.string.agent_chip_build_fail, R.string.agent_chip_build_log, R.string.agent_chip_build_why)

@@ -90,7 +90,7 @@ class AgentInstaller @Inject constructor(
         cancelled = false
         state = State.Downloading(0f)
         thread(name = "agent-install") {
-            val zip = File(paths.files, "import/agent.zip")
+            val zip = File(paths.agent, "import/agent.zip")
             try {
                 val url = ProfilesPackage.assetUrl(ProfilesPackage.tag(BuildConfig.VERSION_NAME), info.name)
                 ProfilesDownloader.download(url, zip, { p -> post { state = State.Downloading(p) } }, { cancelled })

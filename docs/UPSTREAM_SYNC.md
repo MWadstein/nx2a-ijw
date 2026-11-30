@@ -140,6 +140,37 @@ bytes) with the Vulkan shader stage down from about 70 min to 8 min 36 s. Still 
 next pass: the pick list of that plan (the porter and front items), a run of the other four
 library games, and a docs read-through of the merged sections.
 
+### Picking this up again (another machine)
+
+The sweep is finished and pushed, so a fresh clone starts at `3ff799aea`. A new machine needs:
+
+- **.NET SDK 10**: the tools target `net10.0`
+  (`nxnative/dm/third_party/ryujinx/Directory.Build.props`,
+  `nxnative/dm/gfx/tools/dmsh_xlate/dmsh_xlate.csproj`), and `docs/DEVELOPMENT_GUIDE.md` lists it.
+  `dotnet-install.sh` into `~/.dotnet` works on macOS; on Windows keep it off PATH and pass
+  `DOTNET=<dir>\dotnet.exe` to `devtools\build_apk.cmd`.
+- **`PYTHONUTF8=1`** for the tools and the suite (some sources carry a BOM).
+- **adb**: `tools/platform-tools/adb` on the dev machine (never linked into a worktree);
+  `devtools/device.py` finds it through `porter.toolchain.find_adb`, and the device through
+  `devtools/device.json` or `NX2A_DEVICE`. Install with `-Install -TransportId <n>`; the package
+  is `com.nx.android`.
+
+Next steps, in order:
+
+1. Port smoke check of the other four library games — XC2 `0100E95004038000`, XC3
+   `010074F013262000`, XCX DE `0100453019AA8000`, XC1 DE `0100FF500E34A000` — then the overlay
+   and the HUD. The FFR reference is sha256 `6c03b910348499fb6064c70f230d5cf7e499998a8760cd4af9db906c8d0c5860`
+   (1,266,146,375 bytes).
+2. The pick list (sync plan step 7): #703 (DQ XI S DLC paks, porter half), #408 (prod.keys docs),
+   #409 (`[RED] ` lines), 8a825322f (glslc NRO detection), #563/#564 (install and pull fixes whose
+   tests were removed), and the front half of #390, #255, #506, #589, #542.
+3. The build-timing plan's steps 2–9: `stage_timing.py`, the stage wrappers and `timing.log`, then
+   the vertex and fragment scans on the fork pool.
+
+The hand-check list of everything kept ours or not ported is the panel note `3b5c5c46` / todo
+`f942148b` on the machine that did the sweep; the same choices are summarized under
+"2026-11-29 sweep" above and under "Considered and skipped".
+
 A repeatable inventory can be produced with:
 
 ```

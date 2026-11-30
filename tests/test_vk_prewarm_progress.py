@@ -36,7 +36,7 @@ static size_t g_pw_n;
 static volatile size_t g_pw_next, g_pw_done;
 static pthread_mutex_t g_pipe_mu = PTHREAD_MUTEX_INITIALIZER;
 
-static int cached[256], built[256], pending[256], missing_shader;
+static int cached[256], built[256], pending[256], missing_shader, dup_on;
 static atomic_int build_calls, put_calls, destroy_calls;
 static void *nvn_hm_get(nvn_hmap *map, const void *key) {
     assert(map == &g_pipes);
@@ -67,14 +67,18 @@ static VkPipelineLayout vk_pipeline_layout(VkDescriptorSetLayout *layouts, int c
 static VkPipeline build_pipeline(const pkey *key, VkPipelineLayout layout, vkshader_t *const stages[3]) {
     assert(layout == (VkPipelineLayout)(uintptr_t)9 && stages[0]);
     size_t i = key->key[0];
-    built[i] = 1;
+    if (dup_on) built[i] = 1;   // mode 2: another thread records it while this one builds
     atomic_fetch_add(&build_calls, 1);
     return (VkPipeline)(uintptr_t)(i + 2);
 }
-static void vkDestroyPipeline(VkDevice device, VkPipeline pipeline, const VkAllocationCallbacks *callbacks) {
+/* The extracted worker calls the loader's entry points: a macro keeps the header's own prototypes. */
+#define vkDestroyPipeline(device, pipeline, callbacks) stub_destroy_pipeline((device), (pipeline), (callbacks))
+static void stub_destroy_pipeline(VkDevice device, VkPipeline pipeline, const VkAllocationCallbacks *callbacks) {
     assert(device == VK_NULL_HANDLE && pipeline != (VkPipeline)(uintptr_t)1 && !callbacks);
     atomic_fetch_add(&destroy_calls, 1);
 }
+/* Linux names a thread, macOS only the calling one: the test does not read the name. */
+#define pthread_setname_np(...) ((void)0)
 #define VKLOG(...) ((void)0)
 '''
 
@@ -94,7 +98,7 @@ int main(int argc, char **argv) {
         g_pw[2].key[0] = 0;       // no vertex shader: rejected, but still complete
         g_pw[3].raster_discard = 1;
     } else if (mode == 2) {
-        // build_pipeline fills built[], so the second lookup sees a duplicate winner.
+        dup_on = 1;   // the build records the pipeline itself, so the second lookup sees a duplicate winner
     } else if (mode == 4) {
         pending[1] = 1;       // an async queue marker is not a completed pipeline
     }

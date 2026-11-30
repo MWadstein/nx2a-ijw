@@ -30,9 +30,10 @@ class PerfCounters(unittest.TestCase):
 #include <string.h>
 
 uint64_t vk_refresh_cycle_ns(void) { return 16666667ull; }   // the stub of the display timing
+uint64_t vk_gpu_ns_total(void) { return 0; }                 // the stub of the GPU's busy counter
 ''' + block + r'''
 int main(void) {
-    uint64_t s[5];
+    uint64_t s[6];
 
     // the first game frame: the counter moves, but there is no interval to it yet
     hud_count(1, 1.0 / 60.0, 1000000000ull);
@@ -42,6 +43,7 @@ int main(void) {
     assert(s[2] == 0);            // the intervals' sum
     assert(s[3] == 0);            // the intervals' count
     assert(s[4] == 16666667ull);  // the display's refresh
+    assert(s[5] == 0);            // the GPU's busy time
 
     // 59 more game frames, 16.666 ms apart: the intervals add up
     for (int i = 1; i < 60; i++) hud_count(1, 1.0 / 60.0, 1000000000ull + (uint64_t)i * 16666667ull);

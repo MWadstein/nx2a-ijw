@@ -8,8 +8,8 @@ and NSO tools, the game profiles) is shared, while the porter's pipeline and the
 (2026-11-25). This script says which files a sync would touch and which of them need a
 human's eye, so the merge starts with a list instead of a surprise.
 
-    python3 devtools/upstream_conflict_surface.py                  # upstream/main vs android
-    python3 devtools/upstream_conflict_surface.py --upstream upstream/main --ours android
+    python3 devtools/upstream_conflict_surface.py                  # upstream/main vs main
+    python3 devtools/upstream_conflict_surface.py --upstream upstream/main --ours main
     python3 devtools/upstream_conflict_surface.py --json
     python3 devtools/upstream_conflict_surface.py --skip-paths     # the paths we keep as ours
     python3 devtools/upstream_conflict_surface.py --apply-skip      # in a staged merge: keep ours
@@ -118,14 +118,16 @@ def classify(path: str, bodies: dict, ours_modules: set) -> str:
 
 
 def git(repo: Path, *args: str) -> str:
-    r = subprocess.run(['git', '-C', str(repo), *args], capture_output=True, text=True)
+    r = subprocess.run(['git', '-C', str(repo), *args], capture_output=True, text=True,
+                       encoding='utf-8', errors='replace')
     if r.returncode != 0:
         raise SystemExit(f'error: git {" ".join(args)} failed:\n{r.stderr.strip()}')
     return r.stdout
 
 
 def git_ok(repo: Path, *args: str) -> bool:
-    return subprocess.run(['git', '-C', str(repo), *args], capture_output=True, text=True).returncode == 0
+    return subprocess.run(['git', '-C', str(repo), *args], capture_output=True, text=True,
+                          encoding='utf-8', errors='replace').returncode == 0
 
 
 def files(repo: Path, ref: str, *paths: str) -> list[str]:
@@ -144,7 +146,8 @@ def bodies(repo: Path, ref: str, paths: list[str]) -> dict:
     for path in paths:
         if not path.startswith('tests/'):
             continue
-        r = subprocess.run(['git', '-C', str(repo), 'show', f'{ref}:{path}'], capture_output=True, text=True)
+        r = subprocess.run(['git', '-C', str(repo), 'show', f'{ref}:{path}'], capture_output=True, text=True,
+                           encoding='utf-8', errors='replace')
         if r.returncode == 0:
             out[path] = r.stdout
     return out
@@ -228,7 +231,7 @@ def apply_skip(repo: Path, ref: str) -> int:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--upstream', default='upstream/main', help='the upstream ref (default: upstream/main)')
-    ap.add_argument('--ours', default='android', help='this line\'s ref (default: android)')
+    ap.add_argument('--ours', default='main', help='this line\'s ref (default: main)')
     ap.add_argument('--repo', default=str(REPO), help='the checkout to look at')
     ap.add_argument('--json', action='store_true', help='the report as JSON')
     ap.add_argument('--skip-paths', action='store_true', help='print the paths we keep as ours, one per line')

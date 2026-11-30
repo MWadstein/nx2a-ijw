@@ -87,11 +87,13 @@ class PortState @Inject constructor(
     /** The step and stage as one title, e.g. "Translating Vulkan shaders"; the bare stage otherwise */
     val stageTitle: String
         get() {
-            val label = when (stageStep) {
-                "translating" -> locale.str(R.string.port_step_translating)
-                "finishing" -> locale.str(R.string.port_step_finishing)
-                "compressing" -> locale.str(R.string.port_step_compressing)
-                "verifying" -> locale.str(R.string.port_step_verifying)
+            // The porter names a step and, for a pass that knows its total, the total in the same words
+            // ("translating 73,512 shaders", "finish vertex", "finishing bundle"): match the word.
+            val label = when {
+                stageStep.startsWith("translating") -> locale.str(R.string.port_step_translating)
+                stageStep.startsWith("finishing") || stageStep.startsWith("finish ") -> locale.str(R.string.port_step_finishing)
+                stageStep.startsWith("compressing") -> locale.str(R.string.port_step_compressing)
+                stageStep.startsWith("verifying") -> locale.str(R.string.port_step_verifying)
                 else -> ""
             }
             return when {

@@ -212,3 +212,43 @@ fix cannot exist only in a branch.
 - `1e9e3df40`, `1e69c180c`, `0fd9b1c88`: already present or superseded here.
 - Vulkan/Metal front-end commits (`392f98a1`, `d65c0af0`) and all `save_sync.c` / JIT
   plugin commits: those files are absent or replaced on Android.
+- 2026-11-29 sweep of `043a781c8`: the upstream's present pass and overlay menu
+  (`gfx_vk_present.c`, `overlay_layout.h`) are its `front_android.c`'s: this line draws its
+  own two-tab menu in `front_player.c` and keeps its own present path, so those files stay
+  ours and the `DM_IMMERSIVE`, `DM_LANG_SUPPORTED`, `DM_TOUCH`, `DM_VK_SR`,
+  `DM_VK_SR_SHARP` rows (read only by upstream's front) were removed from `settings.tsv`.
+- 2026-11-29 sweep: porter-side fixes that arrived with new tests were not ported, and
+  their tests were removed with them: #563 install push checks
+  (`test_push_cut_name`, `test_push_wrong_size` in `tests/test_install.py`), #564 pull
+  captures (`tests/test_pull_captures.py`), and the glslc NRO detection
+  (`tests/test_glslc_nro_detection.py`). The upstream `datapack.build(..., languages=)`
+  API and `locale_android.h` came with `tests/test_android_game_language.py`, which is
+  removed for the same reason. Each is on the pick list of the sweep's plan.
+- 2026-11-29 sweep: `forkpool.py` became a translator input with #584 (the parity passes
+  run on it), so `tests/test_vulkan_reuse_key.py` now lists it among the translator inputs
+  instead of the split-only readers.
+
+### 2026-11-29 sweep: the merge's own choices, to check by hand
+
+These are not skips of whole commits: they are decisions made inside files that the merge
+did take. Each is reversible on its own.
+
+- `gfx_vk_present.c`, `overlay_layout.h`: kept ours whole. The upstream side had the
+  Snapdragon SR pass, the four-tab menu (stick area, sharpness, counter rows), the
+  scrolling menu raster and the `vk_dq_report()` call. `sr.vert`/`sr.frag` and
+  `locale_android.h` arrived with the merge and are unused here; remove them or use them.
+- `nxnative/dm/android/java/org/nx2a/ExternalActivity.java`: reverted to ours; upstream's
+  version expects a six-element overlay header and `externalMenuScroll()`.
+- `nxnative/dm/settings.tsv`: five rows removed (`DM_IMMERSIVE`, `DM_LANG_SUPPORTED`,
+  `DM_TOUCH`, `DM_VK_SR`, `DM_VK_SR_SHARP`); they return with the front that reads them.
+- `shader_vk.py`: upstream's `_final_one`/`_final_map` over `forkpool`, with
+  `compact_bindings` and the profile SPIR-V patch inside the child. One progress format for
+  every pass; `porter/pipeline.py`'s `shader_progress()` parses only that format now.
+- `dmsv.py`: upstream's bounded writer with the progress hook; our compress prints are gone.
+- `shader_split.py`: upstream's DrinkBox reader and UnityFS mmap branch; our DATA0.bin
+  bounded read, zstd magic line, and `bins` writer with the budget check.
+- `unityfs.py` `_cstr` wording, `Program.cs` three-argument `EntryOf`, and
+  `android_profile.py` SETTINGS are upstream's; our `GRAPHICS` tuple stays.
+
+The panel todo "Revisit the 2026-11-29 sync's exclusions by hand" (`f942148b`) and its note
+(`3b5c5c46`) hold the same list.

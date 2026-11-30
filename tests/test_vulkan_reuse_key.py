@@ -46,12 +46,13 @@ class VulkanKey(unittest.TestCase):
 
     def test_the_repository_s_translator_inputs_are_in_the_key(self):
         names = {p.name for p in nsp.vulkan_files(NXNATIVE)}
-        for n in ('shader_vk.py', 'dmsv.py', 'dmsh_facts.py', 'dmsh_chain.py', 'shader_stage.py', 'game.py'):
+        # forkpool.py: the translator runs its parity passes on the fork pool now, so it is one of its inputs (the split uses it too)
+        for n in ('shader_vk.py', 'dmsv.py', 'dmsh_facts.py', 'dmsh_chain.py', 'shader_stage.py', 'game.py', 'forkpool.py'):
             self.assertIn(n, names)
 
     def test_the_repository_s_split_readers_are_not_in_the_key(self):
         names = {p.name for p in nsp.vulkan_files(NXNATIVE)}
-        for n in ('shader_split.py', 'unityfs.py', 'uepak.py', 'forkpool.py'):
+        for n in ('shader_split.py', 'unityfs.py', 'uepak.py'):
             self.assertNotIn(n, names)
 
 

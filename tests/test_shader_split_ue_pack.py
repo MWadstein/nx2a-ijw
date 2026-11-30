@@ -1,11 +1,16 @@
-"""shader_split.py: an Unreal modern pak (version 11) and the IoStore containers are not read whole (their shaders are in the shader code archives), a legacy pak still is, and a file
-that does not fit in the device's memory is refused with a clear error instead of being read"""
-import hashlib, importlib.util, os, shutil, struct, subprocess, sys, tempfile, unittest
+"""shader_split.py: an Unreal modern pak (version 11) and the IoStore containers are not read whole (their shaders are in the shader code archives), a legacy pak still is; synthetic payloads, no game assets."""
+import hashlib
+import importlib.util
+import os
 from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
 from unittest import mock
 
-ROOT = Path(__file__).resolve().parents[1]
-TOOLS = ROOT / 'nxnative/dm/gfx/tools'
+TOOLS = Path(__file__).resolve().parents[1] / 'nxnative/dm/gfx/tools'
 CTL_MAGIC, GFX_MAGIC = bytes.fromhex('34127698'), bytes.fromhex('78563412')
 PAK_MAGIC = 0x5A6F12E1   # uepak.py: the magic in a pak's footer
 
@@ -20,26 +25,32 @@ def pak(version, size):
 class Counted:
     """A file that counts the bytes read from it"""
 
-    def __init__(self, f, count):
-        self.f = f; self.count = count
+    def __init__(self, file, count):
+        self.file = file
+        self.count = count
 
     def read(self, n=-1):
-        d = self.f.read(n); self.count[0] += len(d); return d
+        d = self.file.read(n)
+        self.count[0] += len(d)
+        return d
 
-    def __enter__(self): return self
+    def __enter__(self):
+        return self
 
-    def __exit__(self, *a): self.f.close()
+    def __exit__(self, *a):
+        self.file.close()
 
-    def __getattr__(self, k): return getattr(self.f, k)
+    def __getattr__(self, name):
+        return getattr(self.file, name)
 
 
 def counting_open(count, paths):
     """open that counts the bytes read from the given paths"""
     real = open
 
-    def op(p, *a, **kw):
-        f = real(p, *a, **kw)
-        return Counted(f, count) if str(p) in paths else f
+    def op(path, *a, **kw):
+        f = real(path, *a, **kw)
+        return Counted(f, count) if str(path) in paths else f
 
     return op
 
@@ -49,63 +60,61 @@ class ModernPak(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        sys.path.insert(0, str(TOOLS))
+        spec = importlib.util.spec_from_file_location('split_uepak_test', TOOLS / 'shader_split.py')
+        cls.s = importlib.util.module_from_spec(spec)
+        os.environ.setdefault('DM_GAME', '0100000000010000')
+        spec.loader.exec_module(cls.s)
         cls.tmp = Path(tempfile.mkdtemp(prefix='nx2a-uepak-'))
 
     @classmethod
     def tearDownClass(cls):
+        import shutil
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
-    def setUp(self):
-        os.environ.setdefault('DM_GAME', '0100000000010000')
-        sys.path.insert(0, str(TOOLS))
-        spec = importlib.util.spec_from_file_location('shader_split_uepak', TOOLS / 'shader_split.py')
-        self.m = importlib.util.module_from_spec(spec); spec.loader.exec_module(self.m)
-
-    def scan(self, name, data, count=None):
+    def scan(self, name, data):
         p = self.tmp / name
         p.write_bytes(data)
-        if count is not None: self.m.open = counting_open(count, {str(p)})
-        return self.m.scan_file((str(p), name))
+        count = [0]
+        self.s.open = counting_open(count, {str(p)})
+        return self.s.scan_file((str(p), name)), count[0]
 
     def test_a_modern_pak_is_not_read_whole(self):
-        count = [0]
-        rel, uniq, pairs, extra = self.scan('FFRS-Switch.pak', pak(11, 1 << 20), count)
+        (rel, uniq, pairs, extra), read = self.scan('FFRS-Switch.pak', pak(11, 1 << 20))
         self.assertEqual((uniq, pairs, extra), ({}, set(), {}))   # no shaders: they are in the shader code archives
-        self.assertLess(count[0], 4096)   # the footer only, not the file
+        self.assertLess(read, 4096)   # the footer only, not the file
 
     def test_an_iostore_container_is_not_read_whole(self):
         for name in ('FFRS-Switch.ucas', 'FFRS-Switch.utoc'):
-            count = [0]
-            rel, uniq, pairs, extra = self.scan(name, b'\0' * (1 << 20), count)
+            (rel, uniq, pairs, extra), read = self.scan(name, b'\0' * (1 << 20))
             self.assertEqual((uniq, pairs, extra), ({}, set(), {}))
-            self.assertLess(count[0], 4096)   # the head only, not the file
+            self.assertLess(read, 4096)   # the head only, not the file
 
     def test_a_legacy_pak_is_read_as_before(self):
-        count = [0]
-        rel, uniq, pairs, extra = self.scan('pakchunk0-Switch.pak', pak(4, 1 << 20), count)
-        self.assertGreater(count[0], (1 << 19))   # the whole file: its shaders are inline in the cooked packages
+        (rel, uniq, pairs, extra), read = self.scan('pakchunk0-Switch.pak', pak(4, 1 << 20))
+        self.assertGreater(read, 1 << 19)   # the whole file: its shaders are inline in the cooked packages
 
     def test_a_file_that_does_not_fit_is_mapped_not_refused(self):
         """A file too big for this device's memory is mapped, not refused (its pages come from the file cache): the
         13 Sentinels' 4.2 GB asset archive stopped a phone's port before this"""
         p = self.tmp / 'big.bin'
         with open(p, 'wb') as f: f.truncate(20 << 20)   # 20 MB
-        with mock.patch.object(self.m, 'meminfo', return_value=(4096, 10)), mock.patch.object(self.m, 'BUDGET_MB', 1):
-            rel, uniq, pairs, extra = self.m.scan_file((str(p), 'big.bin'))
+        with mock.patch.object(self.s, 'meminfo', return_value=(4096, 10)), mock.patch.object(self.s, 'BUDGET_MB', 1):
+            rel, uniq, pairs, extra = self.s.scan_file((str(p), 'big.bin'))
         self.assertEqual((uniq, pairs, extra), ({}, set(), {}))   # mapped and scanned: no shaders in it
 
     def test_a_file_that_fits_is_read(self):
         p = self.tmp / 'small.bin'
         with open(p, 'wb') as f: f.truncate(100 << 20)
-        with mock.patch.object(self.m, 'meminfo', return_value=(23672, 9000)):
-            rel, uniq, pairs, extra = self.m.scan_file((str(p), 'small.bin'))
+        with mock.patch.object(self.s, 'meminfo', return_value=(23672, 9000)):
+            rel, uniq, pairs, extra = self.s.scan_file((str(p), 'small.bin'))
         self.assertEqual((uniq, pairs, extra), ({}, set(), {}))   # read whole, and nothing found in it
 
     def test_without_the_device_memory_nothing_is_refused(self):
         p = self.tmp / 'huge.bin'
         with open(p, 'wb') as f: f.truncate(600 << 20)
-        with mock.patch.object(self.m, 'meminfo', return_value=(None, None)):   # a Mac: no /proc
-            rel, uniq, pairs, extra = self.m.scan_file((str(p), 'huge.bin'))
+        with mock.patch.object(self.s, 'meminfo', return_value=(None, None)):   # a Mac: no /proc
+            rel, uniq, pairs, extra = self.s.scan_file((str(p), 'huge.bin'))
         self.assertEqual((uniq, pairs, extra), ({}, set(), {}))
 
 
@@ -121,7 +130,8 @@ def lslg(tag, code, ctl_len=0x880):
 def code_area(n, seed=0):
     c = bytearray(0x30 + 0x50 + n)
     c[0:4] = GFX_MAGIC
-    for i in range(0x30, len(c), 4): c[i] = (i * 7) & 0xff
+    for i in range(0x30, len(c), 4):
+        c[i] = (i * 7) & 0xff
     struct.pack_into('<I', c, 0x30, 0x0461)   # the SPH word: shader type 1 (vertex)
     struct.pack_into('<I', c, 0x34, seed)
     return bytes(c)
@@ -130,9 +140,11 @@ def code_area(n, seed=0):
 def archive(shaders):
     """A version 2 shader code archive: the tables, then the code"""
     head = bytearray(struct.pack('<I', 2)) + struct.pack('<I', 0) * 2 + struct.pack('<I', 0)
-    head += struct.pack('<I', len(shaders)); off = 0
+    head += struct.pack('<I', len(shaders))
+    off = 0
     for rec, fr in shaders:
-        head += struct.pack('<QIIB', off, len(rec), len(rec), fr); off += len(rec)
+        head += struct.pack('<QIIB', off, len(rec), len(rec), fr)
+        off += len(rec)
     head += struct.pack('<I', 0) + struct.pack('<I', 0)
     return bytes(head) + b''.join(r for r, _ in shaders)
 
@@ -140,7 +152,8 @@ def archive(shaders):
 def digest(folder):
     out = {}
     for p in sorted(folder.rglob('*')):
-        if p.is_file() and 'payloads' not in p.parts: out[str(p.relative_to(folder))] = hashlib.sha256(p.read_bytes()).hexdigest()
+        if p.is_file() and 'payloads' not in p.parts:   # the spill payloads are named by pid: they are not part of the export
+            out[str(p.relative_to(folder))] = hashlib.sha256(p.read_bytes()).hexdigest()
     return out
 
 
@@ -151,7 +164,7 @@ class Products(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = Path(tempfile.mkdtemp(prefix='nx2a-uepak-prod-'))
-        cls.romfs = cls.tmp / 'romfs'; cls.romfs.mkdir()
+        (cls.tmp / 'romfs').mkdir()
         (cls.tmp / 'ue_shaders').mkdir()
         (cls.tmp / 'ue_shaders' / 'ShaderArchive-Test.ushaderbytecode').write_bytes(
             archive([(lslg(b'SV', code_area(4096, i)), 0) for i in range(8)] + [(lslg(b'SP', code_area(2048, i)), 3) for i in range(4)]))
@@ -159,21 +172,23 @@ class Products(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
+        import shutil
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
     def split(self, name):
         out = self.tmp / name
         out.mkdir()
-        env = dict(os.environ, DM_GAME='0100000000010000', DM_UE_SHADERS=str(self.tmp / 'ue_shaders'))
-        r = subprocess.run([sys.executable, str(TOOLS / 'shader_split.py'), str(self.romfs), str(self.tmp / 'main.nso'),
+        # the porter runs the split with PYTHONUTF8=1 (porter/pipeline.py): the tables hold a '→' in their header, which the runner's code page cannot encode
+        env = dict(os.environ, DM_GAME='0100000000010000', DM_UE_SHADERS=str(self.tmp / 'ue_shaders'), PYTHONUTF8='1')
+        r = subprocess.run([sys.executable, str(TOOLS / 'shader_split.py'), str(self.tmp / 'romfs'), str(self.tmp / 'main.nso'),
                             str(out / 'pkg'), str(out / 'map.tsv'), str(out / 'facts.tsv'), str(out / 'pairs.tsv')],
-                           env=env, capture_output=True, text=True)
+                           env=env, capture_output=True, text=True, encoding='utf-8')
         return r, out
 
     def test_the_modern_pak_changes_nothing(self):
         r1, a = self.split('a')
         self.assertEqual(r1.returncode, 0, r1.stderr)
-        (self.romfs / 'FFRS-Switch.pak').write_bytes(pak(11, 1 << 20))
+        (self.tmp / 'romfs' / 'FFRS-Switch.pak').write_bytes(pak(11, 1 << 20))
         r2, b = self.split('b')
         self.assertEqual(r2.returncode, 0, r2.stderr)
         self.assertEqual(digest(a), digest(b))   # the package and the three tables, byte for byte

@@ -42,7 +42,7 @@ The README's "For players" section describes the desktop tool. That remains a re
 
 ## 3. Releases (single source of truth)
 
-This line's version represents the **upstream base version** it carries: `porter/__init__.py` holds the base version (`0.MINOR.PATCH`, currently `0.3.0`). Release tags add this line's prerelease stage: `v<base>-alphaNN` (for example `v0.3.0-alpha02`), or `v<base>` for a stable release.
+This line's version represents the **upstream base version** it carries: `porter/__init__.py` holds the base version (`0.MINOR.PATCH`, currently `0.4.1`). Release tags add this line's prerelease stage: `v<base>-alphaNN` (for example `v0.3.0-alpha02`), or `v<base>` for a stable release.
 
 - Step-by-step instructions are in the [nx2android-release skill](.claude/skills/nx2android-release/SKILL.md): command order, tag-only builds, artifact verification, promoting an alpha to current, and pitfalls.
 - **A QQ-group announcement is sent after a release**: after the APK is attached to the release, `.github/workflows/android-apk.yml` runs `devtools/qq_release_announce.py`, which sends the version, Chinese changelog from the release notes, release link, and Quark Netdisk link to the group. The bot credentials are repository secrets (`QQBOT_APP_ID` / `QQBOT_APP_SECRET` / `QQBOT_GROUP_OPENID`). If they are not configured, only the announcement is skipped; the release proceeds normally. **Announcement failure does not fail the pipeline** (that step uses `continue-on-error`), and a missing group announcement does not affect the release itself.

@@ -31,8 +31,11 @@ Installed runtimes need rebuilding so these fixes reach games.
 13: the Android host exposes recorded-pipeline warm-up progress after replay loads the main module, counts cached,
 rejected and async-pending records exactly once, and guards Vulkan/prewarm initialization with pthread_once.
 Installed runtimes need rebuilding so the loading overlay and the thread-safe warm-up path reach every game.
+14: the sweep of upstream main at 043a781c8 changed the shared host and Vulkan core: the vertex SPIR-V patches, the
+texture cache and command-queue fixes, and the HID, Oodle and software-keyboard host fixes. No new JNI surface, but
+an installed runtime was built before these, so every pack's runtime is rebuilt on the next launch after this update.
 """
-PLAYER_API_REVISION = 13
+PLAYER_API_REVISION = 14
 
 # The game profiles the player imports (a package of nxnative/dm/games/<title ID>/ folders) into their own folder: what the package was cut from.
 # PROFILES_REVISION counts the syncs of upstream's profiles (1: the first sync, seedds/nxnative at PROFILES_COMMIT); PROFILES_COMMIT is the upstream commit the

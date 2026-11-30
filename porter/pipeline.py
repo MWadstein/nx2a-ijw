@@ -389,22 +389,13 @@ def oodle_result(tmp, recs, why='', where=''):
 
 
 def shader_progress(line):
-    """The shader translator's step and count: (step, done, total), or None for another line.
-    The first line gives the total; the batches then count jobs attempted (failures included)."""
-    if m := re.match(r'shader progress ([\d,]+)/([\d,]+)', line):
-        return 'translating', int(m.group(1).replace(',', '')), int(m.group(2).replace(',', ''))
-    if m := re.match(r'shader compress progress ([\d,]+)/([\d,]+)', line):
-        return 'compressing', int(m.group(1).replace(',', '')), int(m.group(2).replace(',', ''))
-    if m := re.match(r'shader verify progress ([\d,]+)/([\d,]+)', line):
-        return 'verifying', int(m.group(1).replace(',', '')), int(m.group(2).replace(',', ''))
-    if m := re.match(r'shader finish \w+ progress ([\d,]+)/([\d,]+)', line):
-        return 'finishing', int(m.group(1).replace(',', '')), int(m.group(2).replace(',', ''))
-    if m := re.match(r'translating ([\d,]+) shaders', line):
-        return 'translating', 0, int(m.group(1).replace(',', ''))
-    if line.startswith('translating '):
-        return 'finishing', None, None
-    if re.match(r'compressing [\d,]+ shaders', line):
-        return 'compressing', None, None
+    """The shader tools' step and count: (step, done, total, detail), or None for another line.
+    A step names itself ("progress: translating 66,230 shaders: 12500/66230 shaders (2 of 8 batches, 42s)"): the translation, the
+    scans, the retries and the compression all print this one form (nxnative/dm/android/tools/shader_vk.py)."""
+    if m := re.match(r'progress: (.+?): ([\d,]+)/([\d,]+) shaders(?: \((.*)\))?$', line):
+        step = m.group(1)
+        done, total = int(m.group(2).replace(',', '')), int(m.group(3).replace(',', ''))
+        return step, done, total, f'{done:,} of {total:,} shaders' + (f' ({m.group(4)})' if m.group(4) else '')
     return None
 
 
@@ -1219,8 +1210,14 @@ class Port:
         report = Path(str(tmp) + '.report.json'); nsp.rmtree(report)
         def line(s):
             if p := shader_progress(s):
-                step, done, total = p
-                if done is not None: PROG.set(step=step, done=done, total=total, unit='shaders')
+                step, done, total, detail = p
+                # The count is the progress bar's already: the app writes its own line for it, so the note carries only what
+                # the count cannot (the batch and the seconds), not the same count a second time.
+                note = detail.split(' (', 1)[1].rstrip(')') if ' (' in detail else ''
+                # Compression and verification print only the seconds there: on a line of their own they say nothing, and
+                # the stage's own clock shows the same.
+                if step.startswith(('compressing', 'verifying')): note = ''
+                if done is not None: PROG.set(step=step, done=done, total=total, unit='shaders', note=note or None)
                 else: PROG.set(step=step)
             elif s.startswith('[RED] '): say(s)
         workers, avail = self.translation_workers()   # read again: the split in front may have taken some memory

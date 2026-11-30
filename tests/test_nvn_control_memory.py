@@ -54,9 +54,6 @@ def harness():
 #define CB(c) ((cmd_t *)(c))
 #define LOG(...) ((void)0)
 #define OP_RESERVE 16
-#define HOSTSEG_SZ (256u << 10)
-#define HOSTSEG_MIN (4u << 10)
-#define HOSTSEG_CAP (1u << 30)
 static uint64_t dm_nvn_frame_count(void) { return 1000000; }
 static uint64_t now_ns(void) { return 0; }
 static void die(const char *fmt, ...) { (void)fmt; abort(); }
@@ -70,7 +67,9 @@ static pthread_mutex_t g_cs_mu = PTHREAD_MUTEX_INITIALIZER;
     diagnostic = source.find('// CMDSTAT also measures recording-side', globals_start, globals_end)
     if diagnostic >= 0:
         globals_end = diagnostic
-    return pre + source[globals_start:globals_end] + '\n'.join(function(f) for f in funcs) + r'''
+    # The segment sizes are the source's own: a harness that restated them read a renamed one as undeclared.
+    hostseg = '\n'.join(re.findall(r'^#define HOSTSEG_\w+ .*$', source, re.M))
+    return pre + hostseg + '\n' + source[globals_start:globals_end] + '\n'.join(function(f) for f in funcs) + r'''
 static unsigned busy(void) { unsigned n=0; for (int i=0;i<g_nhostseg;i++) n+=g_hostseg[i].busy; return n; }
 static unsigned unknown(void) { unsigned n=0; for (int i=0;i<g_nhostseg;i++) n+=g_hostseg[i].busy && !g_hostseg[i].org_hi; return n; }
 static uint8_t *jump(uint8_t *p) { assert(((op_hdr *)p)->op==OP_JUMP); uint8_t *q; memcpy(&q,p+8,8); return q; }
@@ -233,6 +232,9 @@ CAPACITY = r'''
 static unsigned busy_segments(void) {
     unsigned n=0; for(int i=0;i<g_nhostseg;i++) n+=g_hostseg[i].busy; return n;
 }
+// The rule hostseg_size() states: a small request with an empty pool outside a recording gets HOSTSEG_SMALL,
+// anything else HOSTSEG_SZ (a request larger than that grows by itself, which "grow" checks).
+static uint32_t expect_sz(size_t want) { return want && want <= HOSTSEG_SMALL ? HOSTSEG_SMALL : HOSTSEG_SZ; }
 static void record_handles(NVNcommandBuffer *cb,uint8_t *control,NVNcommandHandle *handles,int n,size_t grant) {
     for(int i=0;i<n;i++) {
         h_nvnCommandBufferInitialize(cb,NULL);
@@ -243,7 +245,7 @@ static void record_handles(NVNcommandBuffer *cb,uint8_t *control,NVNcommandHandl
         handles[i]=h_nvnCommandBufferEndRecording(cb);
         assert(h_nvnCommandBufferGetCommandMemorySize(cb)==0);
         assert(h_nvnCommandBufferGetCommandMemoryUsed(cb)==48);
-        assert(h_nvnCommandBufferGetCommandMemoryFree(cb)==HOSTSEG_MIN-48);
+        assert(h_nvnCommandBufferGetCommandMemoryFree(cb)==expect_sz(grant)-48);
         assert(h_nvnCommandBufferGetControlMemorySize(cb)==16);
         assert(h_nvnCommandBufferGetControlMemoryUsed(cb)==16);
         assert(h_nvnCommandBufferGetControlMemoryFree(cb)==0);
@@ -254,16 +256,23 @@ int main(int argc,char **argv) {
     assert(argc==4); size_t grant=(size_t)strtoul(argv[2],NULL,10); int n=atoi(argv[3]);
     NVNcommandBuffer cb={0}; uint8_t *control=calloc((size_t)n,16), *unrelated=calloc(1,32);
     NVNcommandHandle *handles=calloc((size_t)n,sizeof *handles); assert(control&&unrelated&&handles);
+    if(!strcmp(argv[1],"midrecord")) {
+        h_nvnCommandBufferInitialize(&cb,NULL); h_nvnCommandBufferAddControlMemory(&cb,control,16);
+        h_nvnCommandBufferBeginRecording(&cb); cmd_alloc(CB(&cb),40);
+        h_nvnCommandBufferAddCommandMemory(&cb,NULL,0,grant);   // a small grant while the recording runs still takes a full segment
+        assert(g_nhostseg==2 && g_hostseg[1].sz==HOSTSEG_SZ);
+        puts("a small grant during a recording takes a full segment: PASS"); return 0;
+    }
     if(!strcmp(argv[1],"grow")) {
         h_nvnCommandBufferInitialize(&cb,NULL); h_nvnCommandBufferAddControlMemory(&cb,control,16);
         h_nvnCommandBufferAddCommandMemory(&cb,NULL,0,0); h_nvnCommandBufferBeginRecording(&cb);
         cmd_alloc(CB(&cb),5000); h_nvnCommandBufferEndRecording(&cb);
-        assert(g_nhostseg==1 && g_hostseg_bytes==8192);
+        assert(g_nhostseg==1 && g_hostseg_bytes==HOSTSEG_SZ);
         assert(h_nvnCommandBufferGetControlMemoryUsed(&cb)==16);
-        puts("large first record grows from 4 KiB to 8 KiB: PASS"); return 0;
+        puts("a first record larger than 4 KiB takes a full segment: PASS"); return 0;
     }
     record_handles(&cb,control,handles,n,grant);
-    assert(g_nhostseg==n && g_hostseg_bytes==(uint64_t)n*HOSTSEG_MIN);
+    assert(g_nhostseg==n && g_hostseg_bytes==(uint64_t)n*expect_sz(grant));
     for(int i=0;i<n;i++) assert(((uint8_t *)(uintptr_t)handles[i])[8]==(unsigned char)i);
     assert(busy_segments()==(unsigned)n);
     if(!strcmp(argv[1],"reuse")) {
@@ -275,7 +284,7 @@ int main(int argc,char **argv) {
         for(int i=0;i<n;i++) assert(((uint8_t *)(uintptr_t)handles[i])[8]==(unsigned char)i);
     }
     printf("retained handles: %d, request: %zu, capacity: %llu, per handle: %u: PASS\n",
-           n,grant,(unsigned long long)g_hostseg_bytes,HOSTSEG_MIN);
+           n,grant,(unsigned long long)g_hostseg_bytes,expect_sz(grant));
     free(control);free(unrelated);free(handles);return 0;
 }
 '''
@@ -309,12 +318,14 @@ class ControlMemoryCapacity(unittest.TestCase):
         self.assertIn('PASS',result.stdout)
         print(result.stdout.strip())
 
-    def test_zero_small_and_odyssey_requests_start_at_four_kib(self):
+    def test_zero_request_takes_a_full_segment_and_small_requests_four_kib(self):
+        # hostseg_size(): `want && want <= HOSTSEG_SMALL && !recording` -- a 0-byte grant has no size to match, so it takes HOSTSEG_SZ
         for grant in (0,1,8,63,64,512):
             with self.subTest(grant=grant): self.run_capacity('capacity',grant,128)
 
     def test_many_live_zero_request_handles_have_bounded_capacity(self):
-        self.run_capacity('capacity',0,8192)
+        # A 0-byte grant takes HOSTSEG_SZ: 512 live segments stay well under HOSTSEG_CAP (1 GiB)
+        self.run_capacity('capacity',0,512)
 
     def test_only_overlapping_control_regrants_allow_reuse(self):
         self.run_capacity('reuse',0,128)
@@ -328,13 +339,16 @@ class ControlMemoryCapacity(unittest.TestCase):
         self.assertIn('merged command memory: PASS',result.stdout)
         print(result.stdout.strip())
 
-    def test_regression_rejects_the_old_zero_request_initial_size(self):
-        fixed = 'uint32_t sz = HOSTSEG_MIN; while (sz < n && sz < HOSTSEG_SZ) sz <<= 1;'
-        old = 'uint32_t sz = n >= 64 ? HOSTSEG_MIN : HOSTSEG_SZ; while (sz < n && sz < HOSTSEG_SZ) sz <<= 1;'
+    def test_regression_rejects_a_small_segment_inside_a_recording(self):
+        # Without the `!o->recording` guard a 512-byte grant during a recording took 4 KiB, the case the guard exists for.
+        fixed = 'if (empty_pool) return want && want <= HOSTSEG_SMALL && !o->recording ? HOSTSEG_SMALL : HOSTSEG_SZ;'
+        old = 'if (empty_pool) return want && want <= HOSTSEG_SMALL ? HOSTSEG_SMALL : HOSTSEG_SZ;'
         self.assertEqual(self.prefix.count(fixed),1)
+        result = subprocess.run([str(self.capacity),'midrecord','512','1'],capture_output=True,text=True)
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
         legacy = self.compile(self.prefix.replace(fixed,old,1)+CAPACITY,'legacy_capacity')
-        result = subprocess.run([str(legacy),'capacity','0','128'],capture_output=True,text=True)
-        self.assertNotEqual(result.returncode,0,'Legacy 256 KiB allocations must fail the capacity regression')
+        result = subprocess.run([str(legacy),'midrecord','512','1'],capture_output=True,text=True)
+        self.assertNotEqual(result.returncode,0,'A 4 KiB segment during a recording must fail the capacity regression')
 
 
 if __name__ == '__main__':

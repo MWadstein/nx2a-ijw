@@ -60,3 +60,33 @@ def basis(avail_mb, forced):
     if forced: return 'forced low (--low-mem)'
     if avail_mb is None: return 'one per core (the device reports no memory)'
     return 'what the free memory affords'
+
+
+# The page cache of the big files the port reads is memory the phone does not have: read once and never again, they stay in the cache until the system
+# needs the room, and the stage that needs it is the same build (the split's packs, then the translation). Telling the kernel to let them go costs a disk
+# read only if something reads them again — which the pipeline calls only when nothing will.
+def drop_fd(fd, start=0, length=0):
+    """Give back a file's page cache (posix_fadvise DONTNEED; length 0: to the end, and the range is widened to whole pages, which is all the call takes):
+    False where the system has no such call (macOS, Windows) or refuses it"""
+    adv = getattr(os, 'posix_fadvise', None)
+    if adv is None: return False
+    if length:   # whole pages: a partial one would be left in place (or refused)
+        page = 4096; first = start - start % page
+        length = (start + length + page - 1) // page * page - first; start = first
+    try: adv(fd, start, length, os.POSIX_FADV_DONTNEED); return True
+    except OSError: return False
+
+
+def drop_cache(*paths, min_mb=64):
+    """Give back the page cache of files the port has finished reading (a folder: its files, recursively), skipping files under min_mb: a small file may be read again
+    for nothing, a big archive re-read costs the disk. → how many files were advised (0 on a desktop, where nothing is short of memory and the cache is wanted)"""
+    if getattr(os, 'posix_fadvise', None) is None: return 0
+    floor, n = min_mb << 20, 0
+    for root in paths:
+        files = [root] if os.path.isfile(root) else (os.path.join(d, f) for d, _, fs in os.walk(root) for f in fs)
+        for p in files:
+            try:
+                if os.path.getsize(p) < floor: continue
+                with open(p, 'rb') as f: n += drop_fd(f.fileno())
+            except OSError: continue
+    return n

@@ -1286,15 +1286,18 @@ def smash_arc_shaders(path, rel, ents, out):
 _OODLE = None
 def oodle(comp, n):
     """The game's own decoder: OodleLZ_Decompress (Trinity's packs are Oodle Mermaid, and Oodle is linked into main), or LZ5_decompress_safe (DRAGON QUEST XI S's legacy Unreal paks):
-    one Mac host per worker process in its tool mode (dm/host/hle_oodle.c, DM_OODLE_SERVE), fed over a pipe. DM_OODLE_HOST = the host, DM_OODLE_MODULES = the rewritten modules it loads
-    (the NSP script sets both for a game with Trinity packs or legacy Unreal paks, profile_guess.py shader_sources)"""
+    one host per worker process in its tool mode (dm/host/hle_oodle.c, DM_OODLE_SERVE), fed over a pipe. DM_OODLE_HOST = the host, DM_OODLE_MODULES = the rewritten modules it loads
+    (the NSP script sets both: for a game with Trinity packs or legacy Unreal paks, profile_guess.py shader_sources; the Mac builds the host with make, the phone app's porter
+    builds it as an executable and decodes there, pipeline.py oodle_serve)
+    The host is a native executable of this machine: the porter's library path is for the tools it runs (the phone's rootfs libraries), so it is not passed on."""
     global _OODLE
     if _OODLE is None:
         import tempfile
         host, mods = os.environ.get('DM_OODLE_HOST'), os.environ.get('DM_OODLE_MODULES')
         if not host or not mods: red('Oodle- or LZ5-compressed game files: set DM_OODLE_HOST (the Mac host, make -C dm/host GAME=<id> dmhost) and DM_OODLE_MODULES (the rewritten modules) to decode them with the game\'s own decoder')
         err = tempfile.TemporaryFile()
-        _OODLE = (subprocess.Popen([host, mods], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err, env=dict(os.environ, DM_OODLE_SERVE='1')), err)
+        env = {k: v for k, v in os.environ.items() if k not in ('LD_LIBRARY_PATH', 'LD_PRELOAD')}
+        _OODLE = (subprocess.Popen([host, mods], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err, env=dict(env, DM_OODLE_SERVE='1')), err)
     p, err = _OODLE
     try:
         p.stdin.write(struct.pack('<QQ', len(comp), n)); p.stdin.write(comp); p.stdin.flush()
@@ -1306,7 +1309,7 @@ def oodle(comp, n):
 
 def trinity_shaders(path, rel, packs, out):
     """A range of Trinity packs (trpfs_jobs); each file is scanned like a loose one. Oodle files are decoded by the game's own decoder: DM_GFPAK_DECODED = a folder of those already decoded
-    (the porter decodes them on the Android device, trpfs_decoded), else through the Mac host (oodle, DM_OODLE_HOST)"""
+    (a porter on the Mac with the game on the Android device decodes them there, trpfs_decoded), else through the host (oodle, DM_OODLE_HOST: the Mac's, or the phone app's own)"""
     import mmap
     dec = trpfs_decoded('/' + rel, os.path.getsize(path))
     with open(path, 'rb') as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as d:
@@ -1786,11 +1789,33 @@ def _pool_run(item):
     spill_flush()
     return r
 
+_SEMAPHORES = None
+def semaphores():
+    """Whether this host can make the POSIX semaphores a pool needs: they live in /dev/shm, which Android does not
+    have. Asked once, by making one, so a host that has room is not told otherwise by a guess about its paths"""
+    global _SEMAPHORES
+    if _SEMAPHORES is None:
+        import multiprocessing as mp
+        try:
+            lock = mp.Lock()
+            del lock   # closed and unlinked at once: the room was the question, not the lock
+            _SEMAPHORES = True
+        except (OSError, ImportError):
+            _SEMAPHORES = False
+    return _SEMAPHORES
+
+
 def pool_map(fn, items, J, initargs, chunksize=1):
     """The work in a pool of processes. A host without /dev/shm (Android has none) cannot make the POSIX semaphores the
-    pool needs, so the children are forked instead (forkpool.py): the same work, in parallel, without semaphores"""
+    pool needs, so the children are forked instead (forkpool.py): the same work, in parallel, without semaphores. That
+    is settled before the pool is made: the phone would otherwise spend a failed pool, and its traceback in the log,
+    on every pass"""
     spill_flush()   # what this process wrote goes to disk before the children are forked (they inherit its handle)
     args = tuple(initargs) + (fn,)
+    if not semaphores():
+        print('note: no POSIX semaphores on this host (/dev/shm is absent, as on Android): the work runs in forked children',
+              file=sys.stderr)
+        return fork_map(_pool_run, items, J, lambda: _pool_init(*args))
     try:
         with cf.ProcessPoolExecutor(J, initializer=_pool_init, initargs=args) as ex:
             return list(ex.map(_pool_run, items, chunksize=chunksize))

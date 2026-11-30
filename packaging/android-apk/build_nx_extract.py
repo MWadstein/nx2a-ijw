@@ -20,6 +20,17 @@ REPO = Path(__file__).resolve().parent.parent.parent
 DEFAULT_OUT = Path(__file__).resolve().parent / '.cache' / 'assets' / 'tool' / 'tools' / 'nx_extract'
 
 
+def configured_sdk():
+    """The SDK the player's own settings name: `python -m porter tools --download` puts one in the toolchains folder
+    and records it there, so a machine set up that way needs no DOTNET= in front of every build"""
+    try:
+        sys.path.insert(0, str(REPO))
+        from porter.config import load
+        return load().get('dotnet', '')
+    except Exception:
+        return ''
+
+
 def invariant_runtime(out):
     """The phone has no ICU: .NET 9+ needs the invariant mode declared in the runtime config."""
     import json
@@ -60,7 +71,7 @@ def apphost(out: Path, name: str, runtime: str) -> Path | None:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--out', default=str(DEFAULT_OUT))
-    ap.add_argument('--sdk', default=os.environ.get('DOTNET', str(Path.home() / '.dotnet' / 'dotnet')))
+    ap.add_argument('--sdk', default=os.environ.get('DOTNET') or configured_sdk() or str(Path.home() / '.dotnet' / 'dotnet'))
     ap.add_argument('--runtime', default='linux-arm64')
     a = ap.parse_args()
     out = Path(a.out)
@@ -70,8 +81,9 @@ def main():
         if prebuilt and copy_prebuilt(prebuilt, out):
             invariant_runtime(out)
             return 0
-        print(f'>> the .NET SDK is missing: {dotnet} (install it with dot.net, '
-              'or set DOTNET=/path/to/dotnet or NX2A_CSHARP_PREBUILT=/path/to/tools)')
+        print(f'>> the .NET SDK is missing: {dotnet} (install it with dot.net, or set DOTNET=/path/to/dotnet, or '
+              '`python -m porter tools --download` which records it in the player settings; NX2A_CSHARP_PREBUILT=/path/to/tools '
+              'reuses tools built elsewhere)')
         return 1
     # nx_extract (the extractor) and the shader translator (dmsh_xlate): the phone runs both, it builds neither
     for name, project in (('nx_extract', REPO / 'nxnative' / 'dm' / 'tools' / 'nx_extract'),

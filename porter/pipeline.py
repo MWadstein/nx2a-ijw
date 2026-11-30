@@ -379,10 +379,12 @@ def oodle_result(tmp, recs, why='', where=''):
                 for i, (off, n) in sorted(ent.items()):
                     out.write(struct.pack('<QII', *i, n) if trpfs else struct.pack('<II', i, n))
                     result.seek(off)
+                    length = n
                     while n:
                         chunk = result.read(min(n, 1 << 20))
                         if not chunk: raise BuildError(f"the game's Oodle decoder {where} returned a truncated result for {label} entry {i}")
                         out.write(chunk); n -= len(chunk)
+                    memory.drop_fd(result.fileno(), off, length)   # written out and never read again: the entry's pages go back as they pass (7.2 GB for Pokémon Legends: Z-A)
     nsp.rmtree(tmp / 'job.out')
     say(f"shaders in Oodle-compressed archives ({why}): {len(recs):,} entries decoded by the game's own decoder {where}, "
         f"{sum(len(e) for _, e in by.values()):,} of them hold shaders")
@@ -1012,11 +1014,13 @@ class Port:
         return out / 'dmhost'
     def device_oodle(self):
         """The game's own Oodle decoder decodes the Oodle entries of the GFPAKs and of the Trinity packs (Pokémon Legends: Arceus, Pokémon Legends: Z-A): on the Android device
-        (adb), or on this machine when the porter runs on the phone app (the device is this machine). Every entry goes in one job file (1.6 GB for Pokémon Legends: Arceus,
-        4.4 GB for Pokémon Legends: Z-A's 223,018 files), decoded in one run; only the entries that hold a BNSH shader come back (DM_OODLE_JOB_BNSH), written as the split's
-        decoded folder (shader_split.py gfpak_decoded, trpfs_decoded). Streaming the entries through an adb forward instead reset the connection whenever both directions
-        were busy.
+        (adb), or on this machine when the porter runs on the phone app (the device is this machine). On the device every entry goes in one job file (1.6 GB for Pokémon Legends:
+        Arceus, 4.4 GB for Pokémon Legends: Z-A's 223,018 files), decoded in one run; only the entries that hold a BNSH shader come back (DM_OODLE_JOB_BNSH), written as the
+        split's decoded folder (shader_split.py gfpak_decoded, trpfs_decoded). Streaming the entries through an adb forward instead reset the connection whenever both directions
+        were busy. Here on the phone the decoder answers the split as it scans instead (oodle_serve): the job file, its answer and the decoded copy together are more memory
+        than the phone has.
         → the split's environment"""
+        if getattr(self, 'oodle_local', False): return self.oodle_serve()
         PROG.set(step="the game's Oodle entries in a job file")
         where = getattr(self, 'oodle_where', '') or 'on the device'
         tmp = self.work / 'tmp/oodle'; nsp.rmtree(tmp); tmp.mkdir(parents=True)
@@ -1024,6 +1028,20 @@ class Port:
         PROG.set(step=f"the game's Oodle decoder {where}: {len(recs):,} entries, {job.stat().st_size / 2**30:.1f} GB")
         self.oodle_job(job, tmp / 'job.out', bnsh=True)
         return {'DM_GFPAK_DECODED': str(oodle_result(tmp, recs, self.oodle_why, where))}
+    def oodle_serve(self):
+        """The game's own decoder, answering the shader split as it scans: the host's tool mode (nxnative/dm/host/hle_oodle.c DM_OODLE_SERVE), one host per split worker, each fed the
+        Oodle entries of the pack range it scans over a pipe — the way upstream's split always decoded them. This is the phone's path because the job-file one does not fit a phone:
+        Pokémon Legends: Z-A's 4.4 GB job, the decoder's 7.2 GB answer and a 7.6 GB decoded copy of the shaders are 19 GB of files, and the split maps the last beside the 4.75 GB
+        pack, so Android's low-memory killer ends the app mid-split (measured: free memory falls to 60 MB and the foreground process dies). Here the only big file the split touches
+        is the pack itself. The host is a native executable of this machine, so the porter's library path (the rootfs's glibc) is not passed to it (shader_split.py oodle).
+        → the split's environment"""
+        PROG.set(step="setting up the game's Oodle decoder")
+        dmhost = getattr(self, 'oodle_host_path', None)
+        if not dmhost:
+            dmhost = self.oodle_host(); self.oodle_host_path = dmhost
+        os.chmod(dmhost, 0o755)   # a file the App unpacked is not executable: the phone's own exec bit
+        say(f"shaders in Oodle-compressed archives ({self.oodle_why}): decoded by the game's own decoder {self.oodle_where}, as the split scans (no job file and no decoded copy)")
+        return {'DM_OODLE_HOST': str(dmhost), 'DM_OODLE_MODULES': str(self.patched)}
     def oodle_job(self, job, out, bnsh=False):
         """One Oodle job file (hle_oodle.c: "DMOJ" records) decoded into out ("DMOR"); the job file is removed. On the device the host runs as an executable and the rewritten
         modules go there once a port (device_oodle_end removes them); here it runs on this machine (the phone app's porter IS the device).
@@ -1200,6 +1218,16 @@ class Port:
             raise BuildError(f'the device has only {avail:.0f} MB of memory free: the shader translation has no room to run; close the other apps and start it again')
         return n, avail
 
+    SPLIT_MB = 900   # MB one split worker needs when its archive is Oodle-compressed: its own scan, and the game's own decoder running beside it (a game boot's modules)
+    def split_workers(self):
+        """The shader split's worker processes: as many as the device's free memory affords, capped by --jobs and by the low-memory mode. A worker that scans an Oodle-compressed archive
+        runs the game's own decoder beside it (one host per worker, shader_split.py oodle), so each one costs a decoder process on top of its own (SPLIT_MB) — the translation's own
+        figure would size a phone for eight of them. Never 0: the split says when there is no room at all (shader_split.py check_room)"""
+        avail = memory.available_mb()
+        n = memory.jobs(avail, os.cpu_count() or 8, forced=self.o.low_mem, worker_mb=self.SPLIT_MB)
+        if self.o.jobs > 0: n = min(n, self.o.jobs)
+        return max(1, n)
+
     # ---- shaders: upstream's split, then SPIR-V for the Vulkan backend ----
     def shaders(self):
         if getattr(self, 'gl', False):   # an OpenGL ES game: the driver compiles its shaders on the device
@@ -1215,7 +1243,9 @@ class Port:
             with stage('shader split'):
                 nsp.split_shaders(PY, NXNATIVE, [self.dirs[v] / 'RomFS' for v in sv], [self.dirs[v] / 'ExeFS/main' for v in sv], pkg, self.env, self.logs, self.g, bool(self.derived or self.provisional),
                                    oodle=getattr(self, 'oodle_run', None),   # Oodle-compressed archives: the game's own decoder (on the device, or here on the phone app)
-                                   aoc=self.aoc)   # DLC with shaders of its own (Xenoblade Chronicles 3's archives)
+                                   aoc=self.aoc,   # DLC with shaders of its own (Xenoblade Chronicles 3's archives)
+                                   jobs=self.split_workers())
+            memory.drop_cache(*(self.dirs[v] / 'RomFS' for v in sv))   # the archives are read: their pages go back to the system, which is what the translation needs next
         finally: self.device_oodle_end()
         self.dmsv = self.aw / 'shaders.dmsv'; kf = self.aw / 'shaders.dmsv.key'; cap = self.aw / 'captured_shaders'
         PROG.stage('Vulkan shaders', step='building the translator')

@@ -8,6 +8,7 @@
     python3 devtools/device_cli.py launch <title ID>     start a game in the app (no tapping)
     python3 devtools/device_cli.py ctl <title ID> <line> send DM_CTL lines to the running game (key presses)
     python3 devtools/device_cli.py shot <local path>      the phone's screen into a local PNG
+    python3 devtools/device_cli.py put <local> <remote>  a host file into the app's own folder
 
 The device comes from devtools/device.py (device.json or the environment), never from a serial in here.
 The environment is the app's guestEnv() (android/app/src/main/java/com/nx/android/data/Env.kt): that is what the
@@ -129,6 +130,15 @@ def shot(path):
     print(path)
 
 
+def put(local, remote):
+    """A host file into the app's own folder (run-as): its bytes through stdin, as the scripts are written. A file that is there already is kept once,
+    beside itself, as <name>.nx2a.bak (the tree came from the APK: the next full build's install puts it back)"""
+    subprocess.run(ADB + ['shell', f'run-as {PKG} sh -c "test -e {remote}.nx2a.bak || cp {remote} {remote}.nx2a.bak"'])   # nothing to keep: the copy fails, harmlessly
+    with open(local, 'rb') as f:
+        subprocess.run(ADB + ['exec-in', f'run-as {PKG} sh -c "cat > {remote}"'], stdin=f, check=True)
+    print(remote)
+
+
 def main(argv):
     if not argv or argv[0] == 'env':
         for k, v in ENV.items():
@@ -153,6 +163,9 @@ def main(argv):
         return 0
     if what == 'shot':
         shot(argv[1])
+        return 0
+    if what == 'put':
+        put(argv[1], argv[2])
         return 0
     print(__doc__)
     return 2

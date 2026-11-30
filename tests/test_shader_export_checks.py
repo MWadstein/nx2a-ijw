@@ -25,6 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ROOT / 'nxnative/dm/android/tools'
 sys.path.insert(0, str(TOOLS))
 import dmsv
+import stage_timing   # the pass timers main() opens: the harness runs main() alone, so the name has to come from here
 
 
 def reflection(key='0000000000000001', stage='cs'):
@@ -90,6 +91,7 @@ class ExportChecks(unittest.TestCase):
                    shader_products=products, GAME=game, MAP=str(table), XLATE_DLL='translator.dll',
                    a=SimpleNamespace(pkg=str(self.root/'pkg'), out=str(self.out), capture=None, keys='',
                                      jobs=self.jobs, dotnet='dotnet', zstd=self.zstd, report=str(self.report), spirv_tools=None),
+                   Stage=stage_timing.Stage,   # one line per pass into the log
                    STAGES={'vs': 0, 'cs': 5}, kinds_all=collections.Counter(),
                    captured=lambda _: {}, records=lambda _: [b'fixture'],
                    job_for=lambda key, stage, rec, w: ({'key': key, 'attr': {}}, b''),
@@ -101,7 +103,8 @@ class ExportChecks(unittest.TestCase):
                    compact_bindings=lambda spv, binds, res: (spv, binds, res),   # this line's bindless compacting before the children fork
                    fork_map=lambda fn, items, J, init=None: [fn(i) for i in items])
         source = TOOLS / 'shader_vk.py'; tree = ast.parse(source.read_text())
-        nodes = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in ('main', 'remap_handles', 'final_map', '_final_one', '_final_init')]
+        nodes = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in ('main', 'remap_handles', 'final_map', '_final_one', '_final_init',
+                                                                                     'scan_map', '_vertex_scan', '_fragment_scan')]
         exec(compile(ast.Module(body=nodes, type_ignores=[]), str(source), 'exec'), env)
         with mock.patch.dict(os.environ, {'WORK': str(self.root)}), mock.patch.object(subprocess, 'run', side_effect=self.translate), contextlib.redirect_stdout(self.log):
             env['main']()
@@ -374,6 +377,56 @@ class ForkPoolInTheRealModuleTest(unittest.TestCase):
         p = subprocess.run([sys.executable, '-c', snippet], capture_output=True, text=True)
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertEqual(p.stdout.strip(), '[2, 4, 6, 8]')
+
+
+class ScanChecks(unittest.TestCase):
+    """The two scans run in forked children now (scan_map); each child's body and the round/fallback shape are checked here with the modules the export writes."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix='nx2a_scan_check_'); self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+
+    def load(self, **extra):
+        source = TOOLS / 'shader_vk.py'; tree = ast.parse(source.read_text())
+        nodes = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in ('scan_map', '_vertex_scan', '_fragment_scan')]
+        env = dict(Path=Path, os=SimpleNamespace(), fork_map=lambda fn, items, J: [fn(it) for it in items],
+                   int_inputs=lambda spv: {'0': 'uint'}, spirv_bindings=lambda spv: ({}, [1, 1, 1], {1: [3, 0, 0], 3: [0, 0, 0]}))
+        env.update(extra)
+        exec(compile(ast.Module(body=nodes, type_ignores=[]), str(source), 'exec'), env)
+        return SimpleNamespace(**env)
+
+    def test_vertex_scan_reports_only_the_inputs_attr_lacks(self):
+        code = self.load(); key = f'{1:016x}'; (self.root / f'{key}.spv').write_bytes(module('vs'))
+        self.assertEqual(code._vertex_scan((key, str(self.root), {})), (key, {'0': 'uint'}, None))
+        self.assertEqual(code._vertex_scan((key, str(self.root), {'0': 'uint'})), (key, {}, None))
+
+    def test_vertex_scan_returns_a_failure_as_a_reason(self):
+        def bad(spv): raise ValueError('unreadable module')
+        code = self.load(int_inputs=bad); key = f'{1:016x}'; (self.root / f'{key}.spv').write_bytes(module('vs'))
+        self.assertEqual(code._vertex_scan((key, str(self.root), {})), (key, None, 'unreadable module'))
+
+    def test_fragment_scan_reports_the_mask_and_treats_a_missing_module_as_none(self):
+        code = self.load(); key = f'{1:016x}'; (self.root / f'{key}.spv').write_bytes(module('cs'))
+        self.assertEqual(code._fragment_scan((key, str(self.root))), (key, 3, None))
+        self.assertEqual(code._fragment_scan((f'{2:016x}', str(self.root))), (f'{2:016x}', 0, None))
+
+    def test_scan_map_without_fork_runs_in_order_once(self):
+        code = self.load(); done = []
+        self.assertEqual(code.scan_map(lambda i: i * 2, [1, 2, 3], 8, done.append), [2, 4, 6])
+        self.assertEqual(done, [3])
+
+    def test_scan_map_counts_each_round(self):
+        code = self.load(os=SimpleNamespace(fork=lambda: 0)); done = []
+        out = code.scan_map(lambda i: i, list(range(600)), 2, done.append)
+        self.assertEqual(out, list(range(600)))
+        self.assertEqual(done, [512, 600])
+
+    def test_scan_map_does_a_failed_round_itself(self):
+        def failing(fn, items, J): raise RuntimeError('a copy failed')
+        code = self.load(os=SimpleNamespace(fork=lambda: 0), fork_map=failing); done = []
+        with contextlib.redirect_stdout(io.StringIO()):
+            out = code.scan_map(lambda i: i * 10, [1, 2], 2, done.append)
+        self.assertEqual(out, [10, 20]); self.assertEqual(done, [2])
 
 
 if __name__ == '__main__': unittest.main()

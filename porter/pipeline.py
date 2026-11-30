@@ -12,6 +12,7 @@ from porter.revision import PLAYER_API_REVISION
 from porter.adb import NO_ADB, Adb, AdbError
 from porter.paths import DM, NXNATIVE
 from porter.upstream import BuildError, PROG, android_profile, game, nacp, nsp, profile_guess, say, trinity, uepak
+import stage_timing   # noqa: E402  (porter.upstream puts dm/android/tools on sys.path)
 
 PY = sys.executable
 # The overlay's font (Port.ui_font)
@@ -399,6 +400,20 @@ def shader_progress(line):
     return None
 
 
+def stage(name, workers=None):
+    return stage_timing.Stage(name, say, workers)
+
+
+def timing_report(say, logs):
+    """When a port ends or stops: its total in the log, and every timing line in <build folder>/logs/timing.log"""
+    lines = stage_timing.summary()
+    if not lines: return
+    say(lines[0])
+    if logs is not None:
+        try: (logs / 'timing.log').write_text('\n'.join(lines) + '\n', encoding='utf-8')
+        except OSError: pass
+
+
 class Port:
     def __init__(self, opts):
         self.o = opts
@@ -469,16 +484,16 @@ class Port:
             try:
                 self.inputs()
                 PROG.plan(1 + len(self.versions) + bool(self.fam['dlc']) + bool(o.firmware and self.ap.sysdata) + bool(o.fps60) + (5 if o.app else 6) + bool(o.install))   # nx_extract, the versions, the DLC, the system data, 60 fps, rewrite / split / Vulkan shaders / host / data (the app's mode makes no APK), install (unpack adds its own)
-                self.extract()
+                with stage('extract'): self.extract()
             finally: self.drop_unpacked()   # a failed run leaves no decompressed dumps behind either
-            self.check_graphics()
-            self.fps_unlock()
-            self.rewrite()
+            with stage('graphics check'): self.check_graphics()
+            with stage('60 fps'): self.fps_unlock()
+            with stage('rewrite', o.jobs): self.rewrite()
             if o.install: self.pull_captures()
             self.shaders()
-            self.host()
-            self.apk()
-            self.data()
+            with stage('host', o.jobs): self.host()
+            with stage('APK'): self.apk()
+            with stage('data pack'): self.data()
             if o.install: self.install()
             nsp.rmtree(self.work / 'tmp')
             self.result.update(title_id=self.g.id, name=self.app_name, package=self.package, version=self.pkg_ver, display=self.display, language=self.lang,
@@ -488,7 +503,7 @@ class Port:
                                  + (f'; {self.derived_mem}' if self.derived_mem else ''))
             for x in self.lost: say(f'[RED] {x}')
             return self.result
-        finally: self.drop_profile()   # the copy of the imported profile goes when the port is done
+        finally: timing_report(say, getattr(self, 'logs', None)); self.drop_profile()   # the copy of the imported profile goes when the port is done
 
     # ---- inputs: the folder's games and versions, the profile, the version to pack ----
     def inputs(self):
@@ -1182,13 +1197,14 @@ class Port:
         try:
             if getattr(self, 'glslc_why', ''): self.glslc_capture()   # shaders the game compiles at boot with its own GLSLC: the game's own compiler, here on the phone app or on the device
             if getattr(self, "ue_why", ""): self.device_ue()   # Unreal's shader code archives, decoded with the game's own Oodle (on the device, or here on the phone app) into <version dir>/ue_shaders before the split reads them
-            nsp.split_shaders(PY, NXNATIVE, [self.dirs[v] / 'RomFS' for v in sv], [self.dirs[v] / 'ExeFS/main' for v in sv], pkg, self.env, self.logs, self.g, bool(self.derived or self.provisional),
-                               oodle=getattr(self, 'oodle_run', None),   # Oodle-compressed archives: the game's own decoder (on the device, or here on the phone app)
-                               aoc=self.aoc)   # DLC with shaders of its own (Xenoblade Chronicles 3's archives)
+            with stage('shader split'):
+                nsp.split_shaders(PY, NXNATIVE, [self.dirs[v] / 'RomFS' for v in sv], [self.dirs[v] / 'ExeFS/main' for v in sv], pkg, self.env, self.logs, self.g, bool(self.derived or self.provisional),
+                                   oodle=getattr(self, 'oodle_run', None),   # Oodle-compressed archives: the game's own decoder (on the device, or here on the phone app)
+                                   aoc=self.aoc)   # DLC with shaders of its own (Xenoblade Chronicles 3's archives)
         finally: self.device_oodle_end()
         self.dmsv = self.aw / 'shaders.dmsv'; kf = self.aw / 'shaders.dmsv.key'; cap = self.aw / 'captured_shaders'
         PROG.stage('Vulkan shaders', step='building the translator')
-        xlate, xkey = self.translator()
+        with stage('translator', self.o.jobs): xlate, xkey = self.translator()
         PROG.set(step='checking the inputs')
         def input_key():
             # The translator's own inputs, found by following its imports (the bundle's readers are none of
@@ -1219,12 +1235,14 @@ class Port:
                 if step.startswith(('compressing', 'verifying')): note = ''
                 if done is not None: PROG.set(step=step, done=done, total=total, unit='shaders', note=note or None)
                 else: PROG.set(step=step)
+            elif s.startswith('shader timing: '): say(s); stage_timing.note(s)
             elif s.startswith('[RED] '): say(s)
         workers, avail = self.translation_workers()   # read again: the split in front may have taken some memory
         free = 'the device reports no memory' if avail is None else f'{avail:.0f} MB free'
         say(f'shader translation: {workers} worker(s) ({memory.basis(avail, self.o.low_mem)}; {free})')
-        nsp.run([PY, DM / 'android/tools/shader_vk.py', pkg, tmp, '--jobs', str(workers), '--dotnet', self.tools['dotnet'], '--xlate', xlate, '--capture', cap, '--report', report],
-                self.logs / 'android_shaders.log', env=self.env, on_line=line)
+        with stage('Vulkan shaders', workers):
+            nsp.run([PY, DM / 'android/tools/shader_vk.py', pkg, tmp, '--jobs', str(workers), '--dotnet', self.tools['dotnet'], '--xlate', xlate, '--capture', cap, '--report', report],
+                    self.logs / 'android_shaders.log', env=self.env, on_line=line)
         import shader_products
         try:
             count, expected, complete = shader_products.check_bundle(tmp, json.loads(report.read_text(encoding='utf-8')))

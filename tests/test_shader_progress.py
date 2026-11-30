@@ -26,7 +26,8 @@ class ShaderProgress(unittest.TestCase):
             self.assertEqual(shader_progress(f'progress: {step}: 1/2 shaders')[0], step)
 
     def test_other_lines_are_not_progress(self):
-        for line in ('translating 66230 shaders in 8 batches ...', 'progress: something else', '[RED] a shader failed', '', 'progress: translating shaders'):
+        for line in ('translating 66230 shaders in 8 batches ...', 'progress: something else', '[RED] a shader failed', '', 'progress: translating shaders',
+                     'shader timing: translate: wall 55.0 s, cpu 390.1 s, 7.1 of 8 cores busy, 8 workers'):
             self.assertIsNone(shader_progress(line), line)
 
 

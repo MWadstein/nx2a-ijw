@@ -22,6 +22,7 @@ import dmsh_facts, dmsh_chain, dmsv, dmsh_ampere, shader_products, spv_half, spv
 
 from forkpool import fork_map   # noqa: E402  (the pool without /dev/shm's semaphores, as on Android)
 from shader_stage import glslc_stage   # a code area's stage: the package reader's rule (headerless compute code included), in a module of its own
+from stage_timing import Stage   # one line per pass: wall, CPU and cores busy (the porter writes them into timing.log)
 
 ap = argparse.ArgumentParser()
 ap.add_argument('pkg'); ap.add_argument('out')
@@ -510,10 +511,46 @@ def final_map(items, J, w, patches=None, tools=None):
     _final_init(w, patches, tools)
     return fork_map(_final_one, items, J)
 
+def _vertex_scan(item):
+    """One vertex shader's inputs the first pass did not report as integers (int_inputs), in a forked child: the module is read back from disk, as the serial loop did.
+    A shader that fails comes back with its reason, not as an exception: the parent lists it, as _final_one's does"""
+    k, w, attr = item
+    try:
+        spv_path = Path(w) / f'{k}.spv'
+        spv = spv_path.read_bytes() if spv_path.is_file() else None
+        return k, ({l: t for l, t in int_inputs(spv).items() if l not in attr} if spv is not None else {}), None
+    except Exception as e:
+        return k, None, str(e)
+
+def _fragment_scan(item):
+    """One fragment shader's input locations (a mask) for the geometry shaders' passthrough, in a forked child"""
+    k, w = item
+    try:
+        spv_path = Path(w) / f'{k}.spv'
+        spv = spv_path.read_bytes() if spv_path.is_file() else None
+        return k, (spirv_bindings(spv)[2][1][0] if spv is not None else 0), None
+    except Exception as e:
+        return k, None, str(e)
+
+def scan_map(fn, items, J, done):
+    """A scan over forked children (forkpool.py, as final_map runs the per-shader end), a round of 256 items per worker at a time so the progress line still moves
+    (done(n) is told after each round); in order where fork does not exist (Windows) or with one worker. A round a copy fails is done here instead"""
+    if J <= 1 or not hasattr(os, 'fork'):
+        out = [fn(it) for it in items]; done(len(items)); return out
+    out, step = [], J * 256
+    for i in range(0, len(items), step):
+        part = items[i:i + step]
+        try: out += fork_map(fn, part, J)
+        except RuntimeError:
+            print('[RED] a forked copy failed: this round is done in this process instead', flush=True); out += [fn(it) for it in part]
+        done(min(i + step, len(items)))
+    return out
+
 def main():
     # The progress lines are at most this many seconds apart: a translation of minutes is not a silence, a log of thousands of lines is no help either. The last one of a pass always goes out.
     BEAT = 3.0
     handle_remaps = {}; patches = spirv_patches()
+    tell = lambda text: print(text, flush=True)
     table = GAME.table('android_shader_handles.tsv')
     if table.exists():
         for line in table.read_text().splitlines():
@@ -587,28 +624,28 @@ def main():
         # The time a batch took is measured inside it: with more batches than processes they do not all start at once.
         print(f'{step}: {len(chunks)} batches, {time.time() - t0:.0f} s (the slowest batch {max(ends) if ends else 0:.0f} s)', flush=True)
     print(f'translating {len(keys)} shaders in batches of up to 1024 ...', flush=True)
-    translate(keys, f'translating {len(keys):,} shaders')
+    with Stage('translate', tell, a.jobs, 'shader'):
+        translate(keys, f'translating {len(keys):,} shaders')
     # second pass (as the Mac chain's dmsh_build.py finish): vertex shaders with inputs used only as integers, translated again with those inputs reported as uint (int_inputs)
     vertex = [k for k in keys if stages[k] == 'vs' and k not in failures]
+    def vertex_done(n):
+        print(f'progress: finish vertex: {n}/{len(vertex)} shaders', flush=True)
     if vertex: print(f'progress: finish vertex: 0/{len(vertex)} shaders', flush=True)
     again = []
-    for i, k in enumerate(vertex, 1):
-        try:
-            spv_path = Path(w) / f'{k}.spv'
-            spv = spv_path.read_bytes() if spv_path.is_file() else None
-            if spv is not None:
-                extra = {l: t for l, t in int_inputs(spv).items() if l not in jobs[k]['attr']}
-                if extra:
+    scan_j = max(1, min(a.jobs, len(vertex)))
+    with Stage('vertex scan', tell, scan_j, 'shader'):
+        if vertex:
+            for k, extra, err in scan_map(_vertex_scan, [(k, w, jobs[k]['attr']) for k in vertex], scan_j, vertex_done):
+                if err is not None: failures[k] = err
+                elif extra:
                     jobs[k]['attr'].update(extra)
                     # A failed retry must not retain the first pass's incompatible input interface.
                     for suffix in ('.spv', '.res.json'): os.unlink(os.path.join(w, k + suffix))
                     again.append(k)
-        except Exception as e: failures[k] = str(e)
-        if i % 256 == 0 or i == len(vertex):
-            print(f'progress: finish vertex: {i}/{len(vertex)} shaders', flush=True)
     if again:
         print(f'translating {len(again)} vertex shaders again with their integer inputs ...', flush=True)
-        translate(again, f'translating {len(again):,} shaders again')
+        with Stage('vertex retry', tell, a.jobs, 'shader'):
+            translate(again, f'translating {len(again):,} shaders again')
     # android_fetch1d buffer (game profile, default off): the texture slots a shader reads with 1D integer fetches and the answer table gives no type for (res "fetch1d",
     # translated as 2D rows) are translated again as texture buffers. Vulkan has no image over a buffer, so a texture buffer bound in such a slot read the dummy view.
     # DRAGON QUEST XI S reads its skinning bone matrices so (Unreal's Buffer<float4>): every skinned character was invisible. A 1D texture bound in a slot answered so
@@ -630,21 +667,22 @@ def main():
             except Exception as e: failures[k] = str(e)
         if again:
             print(f'translating {len(again)} shaders again with their 1D integer fetch slots as texture buffers (android_fetch1d buffer) ...', flush=True)
-            translate(again, f'translating {len(again):,} shaders again (1D fetch slots)')
+            with Stage('fetch1d retry', tell, a.jobs, 'shader'):
+                translate(again, f'translating {len(again):,} shaders again (1D fetch slots)')
     # Standalone software GS passthrough needs only locations consumed by the bundle's fragment
     # shaders. Forwarding 16 vec4s plus built-ins exceeds a 64-component geometry input limit.
     # Guest reads used for culling remain tracked independently. XFB keeps the conservative path.
     fragment = [k for k in keys if stages[k] == 'ps' and k not in failures]
+    def fragment_done(n):
+        print(f'progress: finish fragment: {n}/{len(fragment)} shaders', flush=True)
     if fragment: print(f'progress: finish fragment: 0/{len(fragment)} shaders', flush=True)
     fragment_inputs = 0
-    for i, k in enumerate(fragment, 1):
-        try:
-            spv_path = Path(w) / f'{k}.spv'
-            spv = spv_path.read_bytes() if spv_path.is_file() else None
-            if spv is not None: fragment_inputs |= spirv_bindings(spv)[2][1][0]
-        except Exception as e: failures[k] = str(e)
-        if i % 256 == 0 or i == len(fragment):
-            print(f'progress: finish fragment: {i}/{len(fragment)} shaders', flush=True)
+    scan_j = max(1, min(a.jobs, len(fragment)))
+    with Stage('fragment scan', tell, scan_j, 'shader'):
+        if fragment:
+            for k, mask, err in scan_map(_fragment_scan, [(k, w) for k in fragment], scan_j, fragment_done):
+                if err is not None: failures[k] = err
+                else: fragment_inputs |= mask
     geometry = [k for k in keys if stages[k] == 'gs' and not jobs[k].get('xfb') and k not in failures]
     for k in geometry:
         jobs[k]['gs_passthrough_mask'] = fragment_inputs & 0xffff
@@ -652,7 +690,8 @@ def main():
             if os.path.exists(os.path.join(w, k + suffix)): os.unlink(os.path.join(w, k + suffix))
     if geometry:
         print(f'translating {len(geometry)} geometry shaders with fragment input mask {fragment_inputs:#x} ...', flush=True)
-        translate(geometry, f'translating {len(geometry):,} geometry shaders')
+        with Stage('geometry retry', tell, a.jobs, 'shader'):
+            translate(geometry, f'translating {len(geometry):,} geometry shaders')
     errs = collections.Counter()
     for r in rs:
         for ln in r.stderr.splitlines():
@@ -670,18 +709,19 @@ def main():
     # whole pass. Rounds of at most a few thousand keep each fork cheap and count every round; the bundle reads its modules
     # from disk and the entries keep the keys' order, so the bundle is the same.
     step = max(1, min(2048, (len(items) + 7) // 8))
-    for first in range(0, len(items), step):
-        part = items[first:first + step]
-        for key16, got, err in final_map(part, min(a.jobs, len(part)), w, patches, a.spirv_tools):
-            if err is not None:
-                failed.append([f'{key16:016x}', err])
-                fails[err] += 1
-                print(f'[RED] {failed[-1][0]}: {err}', flush=True)
-                continue
-            st, k, cl, refl, spv_path = got
-            for e in cl: kinds_all[e['kind']] += 1
-            entries.append((key16, STAGES.get(st, 0), Path(spv_path), refl))
-        print(f'progress: finish bundle: {first + len(part)}/{len(items)} shaders', flush=True)
+    with Stage('bundle', tell, a.jobs, 'shader'):
+        for first in range(0, len(items), step):
+            part = items[first:first + step]
+            for key16, got, err in final_map(part, min(a.jobs, len(part)), w, patches, a.spirv_tools):
+                if err is not None:
+                    failed.append([f'{key16:016x}', err])
+                    fails[err] += 1
+                    print(f'[RED] {failed[-1][0]}: {err}', flush=True)
+                    continue
+                st, k, cl, refl, spv_path = got
+                for e in cl: kinds_all[e['kind']] += 1
+                entries.append((key16, STAGES.get(st, 0), Path(spv_path), refl))
+            print(f'progress: finish bundle: {first + len(part)}/{len(items)} shaders', flush=True)
     # The validated modules are already on disk. Do not retain their aggregate
     # SPIR-V or the source packs/jobs while dmsv compresses bounded batches.
     packs.clear(); jobs.clear(); c1s.clear(); cap.clear()
@@ -698,7 +738,8 @@ def main():
         if done < total and now - vplast[0] < BEAT: return
         vplast[0] = now
         print(f'progress: verifying {total:,} shaders: {done}/{total} shaders ({now - t0:.0f}s)', flush=True)
-    ver, raw, stored = dmsv.write(a.out, entries, level=a.zstd, jobs=a.jobs, progress=compressed, verify=verified)
+    with Stage('compress and verify', tell, a.jobs, 'shader'):
+        ver, raw, stored = dmsv.write(a.out, entries, level=a.zstd, jobs=a.jobs, progress=compressed, verify=verified)
     if a.report:
         with open(a.report, 'w', encoding='utf-8') as f: json.dump(dict(schema=1, expected=expected, failed=failed), f)
     print(f'{len(entries)} of {len(keys)} shaders → {a.out} ({os.path.getsize(a.out) / 2**20:.1f} MB, version {ver}: SPIR-V {raw / 2**20:.1f} MB'

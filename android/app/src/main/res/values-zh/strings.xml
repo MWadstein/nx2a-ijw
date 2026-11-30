@@ -653,7 +653,7 @@
     <string name="pad_layout_label">按印字（Xbox）</string>
     <string name="pad_layout_hint">按位置沿用 NS 布局；按印字跟随手柄上印的字母。</string>
     <string name="pad_layout_prompt_title">手柄设置</string>
-    <string name="pad_layout_prompt_step">第 %1$d 步，共 4 步</string>
+    <string name="pad_layout_prompt_step">第 %1$d 步，共 %2$d 步</string>
     <string name="pad_layout_prompt_step_instruction">请按手柄的 %1$s 键。</string>
     <string name="pad_layout_prompt_position_top">上</string>
     <string name="pad_layout_prompt_position_right">右</string>

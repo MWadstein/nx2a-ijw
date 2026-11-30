@@ -4,6 +4,8 @@ Every line below comes from the port itself: `porter/pipeline.py` times its stag
 
 The runs are on the Odin 3 Portal (8 cores), one after the other: run 1 with the synced exporter (the two scans still serial), run 2 with the vertex and fragment scans on the fork pool (`scan_map`). FINAL FANTASY RESONANCE is `0100606026F12000` (73,512 shaders, 61,305 of them fragment); Xenoblade Chronicles X Definitive Edition is `0100453019AA8000` (22,846 shaders). Stages at 0.0 s were reused caches (extract, rewrite, the 60 fps patch, the translator). Cores busy is CPU seconds divided by wall seconds; workers is the number of copies the stage was given.
 
+**Cores busy is not a serial-loop meter by itself.** It counts CPU seconds, and a stage that waits (a socket, a lock) spends that time at 0.0 cores without being serial: `60 fps` on XCX read 6.8 s at 0.2 cores in run 2 because the FPSLocker-Warehouse fetch was waiting out the app's proxy, not because one core was busy. A low reading means "mostly waiting or one thread", and only the stage's own split says which (see [the 60 fps stage after its fix](#the-60-fps-stage-after-its-fix-2026-11-30)).
+
 ## FINAL FANTASY RESONANCE
 
 | Stage | run 1: wall | run 1: cores busy | run 2: wall | run 2: cores busy | workers |
@@ -54,12 +56,25 @@ The bundle hash is `6c03b910348499fb6064c70f230d5cf7e499998a8760cd4af9db906c8d0c
 
 The bundle hash is `e959e316aeaf59a111d1284c5e59d130c1bf0fe1d43deca89d8c3d136785424b` in both runs.
 
+### The 60 fps stage after its fix (2026-11-30)
+
+The stage was two costs: a byte-by-byte scan of `main` for the FPSLocker config's code cave (`fpsasm.cave`, 1.08 s at this game's 31 MB image) and the warehouse fetch (0.2–0.4 s when the proxy kept the handshake, up to 15 s of 1+2+4+8 s backoff when it did not). The scan now finds zero runs with `bytes.find` (0.043 s on the same image), and the config is fetched on a thread started before extraction and joined at the stage, so the fetch overlaps the 21 s extract.
+
+| Run | wall | cores busy | fetch | joined | convert |
+|---|---:|---:|---:|---:|---:|
+| run 2 above (before) | 6.8 s | 0.2 | on the stage | — | — |
+| clean build (before) | 1.9 s | 0.8 | on the stage | — | — |
+| cold build (after) | 0.5 s | 1.0 | 0.2 s in the background | 0.00 s | 0.48 s |
+| warm build (after) | 0.7 s | 0.8 | 0.2 s in the background | 0.12 s | 0.52 s |
+
+`timing.log` carries the split as a plain line: `60 fps timing: config fetched in 0.2 s in the background, joined in 0.00 s; convert 0.48 s`. The stage's own log line says whether the config came from the warehouse, a prefetch, or the copy a failed fetch fell back on. `fpslock.tsv`, `patches.py` and the cached YAML were byte-identical to the 2026-11-30 run before the change (`e040a9d6…`, `3cb245dc…`, `26079da6…`), so the speed is all that changed.
+
 ## Findings
 
 - The two scans were the only serial loops left in the shader stage: on FFR they took 99.2 s of the 526.2 s Vulkan stage at 1.0 cores and now take 27.7 s at 6.9/6.3 cores; on XCX 8.5 s at 1.0 cores became 2.2 s. That is the 69.1 s (13%) FFR total gain, with the bundle unchanged.
 - The bundle (the per-shader end) is the largest pass on FFR (229–230 s) and already runs at 6.7 cores; the second is the translation (168–169 s at 7.2). The remaining time is real work, not idle cores.
 - `shader split` is 29.9 s on XCX at 3.8 cores — parallel enough that it is not the plan's serial-loop case (>5 s under 1.5 cores), but it is the second-largest stage there and worth watching.
-- The `60 fps` stage on XCX took 6.8 s at 0.2 cores in run 2 (it was 2.0 s in run 1, a cache warm-up difference): more than 5 s under 1.5 cores, so it is a serial loop by the audit's rule. It is one file rewrite and is tracked as its own todo, not changed here.
+- The `60 fps` stage on XCX took 6.8 s at 0.2 cores in run 2 (it was 2.0 s in run 1, a cache warm-up difference). That is waiting, not a serial loop: the cave scan and the warehouse fetch, split apart in [the section above](#the-60-fps-stage-after-its-fix-2026-11-30); it is now 0.5–0.7 s at 1.0 cores, with the fetch on a background thread.
 - `compress and verify` runs at 2.1–2.3 cores: the compressor is partly serial, but it is only 4–22 s.
 - The host stage is 5.7 s at 4.5 cores on XCX run 1 and 0.3 s when cached: not a loop to fix.
 - Stages that printed 0.0 s were reused caches; a real port from an empty build folder measures extract and rewrite too.

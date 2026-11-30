@@ -79,17 +79,26 @@ def cave(image, need, forbidden=(), text=None):
         bad.update(range(off - 8, off + 16))
     lo, hi = text or (0, len(image))
     n = len(image)
+    lim = max(need + 16, 64)
+    # The run is found by bytes.find, which the runtime scans at memory speed; a byte loop here cost
+    # ~19 MB/s and this walks most of a large main (17.8 MB of XCX's main took ~1.35 s). Positions
+    # inside a run need not be tried: an aligned start on zeros has zeros in the word before it,
+    # which _terminator rejects, so the first aligned zero of a run is the only candidate in it.
+    # need is a whole number of instructions (at least 4), so the 4-byte pattern loses no run that
+    # could hold one; the shorter pattern covers a caller that asks for fewer bytes.
+    zp = b'\0\0\0\0' if need >= 4 else b'\0' * max(need, 1)
     i = lo
     while i < hi:
-        if image[i] or i % 4:
-            i += 1
-            continue
-        j = i
-        while j < n and not image[j] and j - i < max(need + 16, 64):
+        z = image.find(zp, i)
+        if z < 0: break
+        s = (z + 3) & ~3   # the first 4-aligned position in that run
+        if s >= hi: break
+        j = s
+        while j < n and not image[j] and j - s < lim:
             j += 1
-        if _terminator(image, i) and j - i >= need and not any(k in range(i, i + need) for k in bad):
-            return i
-        i = max(j, i + 1)
+        if j - s >= need and _terminator(image, s) and not any(k in range(s, s + need) for k in bad):
+            return s
+        i = max(j, s + 4)   # the starts further into this run have zeroes in the word before them too: no candidate there
     raise AsmError(f'no {need}-byte run of zero padding after a ret or branch is free in main')
 
 

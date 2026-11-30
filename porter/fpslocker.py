@@ -7,7 +7,7 @@
 # A config that uses anything else (asm_a64, DECLARATIONS, VARIABLE / HEAP / ALIAS addresses, refresh_rate) is refused whole: its entries work together, and half of them
 # can leave the game worse off than at 30 fps. Of the 1,462 configs on 2026-10-28, 1,160 convert.
 # The warehouse has no license: its configs are fetched for the player's own build at port time and never kept in the repository.
-import ast, math, os, re, socket, ssl, struct, time, urllib.error, urllib.request
+import ast, math, os, re, socket, ssl, struct, threading, time, urllib.error, urllib.request
 from pathlib import Path
 
 RAW = 'https://raw.githubusercontent.com/masagrator/FPSLocker-Warehouse/v4/SaltySD/plugins/FPSLocker/patches/{tid}/{bid}.yaml'
@@ -72,6 +72,73 @@ def nso_image(path):
         raw = d[fo:fo + csz[i]]
         img[mo:mo + sz] = lz4.block.decompress(raw, uncompressed_size=sz) if flags >> i & 1 else raw
     return bytes(img), d[0x40:0x50].hex()
+
+
+def nso_build_id(path):
+    """The build ID in an NSO's header, read without unpacking the file (layout() unpacks it and
+    returns the same 32 hex digits): a derived build is known by it right after extraction."""
+    with open(path, 'rb') as f: d = f.read(0x50)
+    if d[:4] != b'NSO0': raise Refused(f'{path} is not an NSO')
+    return d[0x40:0x50].hex()
+
+
+def write_cache(path, text):
+    """The copy a port falls back on when the warehouse cannot be reached. Written aside and renamed,
+    so a port killed mid-write leaves the previous copy, never half of one."""
+    p = Path(path); p.parent.mkdir(parents=True, exist_ok=True); tmp = p.with_name(p.name + '.part')
+    tmp.write_text(text, encoding='utf-8'); os.replace(tmp, p)
+
+
+class Prefetch:
+    """A config fetched on another thread, started before the stage that needs it (pipeline.py's
+    60 fps stage).
+
+    That stage's wall time is the fetch: the phone's CONNECT proxy drops about one handshake in three
+    and fetch() backs off for 1+2+4+8 s, which turned a 8 KB file into 6.8 s of a port. The build ID
+    is known before extraction (a profile's `build` row) or right after it (the NSO's header), and
+    extraction takes far longer than a fetch, retries included. take() joins the thread once and
+    returns what fetch() returned (None for a 404), or raises what fetch() raised. The build ID is a
+    hint only: the caller checks it against the NSO it actually packs.
+    """
+    def __init__(self, title_id, build_id, path):
+        self.title_id, self.build_id, self.path = title_id, build_id, path
+        self._text, self._error, self.cache_error, self.seconds = None, None, None, None
+        self._started = time.monotonic()
+        self._thread = threading.Thread(target=self._run, name='fpslock-fetch', daemon=True)
+        self._thread.start()
+
+    def _run(self):
+        try:
+            self._text = fetch(self.title_id, self.build_id)
+            if self._text is not None:
+                try: write_cache(self.path, self._text)
+                except OSError as e: self.cache_error = e
+        except Exception as e:
+            self._error = e
+        finally:
+            self.seconds = time.monotonic() - self._started
+
+    def take(self):
+        """What fetch() returned (None for a 404) after joining the thread once; raises its error."""
+        self._thread.join()
+        if self._error is not None: raise self._error
+        return self._text
+
+
+def prefetch(title_id, build_id, path): return Prefetch(title_id, build_id, path)
+
+
+def prefetch_all(title_id, build_ids, cache_dir, limit=8):
+    """One background fetch per build the profile names, keyed by build ID (lowercase hex).
+
+    A packed version's `build` row can name a build the folder does not hold (a dump of an untested
+    update is packed from a profile derived from another row), so the row's own ID is not the one the
+    NSO reports: every build the profile names is fetched, and the stage keeps the one that matches."""
+    out = {}
+    for build_id in list(build_ids)[:limit]:
+        b = str(build_id or '').strip().lower()
+        if b and b not in out: out[b] = Prefetch(title_id, b, cache_dir / f'{b[:16].upper()}.yaml')
+    return out
 
 
 # ---- expressions (TinyExpr's syntax: ^ is a power) over FORMAT.md's globals ----

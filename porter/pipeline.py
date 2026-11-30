@@ -552,6 +552,14 @@ class Port:
         self.have = have
         self.aw = self.work / 'android'; self.logs = self.work / 'logs'
         for d in (self.aw, self.logs, self.work / 'tmp'): d.mkdir(parents=True, exist_ok=True)
+        # The 60 fps stage's wall time is the warehouse fetch, and a profile names its builds already:
+        # fetch each one here, so extraction and the rewrite run while the proxy's dropped handshakes
+        # are waited out (fps_unlock keeps the one the NSO reports). A derived pack's row can name a
+        # build the folder does not hold, so no single row is trusted; one no row names (a provisional
+        # profile's) is read from the extracted NSO instead, in extract().
+        self.fps_pre = {}
+        if self.o.fps60 and self.fps_warehouse():
+            self.fps_pre = fpslocker.prefetch_all(g.id, [b.get('main', '') for b in builds.values()], self.aw / 'fpslock')
         # DM_GAME picks the profile for every tool; WORK keeps their temporary folders inside the build folder (the shader translator writes thousands of files)
         self.env.update(DM_GAME=g.id, DM_ROOT=str(self.work), WORK=str(self.work / 'tmp'))
 
@@ -667,6 +675,14 @@ class Port:
             say(f'{self.derived}: packing {self.pkg_ver} from a profile derived from it')
             self.versions, self.dirs = [self.pkg_ver], {self.pkg_ver: self.dirs[self.pkg_ver]}
         self.game = self.dirs[self.pkg_ver]
+        # A build no profile row names (a provisional profile's) is read from the NSO now (a header read,
+        # not a decode), so the 60 fps stage's fetch overlaps the profile's derivation, the rewrite and
+        # the shaders (fps_unlock keeps it).
+        if o.fps60 and self.fps_warehouse():
+            try: bid = fpslocker.nso_build_id(self.game / 'ExeFS/main')
+            except (OSError, fpslocker.Refused): bid = ''
+            if bid and bid not in (self.fps_pre or {}):
+                self.fps_pre = dict(self.fps_pre or {}, **fpslocker.prefetch_all(self.g.id, [bid], self.aw / 'fpslock'))
         nsp.rmtree(self.work / 'profile-mem')   # an earlier run's --alias-headroom copy (mem_profile)
         if self.derived:   # the derived profile (android.tsv included) goes into the build folder, and every tool takes it first
             pdir = self.work / 'profile-derived'   # not profile/: an experimental port's copy there is the profile it derives from
@@ -1165,6 +1181,10 @@ class Port:
         if getattr(self, 'oodle_local', False): nsp.rmtree(self.work / 'tmp/oodle')
 
     # ---- 60 fps (--fps60): the profile's own cap (fps_target: frame-step stubs or hle_fpslock.c's rows), else the community's FPSLocker config of the build ----
+    def fps_warehouse(self):
+        """Whether --fps60 takes the community's FPSLocker config: the profile has neither its own 30 fps ceiling nor its own cap."""
+        return self.g.get('fps_ceiling', '0') == '0' and self.g.get('fps_target', '0') == '0'
+
     def fps_unlock(self):
         self.fps_env, self.fps_files = [], {}
         self.env.pop('DM_PATCHES_EXTRA', None)
@@ -1176,16 +1196,24 @@ class Port:
             self.fps_env = ['DM_FPS_TARGET=60']; PROG.end('the game profile\'s own frame-rate cap (fps_target), at 60'); return
         img, bid, text_range, data_range = fpsasm.layout(self.game / 'ExeFS/main')
         src = fpslocker.url(self.g.id, bid); d = self.aw / 'fpslock'; d.mkdir(exist_ok=True); cache = d / f'{bid[:16].upper()}.yaml'
-        PROG.set(step='fetching the FPSLocker-Warehouse config')
-        try: text = fpslocker.fetch(self.g.id, bid)
+        pres, self.fps_pre = getattr(self, 'fps_pre', None) or {}, {}
+        pre = pres.pop(str(bid).lower(), None)   # the NSO's ID is the one that counts, whatever the profile rows named
+        PROG.set(step='fetching the FPSLocker-Warehouse config' if pre is None else 'the FPSLocker-Warehouse config')
+        wait = time.monotonic()
+        try: text = pre.take() if pre is not None else fpslocker.fetch(self.g.id, bid)
         except OSError as e:
             if not cache.is_file(): say(f'[RED] 60 fps: {src} could not be fetched ({e}): no FPSLocker config applied; built-in profile patches are unaffected'); PROG.end('external config not fetched; built-in patches unaffected'); return
             text = cache.read_text(encoding='utf-8'); say(f'[RED] 60 fps: {src} could not be fetched ({e}): using the copy fetched before')
+        wait = time.monotonic() - wait
+        if pre is not None and pre.cache_error: say(f'[RED] 60 fps: the prefetched config could not be cached ({pre.cache_error})')
         if text is None:
             nsp.rmtree(cache); say(f'60 fps: FPSLocker-Warehouse has no config for main build {bid[:16].upper()}: no FPSLocker config applied; built-in profile patches are unaffected'); PROG.end('no external config for this build; built-in patches unaffected'); return
-        cache.write_text(text, encoding='utf-8')
+        if pre is None: fpslocker.write_cache(cache, text)
+        convert = time.monotonic()
         try: tsv, cuts = fpslocker.convert(text, img, bid, src, text_range=text_range, data_range=data_range)
         except fpslocker.Refused as e: say(f'[RED] 60 fps: {src} cannot be applied ({e}): no FPSLocker config applied; built-in profile patches are unaffected'); PROG.end('external config not applicable; built-in patches unaffected'); return
+        convert = time.monotonic() - convert
+        stage_timing.note(f'60 fps timing: config ' + (f'fetched in {pre.seconds:.1f} s in the background, joined in {wait:.2f} s' if pre is not None else f'fetched in {wait:.2f} s') + f'; convert {convert:.2f} s')
         (d / 'fpslock.tsv').write_text(tsv, encoding='utf-8', newline='\n')
         if cuts:   # code bytes: the rewriter's cuts, applied before it rewrites main (patch_nso.py DM_PATCHES_EXTRA; part of the rewrite's reuse key)
             (d / 'patches.py').write_text(fpslocker.patches_py(bid, cuts, src), encoding='utf-8', newline='\n'); self.env['DM_PATCHES_EXTRA'] = str(d / 'patches.py')

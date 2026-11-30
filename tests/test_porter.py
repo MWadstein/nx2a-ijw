@@ -1032,6 +1032,62 @@ class FpsLocker(unittest.TestCase):   # porter/fpslocker.py: FPSLocker-Warehouse
                 fpslocker.fetch('0100FF500E34A000', self.BID)
         self.assertEqual(opened.call_count, 1)   # the proxy is missing or wrong; waiting will not fix it
 
+    def test_prefetch_fetches_ahead_and_writes_the_cache_whole(self):
+        from porter import fpslocker
+        class Reply:
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self): return b'hello'
+        p = Path(tempfile.mkdtemp(prefix='nx2a_fpslock_')) / 'fpslock' / f'{self.BID[:16].upper()}.yaml'
+        with mock.patch.object(fpslocker.urllib.request, 'urlopen', return_value=Reply()):
+            pre = fpslocker.prefetch('0100FF500E34A000', self.BID, p)
+            self.assertEqual(pre.take(), 'hello')
+        self.assertEqual(p.read_text(encoding='utf-8'), 'hello')   # the next port that cannot reach the warehouse has it
+        self.assertFalse(p.with_name(p.name + '.part').exists())   # written aside and renamed, so a kill mid-write leaves no half file
+        self.assertGreaterEqual(pre.seconds, 0)
+
+    def test_prefetch_keeps_a_404_as_no_config(self):
+        from porter import fpslocker
+        p = Path(tempfile.mkdtemp(prefix='nx2a_fpslock_')) / 'x.yaml'
+        missing = urllib.error.HTTPError(fpslocker.url('0100FF500E34A000', self.BID), 404, 'Not Found', {}, None)
+        with mock.patch.object(fpslocker.urllib.request, 'urlopen', side_effect=missing):
+            pre = fpslocker.prefetch('0100FF500E34A000', self.BID, p)
+            self.assertIsNone(pre.take())
+        self.assertFalse(p.exists())
+
+    def test_prefetch_raises_what_the_fetch_raised(self):
+        from porter import fpslocker
+        dns = urllib.error.URLError(socket.gaierror(-3, 'Temporary failure in name resolution'))
+        with mock.patch.object(fpslocker.urllib.request, 'urlopen', side_effect=dns):
+            pre = fpslocker.prefetch('0100FF500E34A000', self.BID, Path(tempfile.mkdtemp(prefix='nx2a_fpslock_')) / 'x.yaml')
+            with self.assertRaises(urllib.error.URLError): pre.take()
+
+    def test_prefetch_all_starts_one_fetch_per_named_build(self):
+        from porter import fpslocker
+        class Reply:
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self): return b'hello'
+        d = Path(tempfile.mkdtemp(prefix='nx2a_fpslock_')) / 'fpslock'
+        other = '0' * 32
+        with mock.patch.object(fpslocker.urllib.request, 'urlopen', return_value=Reply()) as opened:
+            pres = fpslocker.prefetch_all('0100FF500E34A000', [self.BID.upper(), self.BID, other, '', None], d)
+            self.assertEqual(sorted(pres), sorted([self.BID, other]))   # a duplicate row (or a case variant) is fetched once
+            self.assertEqual({p.build_id for p in pres.values()}, {self.BID, other})
+            pre = pres.pop(self.BID, None)                               # the NSO's ID picks its own, whatever the rows named
+            self.assertIsNotNone(pre); self.assertEqual(pre.take(), 'hello')
+        self.assertEqual(opened.call_count, 2)
+        self.assertTrue((d / f'{self.BID[:16].upper()}.yaml').is_file())
+        self.assertTrue((d / f'{other[:16].upper()}.yaml').is_file())
+
+    def test_the_build_id_is_read_from_the_header(self):
+        from porter import fpslocker
+        d = Path(tempfile.mkdtemp(prefix='nx2a_nso_')) / 'main'
+        d.write_bytes(b'NSO0' + b'\0' * 0x3c + bytes.fromhex(self.BID))
+        self.assertEqual(fpslocker.nso_build_id(d), self.BID)   # a header read, not a decode of the whole NSO
+        d.write_bytes(b'XXXX')
+        with self.assertRaises(fpslocker.Refused): fpslocker.nso_build_id(d)
+
     def test_declarations_become_rows_and_instruction_cuts(self):
         from porter import fpsasm, fpslocker, fpsdecl
         text = ('DECLARATIONS:\n  -\n    type: variable\n    name: dr_target\n    value_type: float\n'
@@ -1097,6 +1153,36 @@ class FpsLocker(unittest.TestCase):   # porter/fpslocker.py: FPSLocker-Warehouse
         self.assertEqual(fpsasm.cave(bytes(img), 64, text=(0, 0x400)), 0x100)
         with self.assertRaises(fpsasm.AsmError):
             fpsasm.cave(bytes(img), 64, text=(0, 0x100))   # the only run is outside text
+
+    def test_a_cave_starts_at_the_first_aligned_zero_after_an_unaligned_run(self):
+        from porter import fpsasm
+        img = bytearray(b'\xff' * 0x1000)
+        img[0x100:0x104] = b'\x01\x00\x00\x14'   # b #4: the word ends a function, and its last three bytes are zeroes
+        img[0x104:] = b'\0' * (0x1000 - 0x104)
+        self.assertEqual(fpsasm.cave(bytes(img), 200), 0x104)
+
+    def test_the_image_start_is_not_a_cave(self):
+        from porter import fpsasm
+        with self.assertRaises(fpsasm.AsmError):
+            fpsasm.cave(b'\0' * 0x1000, 64)   # no instruction precedes offset 0, so the run cannot be code padding
+
+    def test_a_cave_may_run_past_the_text_end(self):
+        from porter import fpsasm
+        img = bytearray(b'\xff' * 0x400)
+        img[0xf0:0xf4] = b'\xc0\x03\x5f\xd6'   # ret at 0xf0, the zero run follows
+        img[0xf4:] = b'\0' * (0x400 - 0xf4)
+        self.assertEqual(fpsasm.cave(bytes(img), 200, text=(0, 0x100)), 0xf4)   # it starts inside text and the run runs past the page
+        with self.assertRaises(fpsasm.AsmError):
+            fpsasm.cave(bytes(img), 200, text=(0, 0xf4))   # the run starts outside text
+
+    def test_a_forbidden_offset_moves_the_cave_to_the_next_run(self):
+        from porter import fpsasm
+        img = bytearray(b'\xff' * 0x1000)
+        for off in (0x100, 0x200):
+            img[off - 4:off] = b'\xc0\x03\x5f\xd6'   # ret, then a zero run
+            img[off:off + 0x40] = b'\0' * 0x40
+        self.assertEqual(fpsasm.cave(bytes(img), 32), 0x100)
+        self.assertEqual(fpsasm.cave(bytes(img), 32, forbidden=[0x100 + 4 * k for k in range(16)]), 0x200)
 
     def test_declarations_use_only_the_text_range(self):
         from porter import fpsasm, fpslocker

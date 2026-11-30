@@ -36,7 +36,7 @@ class AppNameTest {
 
     @Test
     fun theAppHasOneName() {
-        assertEquals("nx2androidX", string(res("values/strings.xml"), "app_name"))
+        assertEquals("NX2A IJW", string(res("values/strings.xml"), "app_name"))
     }
 
     @Test

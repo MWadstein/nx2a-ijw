@@ -255,13 +255,22 @@ fix cannot exist only in a branch.
   own two-tab menu in `front_player.c` and keeps its own present path, so those files stay
   ours and the `DM_IMMERSIVE`, `DM_LANG_SUPPORTED`, `DM_TOUCH`, `DM_VK_SR`,
   `DM_VK_SR_SHARP` rows (read only by upstream's front) were removed from `settings.tsv`.
-- 2026-11-29 sweep: porter-side fixes that arrived with new tests were not ported, and
-  their tests were removed with them: #563 install push checks
-  (`test_push_cut_name`, `test_push_wrong_size` in `tests/test_install.py`), #564 pull
-  captures (`tests/test_pull_captures.py`), and the glslc NRO detection
-  (`tests/test_glslc_nro_detection.py`). The upstream `datapack.build(..., languages=)`
-  API and `locale_android.h` came with `tests/test_android_game_language.py`, which is
-  removed for the same reason. Each is on the pick list of the sweep's plan.
+- 2026-11-29 sweep: porter-side fixes that arrived with new tests are ported on
+  `fix/pick-list-porter`: #563 install push checks (`push_mismatch()` in
+  `porter/install.py`, before the manifest push), #564 pull captures
+  (`tests/test_pull_captures.py`), and the glslc NRO detection (the `aoc/` staging and
+  `AOC_DIR` in `porter/pipeline.py`'s `device_glslc()`,
+  `tests/test_glslc_nro_detection.py`). The upstream `datapack.build(..., languages=)`
+  API and `locale_android.h` stay out: no Android front reads them. #408 (a `prod.keys`
+  file's contents) and #409 (a failed tool's red lines) were already here (`keys_check`,
+  `run()`'s red lines). #703 (DQ XI S DLC paks) stays out: the engine half is merged, but
+  the porter has no UE-legacy (version-4 pak) decode for `aoc_ue_legacy/`, and taking it
+  would mean importing that whole path.
+- 2026-11-29 sweep, front pick list: #255 (immersive) and #506 (gamepad starts hidden)
+  are already present; #390's SR is not a front-half port (this line's present pass has
+  no SGSR; `sr.vert`/`sr.frag` are unused), #589's half-screen stick areas belong to the
+  app's `PadRouter`, and #542's pause menu is the app's `GameDrawer` — each is a feature
+  of its own, not a port.
 - 2026-11-29 sweep: `forkpool.py` became a translator input with #584 (the parity passes
   run on it), so `tests/test_vulkan_reuse_key.py` now lists it among the translator inputs
   instead of the split-only readers.

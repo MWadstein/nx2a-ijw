@@ -1,9 +1,12 @@
 package com.nx.android.agent.env
 
 import java.io.File
+import java.util.TimeZone
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -15,6 +18,19 @@ class PiSessionCatalogTest {
 
     @get:Rule
     val folder = TemporaryFolder()
+
+    private val zone = TimeZone.getDefault()
+
+    /** The fallback title is a local time: pin the zone so the test reads the same on every machine. */
+    @Before
+    fun pinTheZone() {
+        TimeZone.setDefault(TimeZone.getTimeZone("Asia/Shanghai"))
+    }
+
+    @After
+    fun restoreTheZone() {
+        TimeZone.setDefault(zone)
+    }
 
     /** Build a session file: the head is a session header and some entries, optionally ending with a session name line. */
     private fun session(dir: File, name: String, named: String? = null, userText: String = "为啥闪退"): File {

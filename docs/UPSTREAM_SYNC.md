@@ -45,8 +45,12 @@ as described in [TECH_LINEAGE.md](TECH_LINEAGE.md).
 The engine core is shared: `nxnative/dm/host/`, `nxnative/dm/gfx/`, `nxnative/dm/tools/`,
 `nxnative/dm/games/`, `nxnative/dm/third_party/` and `nxnative/dm/android/`, plus the
 engine's `tests/`. The app (`android/`), the on-device porter (`porter/`), APK packaging
-(`packaging/`), this fork's `devtools/` and docs are ours alone. `devtools/upstream_conflict_surface.py`
-classifies the paths and prints the files a merge would need a human to look at.
+(`packaging/`), this fork's `devtools/` and docs are ours alone: the merge puts ours back on
+those paths, and what the upstream did there reaches this line as a picked commit or a named
+adaptation of ours, listed in the merge commit and covered by its test (2026-11-30).
+`devtools/upstream_conflict_surface.py` classifies the paths and prints the files a merge
+would need a human to look at; its `--pick-list` holds the porter's upstream commits to one
+verdict each (picked, already ours, not applicable, declined) before the merge commit.
 
 Game profiles are reference material, not automatic updates. A profile from upstream is
 read to understand a game; fixes for our build stay in our own profile branch and are
@@ -255,17 +259,32 @@ fix cannot exist only in a branch.
   own two-tab menu in `front_player.c` and keeps its own present path, so those files stay
   ours and the `DM_IMMERSIVE`, `DM_LANG_SUPPORTED`, `DM_TOUCH`, `DM_VK_SR`,
   `DM_VK_SR_SHARP` rows (read only by upstream's front) were removed from `settings.tsv`.
-- 2026-11-29 sweep: porter-side fixes that arrived with new tests are ported on
-  `fix/pick-list-porter`: #563 install push checks (`push_mismatch()` in
-  `porter/install.py`, before the manifest push), #564 pull captures
-  (`tests/test_pull_captures.py`), and the glslc NRO detection (the `aoc/` staging and
-  `AOC_DIR` in `porter/pipeline.py`'s `device_glslc()`,
-  `tests/test_glslc_nro_detection.py`). The upstream `datapack.build(..., languages=)`
-  API and `locale_android.h` stay out: no Android front reads them. #408 (a `prod.keys`
-  file's contents) and #409 (a failed tool's red lines) were already here (`keys_check`,
-  `run()`'s red lines). #703 (DQ XI S DLC paks) stays out: the engine half is merged, but
-  the porter has no UE-legacy (version-4 pak) decode for `aoc_ue_legacy/`, and taking it
-  would mean importing that whole path.
+- 2026-11-29 sweep, the porter pick list (`043a781c8`, one verdict per upstream porter
+  commit, newest first; `python3 devtools/upstream_conflict_surface.py --pick-list
+  docs/UPSTREAM_SYNC.md` reads it and fails while one is missing):
+  - `89e859436`: declined — #703, the DQ XI S DLC paks: the engine half is merged, but the
+    porter has no UE-legacy (version-4 pak) decode for `aoc_ue_legacy/`, and taking it would
+    mean importing that whole path.
+  - `d7f2c24ae`: picked, adapted — #653, the shader export's progress: it replaced our own
+    `89c454094` at the merge (see "Local work replaced"); the porter parses its lines
+    (`shader_progress()` in `porter/pipeline.py`) and the app's stage titles follow them.
+  - `420ebc2f8`: declined — the DQ XI S port's porter half is the device LZ5 decode of
+    version-4 paks (`ue_legacy_decode`), the same path #703 needs; the engine half is merged.
+  - `3c5f0f1ee`: picked — #564, pull the captured shaders without `--install`
+    (`6c26bcdc1`, `tests/test_pull_captures.py`).
+  - `12e77650a`: picked — #563, refuse a pack that did not arrive whole (`e98f1ac85`,
+    `push_mismatch()` in `porter/install.py`, before the manifest push).
+  - `efff101f2`: already ours — #408, a `prod.keys` file's contents (`keys_check` was here
+    before the sweep).
+  - `8a825322f`: picked, half — the glslc NRO detection (the `aoc/` staging and `AOC_DIR` in
+    `porter/pipeline.py`'s `device_glslc()`, `tests/test_glslc_nro_detection.py`,
+    `5fede2922`); the rest of it is the front's.
+  - `9278899dc`: declined — the Luigi's Mansion 3 port's porter half is `--language system`
+    and `datapack.build(..., languages=)` writing `DM_LANG_SUPPORTED`, which only the
+    upstream's front reads; our `datapack.build()` has no `languages` argument.
+- `#409` (`6dfad9f76`, a failed tool's red lines) is not a porter commit: it changes
+  `nxnative/scripts/build_ipa_from_nsp.py`, which the merge takes, and `run()`'s red lines
+  were already here.
 - 2026-11-29 sweep, front pick list: #255 (immersive) and #506 (gamepad starts hidden)
   are already present; #390's SR is not a front-half port (this line's present pass has
   no SGSR; `sr.vert`/`sr.frag` are unused), #589's half-screen stick areas belong to the
@@ -290,7 +309,8 @@ did take. Each is reversible on its own.
   `DM_TOUCH`, `DM_VK_SR`, `DM_VK_SR_SHARP`); they return with the front that reads them.
 - `shader_vk.py`: upstream's `_final_one`/`_final_map` over `forkpool`, with
   `compact_bindings` and the profile SPIR-V patch inside the child. One progress format for
-  every pass; `porter/pipeline.py`'s `shader_progress()` parses only that format now.
+  every pass; `porter/pipeline.py`'s `shader_progress()` parses only that format now (see
+  "Local work replaced").
 - `dmsv.py`: upstream's bounded writer with the progress hook; our compress prints are gone.
 - `shader_split.py`: upstream's DrinkBox reader and UnityFS mmap branch; our DATA0.bin
   bounded read, zstd magic line, and `bins` writer with the budget check.
@@ -299,3 +319,64 @@ did take. Each is reversible on its own.
 
 The panel todo "Revisit the 2026-11-29 sync's exclusions by hand" (`f942148b`) and its note
 (`3b5c5c46`) hold the same list.
+
+## Local work replaced
+
+A sweep can replace a feature of ours instead of losing it by accident: the upstream built
+the same thing, the merge took its version, and ours went. That is a decision, and it is
+recorded here in plain words, so the next reader does not take the replacement for a loss.
+`devtools/upstream_loss_audit.py --named docs/UPSTREAM_SYNC.md` reads the `<path>: <reason>`
+lines below: each names a file whose lines a sweep replaced on purpose.
+
+### 2026-11-29 sweep (`6b5236129`): the shader build progress
+
+Our `89c454094` (2026-11-29 03:33, "feat(porter): report shader build progress") printed
+`shader progress <done>/<total>` and its relatives; the upstream's #653 (`d7f2c24ae`) printed
+`progress: <step>: <done>/<total> shaders (...)`. The merge took the upstream's form, taught
+the porter to parse it, and moved the app's stage titles onto its step names; the counts were
+then checked on the Odin (XCX and FFR builds).
+
+- `nxnative/dm/android/tools/shader_vk.py`: our progress prints replaced by the upstream's #653 form, one line format for every pass.
+- `nxnative/dm/android/tools/dmsv.py`: our compress and verify prints replaced by the upstream's bounded writer's progress hook.
+- `porter/pipeline.py`: `shader_progress()` parses only the upstream's form now.
+- `tests/test_shader_progress.py`: the upstream's file (our own format's tests replaced).
+- `android/app/src/main/java/com/nx/android/appstate/PortState.kt`: `stageTitle` follows the upstream's step names (`translating`, `finishing`, `compressing`, `verifying`).
+
+What differs from our form: compression and verification print at most one line every 3
+seconds and always the last one, retries and the geometry pass count under `Translating`, and
+a step name carries its total.
+
+### 2026-11-29 sweep (`6b5236129`): Silver Pines' profile tables
+
+`nxnative/dm/games/0100D5B026844000/` went to the upstream's 1.0.2 profile whole (thehobbit85,
+a community test on a POCO X3 Pro). Our 1.0.0 and 1.0.1 build rows and the 1.0.1 test record
+were added back on 2026-11-30; the tables stay 1.0.2's, so a 1.0.0 or 1.0.1 dump builds from a
+derived profile (`shader_versions` stays `v131072`, no `shader_covers` row).
+
+- `nxnative/dm/games/0100D5B026844000/game.tsv`: the upstream's 1.0.2 build and memory layout; our 1.0.1 rows came back as two more build rows.
+- `nxnative/dm/games/0100D5B026844000/android.tsv`: the upstream's tested row and settings; our 1.0.1 test record is a comment above it.
+- `nxnative/dm/games/0100D5B026844000/shader_map.tsv`: the upstream's 1.0.2 table (our 1.0.1 table replaced).
+- `nxnative/dm/games/0100D5B026844000/shader_facts.tsv`: the upstream's 1.0.2 table.
+- `nxnative/dm/games/0100D5B026844000/shader_pairs.tsv`: the upstream's 1.0.2 table.
+- `nxnative/dm/games/0100D5B026844000/bf_want.tsv`: the upstream's 1.0.2 table.
+
+### The rest of the 2026-11-29 sweep's dropped lines: checked, not lost
+
+Each of these was compared line by line on 2026-11-30: a rewording, a regeneration, or a
+table update the sweep's plan asked for, not a feature of ours gone.
+
+- `AGENTS.md`: the version sentence (0.3.0 to 0.4.1), not a feature.
+- `README.md`: the games-table rows, regenerated.
+- `README.zh.md`: the games-table rows, regenerated.
+- `android/app/src/main/res/values/strings.xml`: `pad_layout_prompt_step` gained its `%2$d` (the Kotlin side already passed two arguments).
+- `docs/PORT_CHECKLIST.md`: regenerated by `docs/gen_tables.py`.
+- `nxnative/dm/android/tools/android_profile.py`: a comment reworded; `SETTINGS` is the upstream's.
+- `nxnative/dm/games/0100276009872000/game.tsv`: the upstream's newer ŌKAMI HD profile, which the sweep's plan asked for.
+- `nxnative/dm/games/0100276009872000/shader_facts.tsv`: the upstream's newer table, planned.
+- `nxnative/dm/games/0100276009872000/shader_map.tsv`: the upstream's newer table, planned.
+- `nxnative/dm/gfx/tools/unityfs.py`: `_cstr` reworded, still raises on an unterminated string.
+- `nxnative/dm/tools/nx_extract/Program.cs`: `EntryOf` takes three arguments now, the same intent.
+- `porter/revision.py`: `PLAYER_API_REVISION` 13 to 14.
+- `tests/test_shader_export_checks.py`: signatures adapted, the same tests.
+- `tests/test_shader_split_ue_pack.py`: reworded, the same seven tests.
+- `tests/test_vulkan_reuse_key.py`: `forkpool.py` listed as a translator input.

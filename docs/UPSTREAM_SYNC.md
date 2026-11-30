@@ -117,10 +117,21 @@ subjects: shader 335, `host/` 177, fps 141, fix 135, `gfx/` 111, memory 87, save
 cache 65, audio 46, `tools/` 40, crash 33, Vulkan 30. This is a large surface: port
 correctness fixes one branch at a time, with tests, rather than taking a whole tree.
 
-Against `upstream-nx2android/main`, the merge base is `7cd66c36`; upstream has 54 commits
-we do not have and this line has 504 commits it does not have. The 156 upstream files
-changed since the base are concentrated in `nxnative/` (105), `tests/` (30), `docs/` (11)
-and `porter/` (5). The porter and app differences are expected — they are separate worlds.
+Against `upstream-nx2android/main` (fetched 2026-11-29, tip `043a781c8`), the merge base is
+`7cd66c36`; upstream has 77 commits we do not have and this line has 576 it does not. The 206
+upstream files changed since the base are concentrated in `nxnative/dm/games/` (109),
+`tests/` (32), `nxnative/dm/android/` (24), `docs/` (15) and `porter/` (5). The porter and app
+differences are expected — they are separate worlds.
+
+The sweep of 2026-11-29 merges the engine whole. Its dry run has 39 conflicted files: 18 in
+this line's worlds (kept ours by `--apply-skip`) and 21 engine files resolved by hand — the
+eight engine sources (`nxnative/dm/android/{build.py,gfx_vk_present.c,overlay_layout.h}`,
+`nxnative/dm/android/tools/{android_profile.py,dmsv.py,shader_vk.py}`,
+`nxnative/dm/gfx/tools/{shader_split.py,unityfs.py}`, `nxnative/dm/tools/nx_extract/Program.cs`),
+the profile tables of `0100276009872000` and `0100D5B026844000`, `0100000000010000/android.tsv`,
+and three engine tests. The per-file rules are in the sync plan (panel plan
+`45dfacd5-5259-48c3-983f-ffa416a85d4e`, `PLAN.md`). The porter fix #703 and the pick list's
+porter and front items stay out by the rule; they are listed under "Considered and skipped".
 
 A repeatable inventory can be produced with:
 

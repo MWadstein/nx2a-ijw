@@ -4,10 +4,11 @@
 # The upstream is merged whole, but only part of it is ours to take: the host's system calls,
 # the graphics replay, the shader and NSO tools, the game profiles (the sync surface, see
 # .claude/skills/nx2android-upstream-sync). The porter's pipeline and the front are two
-# different worlds and are never synced (2026-11-25), so the merge puts ours back where the
-# upstream touched them.
+# different worlds (2026-11-25): the merge puts ours back on those paths, and the porter's
+# upstream commits come by a pick list, one verdict each, settled before the merge commit
+# (2026-11-30).
 #
-#   devtools/upstream_merge.sh [--upstream upstream/main] [--ours android] [--dry-run]
+#   devtools/upstream_merge.sh [--upstream upstream/main] [--ours main] [--dry-run]
 #
 # It stops before the commit: the merge is left staged, and the checks (the test suite, the
 # app's unit tests, a build, a run on the phone) are the ones a human runs before the commit.
@@ -16,7 +17,7 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/.." && pwd)
 upstream=upstream/main
-ours=android
+ours=main
 dry_run=0
 
 while [ $# -gt 0 ]; do
@@ -46,6 +47,10 @@ fi
 
 say "the conflict surface"
 python3 "$here/upstream_conflict_surface.py" --upstream "$upstream" --ours "$ours" | sed 's/^/   /'
+
+say "the porter pick list (one verdict per upstream porter commit, settled before the merge commit)"
+python3 "$here/upstream_conflict_surface.py" --upstream "$upstream" --ours "$ours" \
+  --porter-only --pick-list docs/UPSTREAM_SYNC.md | sed 's/^/   /'
 
 say "the mirror (main, fast-forward only)"
 git fetch . "$upstream:main"

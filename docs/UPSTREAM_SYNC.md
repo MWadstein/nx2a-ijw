@@ -123,15 +123,22 @@ upstream files changed since the base are concentrated in `nxnative/dm/games/` (
 `tests/` (32), `nxnative/dm/android/` (24), `docs/` (15) and `porter/` (5). The porter and app
 differences are expected — they are separate worlds.
 
-The sweep of 2026-11-29 merges the engine whole. Its dry run has 39 conflicted files: 18 in
-this line's worlds (kept ours by `--apply-skip`) and 21 engine files resolved by hand — the
-eight engine sources (`nxnative/dm/android/{build.py,gfx_vk_present.c,overlay_layout.h}`,
+The sweep of 2026-11-29 merged the engine whole as `6b5236129`. Its dry run had 39
+conflicted files: 18 in this line's worlds (kept ours by `--apply-skip`) and 21 engine
+files resolved by hand — the eight engine sources (`nxnative/dm/android/{build.py,gfx_vk_present.c,overlay_layout.h}`,
 `nxnative/dm/android/tools/{android_profile.py,dmsv.py,shader_vk.py}`,
 `nxnative/dm/gfx/tools/{shader_split.py,unityfs.py}`, `nxnative/dm/tools/nx_extract/Program.cs`),
 the profile tables of `0100276009872000` and `0100D5B026844000`, `0100000000010000/android.tsv`,
 and three engine tests. The per-file rules are in the sync plan (panel plan
 `45dfacd5-5259-48c3-983f-ffa416a85d4e`, `PLAN.md`). The porter fix #703 and the pick list's
 porter and front items stay out by the rule; they are listed under "Considered and skipped".
+
+The result was checked on the host and on the Odin 3 Portal: `python -m unittest discover
+tests` ran 1089 tests OK (250 skipped), the debug APK builds, and FFR ported from scratch on
+the device produced the same `shaders.dmsv` byte for byte (`6c03b910…5860`, 1,266,146,375
+bytes) with the Vulkan shader stage down from about 70 min to 8 min 36 s. Still to do on the
+next pass: the pick list of that plan (the porter and front items), a run of the other four
+library games, and a docs read-through of the merged sections.
 
 A repeatable inventory can be produced with:
 

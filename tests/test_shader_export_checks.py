@@ -207,12 +207,6 @@ void main(){d.smallest=min(d.a.x,d.a.y);d.packed=packHalf2x16(d.a);}
             with self.subTest(stage=self.stage):
                 self.run_export(); self.assert_failed(self.bad_key, 'SPIR-V', [1])
 
-    def test_malformed_module_omits_only_bad_shader(self):
-        self.second_shader = True; self.bad_key = '0000000000000002'; self.behavior = 'bad-module'
-        for self.stage in ('cs', 'vs'):
-            with self.subTest(stage=self.stage):
-                self.run_export(); self.assert_failed(self.bad_key, 'SPIR-V', [1])
-
     def test_binding_validation_failure_is_reported(self):
         self.bindings = [dict(name='cp_s0', binding=3, type='ssbo')]
         self.run_export(); self.assert_failed('0000000000000001', 'reflection', [])

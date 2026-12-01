@@ -19,7 +19,7 @@ licenses, commit messages in full: [DEVELOPMENT_GUIDE.md](DEVELOPMENT_GUIDE.md).
 ## Set up
 
 ```
-git clone https://github.com/zFitness/nx2androidX
+git clone https://github.com/MWadstein/nx2androidX
 cd nx2androidX
 python3 -m pip install -r requirements.txt
 python3 -m porter tools --download
@@ -110,11 +110,11 @@ The version is this line's own: `porter/__init__.py` holds it (`1.0.0`), and the
 
 1. Commit `chore(release): version <x.y.z>`.
 2. Tag the release `v<version>` and push the commit and the tag.
-3. `gh release create v<version> --verify-tag --notes-file <notes> --repo zFitness/nx2androidX`.
+3. `gh release create v<version> --verify-tag --notes-file <notes> --repo MWadstein/nx2androidX`.
 
 A release carries **only the APK** — no zip. The pre-release flag keeps it off the repository's "Latest", so
 players on the released version are not pushed onto an alpha; the app's update check reads "Latest". Every
-`gh` command needs `--repo zFitness/nx2androidX`, and the `release_guard` hook (`.claude/hooks/`,
+`gh` command needs `--repo MWadstein/nx2androidX`, and the `release_guard` hook (`.claude/hooks/`,
 `.claude/settings.json`) refuses release commands that break these rules. A release re-tests only the games it
 adds or fixes, not the older ones. The desktop bundles are not released: their workflows
 (`release-windows.yml`, `release-macos.yml`) run by hand and leave the zip as the run's artifact.

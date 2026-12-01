@@ -65,17 +65,17 @@ class PreReleaseTest(unittest.TestCase):
         self.tag = f'{self.base}-alpha02'; self.tag3 = f'{self.base}-alpha03'
 
     def test_an_alpha_is_published_as_a_pre_release(self):
-        reason = decide(f'gh release create {self.tag} --repo zFitness/nx2androidX')
+        reason = decide(f'gh release create {self.tag} --repo MWadstein/nx2androidX')
         self.assertIsNotNone(reason)
         self.assertIn('--prerelease', reason)
 
     def test_an_alpha_with_the_flag_is_allowed(self):
-        self.assertIsNone(decide(f'gh release create {self.tag} --prerelease --repo zFitness/nx2androidX'))
+        self.assertIsNone(decide(f'gh release create {self.tag} --prerelease --repo MWadstein/nx2androidX'))
 
     def test_the_released_version_is_not_a_pre_release(self):
-        reason = decide(f'gh release create {self.base} --prerelease --repo zFitness/nx2androidX')
+        reason = decide(f'gh release create {self.base} --prerelease --repo MWadstein/nx2androidX')
         self.assertIsNotNone(reason)
-        self.assertIsNone(decide(f'gh release create {self.base} --repo zFitness/nx2androidX'))
+        self.assertIsNone(decide(f'gh release create {self.base} --repo MWadstein/nx2androidX'))
 
     def test_the_flag_is_read_as_it_is_written(self):
         self.assertTrue(guard.has_prerelease(['--prerelease']))
@@ -86,23 +86,23 @@ class PreReleaseTest(unittest.TestCase):
     def test_putting_a_release_back_to_a_draft_keeps_the_flag(self):
         # publishing a draft without --prerelease drops the flag: the release becomes the repository's "Latest"
         # and the players on the released version are pushed onto an alpha
-        for command in (f'gh release edit {self.tag3} --draft=true --repo zFitness/nx2androidX',
-                        f'gh release edit {self.tag3} --draft=false --repo zFitness/nx2androidX',
-                        f'gh release edit {self.tag3} --draft --repo zFitness/nx2androidX'):
+        for command in (f'gh release edit {self.tag3} --draft=true --repo MWadstein/nx2androidX',
+                        f'gh release edit {self.tag3} --draft=false --repo MWadstein/nx2androidX',
+                        f'gh release edit {self.tag3} --draft --repo MWadstein/nx2androidX'):
             reason = decide(command)
             self.assertIsNotNone(reason, command)
             self.assertIn('--prerelease', reason)
 
     def test_the_draft_round_trip_that_keeps_the_flag_is_allowed(self):
-        for command in (f'gh release edit {self.tag3} --draft=true --prerelease=true --repo zFitness/nx2androidX',
-                        f'gh release edit {self.tag3} --draft=false --prerelease=true --repo zFitness/nx2androidX'):
+        for command in (f'gh release edit {self.tag3} --draft=true --prerelease=true --repo MWadstein/nx2androidX',
+                        f'gh release edit {self.tag3} --draft=false --prerelease=true --repo MWadstein/nx2androidX'):
             self.assertIsNone(decide(command), command)
 
     def test_the_released_version_is_not_affected(self):
-        self.assertIsNone(decide(f'gh release edit {self.base} --draft=false --repo zFitness/nx2androidX'))
+        self.assertIsNone(decide(f'gh release edit {self.base} --draft=false --repo MWadstein/nx2androidX'))
 
     def test_an_edit_that_publishes_nothing_is_left_alone(self):
-        self.assertIsNone(decide(f'gh release edit {self.tag3} --notes-file notes.md --repo zFitness/nx2androidX'))
+        self.assertIsNone(decide(f'gh release edit {self.tag3} --notes-file notes.md --repo MWadstein/nx2androidX'))
 
 
 class ReleaseTargetTest(unittest.TestCase):
@@ -117,12 +117,12 @@ class ReleaseTargetTest(unittest.TestCase):
         self.assertIn('zFitness/nx2androidX', reason)
 
     def test_a_zip_is_refused(self):
-        reason = decide(f'gh release create {self.tag} --prerelease --repo zFitness/nx2androidX nx2android.zip')
+        reason = decide(f'gh release create {self.tag} --prerelease --repo MWadstein/nx2androidX nx2android.zip')
         self.assertIsNotNone(reason)
         self.assertIn('APK', reason)
 
     def test_the_apk_is_not_refused(self):
-        self.assertIsNone(decide(f'gh release upload {self.tag} app.apk --repo zFitness/nx2androidX'))
+        self.assertIsNone(decide(f'gh release upload {self.tag} app.apk --repo MWadstein/nx2androidX'))
 
 
 if __name__ == '__main__':

@@ -5,7 +5,7 @@
 > **English**. 中文文档：[README.zh.md](README.zh.md)
 
 [![Contributors](https://img.shields.io/github/contributors/zFitness/nx2androidX?style=flat&label=contributors)](https://github.com/zFitness/nx2androidX/graphs/contributors)
-[![Release](https://img.shields.io/github/v/release/zFitness/nx2androidX?style=flat&label=release)](https://github.com/zFitness/nx2androidX/releases/latest)
+[![Release](https://img.shields.io/github/v/release/MWadstein/nx2androidX?style=flat&label=release)](https://github.com/MWadstein/nx2androidX/releases/latest)
 [![License](https://img.shields.io/github/license/zFitness/nx2androidX?style=flat&label=license)](LICENSE)
 
 | 🎮 **Games ported** | 🗂️ **Games gallery** | 🤖 **AI assistant** | 📚 **Porting docs** |
@@ -45,7 +45,7 @@ The library got simpler too: it used to take a folder to be the library, and the
 |---|---|
 | **Porting on the phone** | Pick a file on the Builds tab and the port starts; it runs in the background and the game is playable when it is done — no computer in the loop |
 | **A glibc rootfs** | The app carries a glibc rootfs of its own, and the porting tools are Linux binaries that execute on the device itself: no proot, no root, no compatibility layer in between |
-| **Renamed nx2androidX** | The phone app carries the new name; the releases live in `zFitness/nx2androidX` |
+| **Renamed nx2androidX** | The phone app carries the new name; the releases live in `MWadstein/nx2androidX` |
 | **Onboarding fixed** | It can be finished now, the progress is not lost, and the keys picked in step three are the ones the port uses |
 | **The game is a page of the app** | Ending the game falls back to the library instead of the home screen, and the recents hold one entry |
 | **The app's own language** | Chinese and English, switchable at any time (the game's own language stays in the library's drawer, one game at a time) |
@@ -209,7 +209,7 @@ Every game the porter knows — the ones ported, the ones still in progress, and
 
 ### Route one: port on the phone (recommended)
 
-1. **Install the app**: download `nx2android-<version>.apk` from [Releases](https://github.com/zFitness/nx2androidX/releases/latest) and install it with the system's own installer.
+1. **Install the app**: download `nx2android-<version>.apk` from [Releases](https://github.com/MWadstein/nx2androidX/releases/latest) and install it with the system's own installer.
 2. **First start**: walk the onboarding (storage access → environment → keys → done); the environment step downloads and unpacks about 700 MB.
 3. **Builds tab**: tap **Choose a game file**, pick the base game (the updates and the DLC next to it are taken along), then tap **Start a port**. The port runs in the background; the notification bar keeps the progress.
 4. **Library tab**: when the port is done the data pack is in the library — tap **Run** and play.

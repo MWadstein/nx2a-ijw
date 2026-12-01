@@ -12,7 +12,7 @@ import json, re, shlex, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-REPO = 'zFitness/nx2androidX'
+REPO = 'MWadstein/nx2androidX'
 
 # The stages a pre-release can be in, and the number that says which one of the stage
 STAGE = r'(?:alpha|beta|rc)\d+'

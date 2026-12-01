@@ -500,6 +500,17 @@ that over adb sends all of it. Repack it and the same app is a small file:
 bash devtools/apk_repack.sh    # app-debug-small.apk: the same app, without the hole (about 19 MB)
 ```
 
+A debug install has no release of its own, so the environment check's "Update online" has nothing to fetch. Import the package cut beside the APK instead — a debug app is debuggable, so adb can reach its folder:
+
+```bash
+adb push packaging/android-apk/.cache/profiles/nx2a-profiles-*.zip \
+  /data/user/0/com.nx.nx2a.ijw/files/import/profiles.zip
+python3 devtools/device_cli.py python -m porter profiles import \
+  /data/user/0/com.nx.nx2a.ijw/files/import/profiles.zip
+```
+
+Then force-stop and relaunch; the environment check turns green. A release-signed APK cannot be reached this way — publish a tag there, since its release carries the pack.
+
 The build needs the `gh` CLI (the rootfs comes from the private supply channel), Python 3.11+ and the Android SDK;
 [packaging/android-apk/README.md](../packaging/android-apk/README.md) has the parts and what the phone can and cannot
 do (no adb: the APK is installed with the system installer and the data pack is copied by the app).

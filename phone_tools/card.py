@@ -76,7 +76,7 @@ def meta_titles(nsp, path, header_key):
     found = {}
     try:
         with open(path, 'rb') as f:
-            for name, offset in nsp.dump_files(f):
+            for name, offset, size in nsp.dump_files(f):
                 if not name.endswith(('.nca', '.ncz')): continue
                 title = nsp.meta_title(f, offset, header_key)
                 if title is not None: found.setdefault(title, []).append(Path(name).name)

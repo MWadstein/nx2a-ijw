@@ -125,7 +125,7 @@ class MergedDumps(unittest.TestCase):
         # ticketless while the cartridge carries an update ticket (#156): what its
         # meta NCAs name is what it holds, so it reads as the base game alone.
         path = self.dump('Card.xci', [self.BASE + 0x800])
-        entries = [(f'{self.BASE + 0x800:016x}{0:016x}.tik', 0), ('base.cnmt.nca', 0)]
+        entries = [(f'{self.BASE + 0x800:016x}{0:016x}.tik', 0, 0x1000), ('base.cnmt.nca', 0, 0x200)]
         with patch.object(nsp, 'dump_files', return_value=entries), \
                 patch.object(nsp, 'aes_ecb', return_value=True), \
                 patch.object(nsp, 'meta_title', return_value=self.BASE), \

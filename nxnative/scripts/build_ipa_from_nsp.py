@@ -409,7 +409,7 @@ def free_gb(p):
 
 
 # ---- NSP identification ----
-def dump_files(f):   # the files of a dump, [(name, offset in the file)]: NSP / NSZ = PFS0; XCI / XCZ = its secure partition (an HFS0 in the root HFS0 the card header points to); [] for anything else
+def dump_files(f):   # the files of a dump, [(name, offset in the file, size)]: NSP / NSZ = PFS0; XCI / XCZ = its secure partition (an HFS0 in the root HFS0 the card header points to); [] for anything else
     def fs(at, esize):   # a PFS0 (entries of 0x18 bytes) or HFS0 (0x40)
         f.seek(at); h = f.read(16)
         if len(h) < 16 or h[:4] not in (b'PFS0', b'HFS0'): return []
@@ -417,14 +417,47 @@ def dump_files(f):   # the files of a dump, [(name, offset in the file)]: NSP / 
         ent, strs = f.read(n * esize), f.read(st)
         data = at + 16 + n * esize + st
         # the last name may end the table without a NUL (four of the Kairosoft pack's NSZ files)
-        return [(strs[o:e if (e := strs.find(b'\0', o)) >= 0 else len(strs)].decode(errors='replace'), data + off) for off, o in (struct.unpack_from('<Q8xI', ent, i * esize) for i in range(n))]
+        return [(strs[o:e if (e := strs.find(b'\0', o)) >= 0 else len(strs)].decode(errors='replace'), data + off, size) for off, size, o in (struct.unpack_from('<QQI', ent, i * esize) for i in range(n))]
     if top := fs(0, 0x18): return top
     for card in (0, 0x1000):   # a card image, or one dumped with its 0x1000-byte key area first
         f.seek(card + 0x100)
         if f.read(4) != b'HEAD': continue
         f.seek(card + 0x130); root = card + struct.unpack('<Q', f.read(8))[0]
-        return next((fs(o, 0x40) for n, o in fs(root, 0x40) if n == 'secure'), [])
+        return next((fs(o, 0x40) for n, o, _ in fs(root, 0x40) if n == 'secure'), [])
     return []
+
+
+def needed(name):
+    """Whether a port reads this entry of a dump: its NCAs (program, control, data). A ticket, a certificate or the content meta never reaches a port, so a dump cut short inside one
+    of those still ports — that is the common shape of a dump whose last bytes did not finish downloading"""
+    n = name.lower()
+    return (n.endswith('.nca') and not n.endswith('cnmt.nca')) or n.endswith('.ncz')
+
+
+def breaks(path):
+    """[(name, bytes past the end of the file)] for every entry a dump's own file table puts beyond its end, [] when none: a copy or download that stopped short leaves the table
+    pointing past the end, and every read of that entry then fails deep inside the reader (LibHac's ResultFsOutOfRange) instead of naming the dump"""
+    with open(path, 'rb') as f:
+        size = f.seek(0, 2)
+        return [(name, off + n - size) for name, off, n in dump_files(f) if off + n > size]
+
+
+def truncation(path):
+    """(name of the first entry the port needs, bytes missing) a dump does not hold, or None: what refuses the port"""
+    return next((b for b in breaks(path) if needed(b[0])), None)
+
+
+def check_dump(path):
+    """Refuse a dump that is cut short in data the port needs: its own table names that data past the end of the file"""
+    if (why := broken_dump(path)) is not None:
+        raise BuildError(why)
+
+
+def broken_dump(path):
+    """Why a dump cannot be ported (a copy or download that stopped short in data the port needs), or None: what the app shows before a port is started, and the error extract() raises"""
+    if (t := truncation(path)) is not None:
+        return f'{Path(path).name} is truncated: {t[0]} runs {t[1]:,} bytes past the end of the file; copy or download it again'
+    return None
 
 
 def header_key(keys):   # prod.keys' header_key (the NCA headers' AES-XTS key pair), None without it
@@ -463,9 +496,9 @@ def titles_of(path, hk=None):
     NCAs too. A file name's tag is the last resort for a file with no readable title at all; a tag can be wrong (FFT's base NSP is tagged …0001, its ticket is …0000)"""
     with open(path, 'rb') as f:
         files = dump_files(f)
-        tickets = [int(n[:16], 16) for n, _ in files if re.match(r'[0-9A-Fa-f]{32}\.tik$', n)]
+        tickets = [int(n[:16], 16) for n, _, _ in files if re.match(r'[0-9A-Fa-f]{32}\.tik$', n)]
         if hk and aes_ecb(hk[:16]) and (not tickets or Path(path).suffix.lower() in ('.xci', '.xcz')):
-            metas = [t for n, o in files if n.endswith(('.nca', '.ncz')) and (t := meta_title(f, o, hk)) is not None]
+            metas = [t for n, o, _ in files if n.endswith(('.nca', '.ncz')) and (t := meta_title(f, o, hk)) is not None]
             if Path(path).suffix.lower() in ('.xci', '.xcz'):   # a cartridge: what its meta NCAs name is what it holds; its tickets (when a packer put some in) only when no meta is readable
                 return sorted(set(metas)) if metas else sorted(set(tickets))
             if tickets: return sorted(set(tickets))   # several rights IDs can name the same title
@@ -537,7 +570,10 @@ def scan_nsps(nsp_dir, exts=('nsp', 'xci'), keys=None, base=None, only=None):
             elif app != fapp:
                 say(f'skipping {tid:016X} in {p.name}: not a title of {fapp:016X} (a file carries one game)'); continue
             f = fams.setdefault(app, {'base': None, 'updates': [], 'dlc': []})
-            if low == 0: f['base'] = p
+            # the picked file is the base game even when a sibling carries the same title and sorts later (two copies of one game in a folder used to leave the later one as the base);
+            # without a pick, the last one wins as before
+            if low == 0:
+                if base is None or p == base: f['base'] = p
             elif low == 0x800: f['updates'].append((version_of(p), p))
             else: f['dlc'].append((tid, version_of(p) if len(tids) == 1 else None, p))
         return fapp
@@ -928,6 +964,9 @@ def extract(nx, keys, ex, name, base, upd, cmp_dir, logs, g):   # the build IDs 
         say(f'reusing the extracted {name}: {dst}')
         PROG.end('reused')
         return dst
+    if not ALLOW_DAMAGED:   # --allow-damaged: extract what the file holds, as for a failed hash check
+        check_dump(base)   # a copy that stopped short would otherwise fail deep inside nx_extract with a bare ResultFsOutOfRange
+        if upd is not None and upd != base: check_dump(upd)
     tmp = ex / (name + '.partial'); rmtree(tmp)
     last = extracted(log)   # the last extraction of this version (its log is about to be overwritten) has the exact size; without one, the NSPs' size is the estimate
     def poll():

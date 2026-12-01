@@ -5,6 +5,8 @@
 //   --allow-damaged writes those files as read instead and only lists them (Super Mario Galaxy's base NSP with 147 MB zeroed: its two prologue WebM movies).
 // Integrity failures outside the individual-file handlers (e.g. RomFS metadata) stop immediately with exit code 3 and the LibHac reason, even with --allow-damaged.
 // An unreadable NCA header stops with exit code 4, naming the input container and its NCA entry; --allow-damaged does not bypass it.
+// A dump cut short (a copy or download that stopped before its end) stops with exit code 5 before anything is read, naming the entry that is missing and by how many bytes.
+// A cut short inside the content meta (cnmt.nca, cnmt.xml) or a ticket or certificate is not fatal: the port never reads those, so only a data NCA running past the end refuses the file; --allow-damaged names it and extracts anyway.
 // Add-on content: nx_extract <prod.keys> --aoc <DLC NSP> <output dir> writes the RomFS of the DLC's data NCA to <output dir> (the packing script puts it at aoc/<index>/, the host mounts it through DM_AOC_DIR).
 // A merged dump (a rebuilt card holding the base game, its update and DLC beside one another, "(1G+1U)"): --merged selects the base's and the update's NCAs from their content metas
 // (CNMT, inside the meta NCAs): an update's program and control NCAs carry the base game's title ID, so NCA headers cannot tell them apart. --aoc takes the DLC's title ID when the
@@ -42,6 +44,11 @@ static class P {
             : base($"cannot open NCA entry '{entry}' in '{input}': {cause.Message}", cause) { }
     }
 
+    // A dump whose own file table names data past the end of the file: a copy or download that stopped short.
+    sealed class TruncatedException : Exception {
+        public TruncatedException(string message) : base(message) { }
+    }
+
     static int Main(string[] a) => Run(() => Extract(a));
 
     // File-data failures have their own handling below. A failure opening or traversing the filesystem cannot be recovered there.
@@ -51,8 +58,16 @@ static class P {
             Console.Error.WriteLine($"[RED] {e.Message}");
             return 4;
         }
+        catch (TruncatedException e) {
+            Console.Error.WriteLine($"[RED] {e.Message}");
+            return 5;
+        }
         catch (HorizonResultException e) when (HashError(e)) {
             Console.Error.WriteLine($"[RED] extraction stopped by a filesystem integrity check: {e.Message}");
+            return 3;
+        }
+        catch (HorizonResultException e) when (PastEnd(e)) {
+            Console.Error.WriteLine($"[RED] the dump is shorter than its own file table says: a read ran past the end of the file; copy or download it again ({e.Message})");
             return 3;
         }
     }
@@ -123,14 +138,21 @@ static class P {
     }
 
     // Files whose data failed the hash check: listed at the end; exit code 3 unless --allow-damaged
-    static readonly List<string> g_damaged = new List<string>(); static bool g_allow; static Func<IFileSystem> g_lenient; static IFileSystem g_lenientFs;
+    static readonly List<string> g_damaged = new List<string>(); static readonly List<string> g_short = new List<string>(); static bool g_allow; static Func<IFileSystem> g_lenient; static IFileSystem g_lenientFs;
     static bool HashError(HorizonResultException e) => e.ResultValue.Module == 2 && e.ResultValue.Description >= 4600 && e.ResultValue.Description < 4700;   // fs: integrity verification failures (2002-46xx)
+    // fs: the read ran past the end of the file (2002-3005) — a dump cut short, seen through an NCA's window
+    static bool PastEnd(HorizonResultException e) => e.ResultValue.Module == 2 && e.ResultValue.Description == 3005;
     static int Damaged() {
-        if (g_damaged.Count == 0) return 0;
+        foreach (string p in g_short) Console.WriteLine($"[RED] past the end of the dump, left out: {p}");
+        if (g_damaged.Count == 0 && g_short.Count == 0) return 0;
         foreach (string p in g_damaged) Console.WriteLine($"[RED] hash check failed: {p}");
-        if (g_allow) { Console.WriteLine($"[RED] the NSP is damaged: {g_damaged.Count} files written as read (--allow-damaged)"); return 0; }
+        if (g_allow) {
+            if (g_damaged.Count > 0) Console.WriteLine($"[RED] the NSP is damaged: {g_damaged.Count} files written as read (--allow-damaged)");
+            if (g_short.Count > 0) Console.WriteLine($"[RED] the NSP is truncated: {g_short.Count} files left out (--allow-damaged)");
+            return 0;
+        }
         Console.WriteLine($"[RED] the NSP is damaged: " +
-                          $"{g_damaged.Count} files fail the NCA's hash check (an incomplete copy or a broken download); copy or download it again, or pass --allow-damaged to write them as read");
+                          $"{g_damaged.Count + g_short.Count} files fail the NCA's hash check or run past the end of the dump (an incomplete copy or a broken download); copy or download it again, or pass --allow-damaged to extract anyway");
         return 3;
     }
 
@@ -170,6 +192,35 @@ static class P {
         return 0;
     }
 
+    // A PFS0's file table can name data past the end of the file: the dump was cut short (an interrupted copy or download), and reading that entry then fails deep inside the reader
+    // with LibHac's bare ResultFsOutOfRange, naming neither the file nor the cause. Say what is missing before opening it, so the message tells the player what to do.
+    // The extractor reads a container's NCAs (program, control, data); a ticket, a certificate or the content meta never reaches a port,
+    // so a dump cut short inside one of those still ports. Only a cut data NCA is fatal.
+    static bool Needed(string entry) {
+        string n = entry.ToLowerInvariant();
+        return (n.EndsWith(".nca") && !n.EndsWith("cnmt.nca")) || n.EndsWith(".ncz");
+    }
+    static void CheckTruncated(IStorage st, long size, string path) {
+        byte[] h = new byte[16]; st.Read(0, h).ThrowIfFailure();
+        if (System.Text.Encoding.ASCII.GetString(h, 0, 4) != "PFS0") return;
+        int n = BitConverter.ToInt32(h, 4), strsLen = BitConverter.ToInt32(h, 8);
+        long table = 16 + (long)n * 0x18;
+        if (n <= 0 || strsLen < 0 || table + strsLen > size) return;   // not a file table LibHac reads either: it reports that itself
+        var ent = new byte[n * 0x18]; var strs = new byte[strsLen];
+        st.Read(16, ent).ThrowIfFailure(); st.Read(table, strs).ThrowIfFailure();
+        long data = table + strsLen;
+        for (int i = 0; i < n; i++) {
+            long end = data + BitConverter.ToInt64(ent, i * 0x18) + BitConverter.ToInt64(ent, i * 0x18 + 8);
+            if (end <= size) continue;
+            string entry = ""; int so = BitConverter.ToInt32(ent, i * 0x18 + 16);
+            if (so >= 0 && so < strsLen) { int z = Array.IndexOf(strs, (byte)0, so); entry = System.Text.Encoding.UTF8.GetString(strs, so, (z < 0 ? strsLen : z) - so); }
+            if (!Needed(entry)) continue;
+            string why = $"{Path.GetFileName(path)} is truncated: '{entry}' runs {end - size:N0} bytes past the end of the file ({size:N0} bytes)";
+            if (g_allow) { Console.Error.WriteLine($"[RED] {why}; extracting anyway (--allow-damaged)"); return; }
+            throw new TruncatedException($"{why}; copy or download it again");
+        }
+    }
+
     // Open an NSP (PFS0) or the secure partition of an XCI, import the common tickets, list all NCAs with their entry names
     static List<NcaEntry> OpenNsp(KeySet ks, string path) {
         IFileSystem pfs; var st0 = new LocalStorage(path, FileAccess.Read);
@@ -188,6 +239,7 @@ static class P {
             if (!xci.HasPartition(XciPartitionType.Secure)) throw new Exception($"no secure partition in {path}");
             pfs = xci.OpenPartition(XciPartitionType.Secure);
         } else {
+            CheckTruncated(st0, size, path);
             var p = new PartitionFileSystem(); p.Initialize(st0).ThrowIfFailure(); pfs = p;
         }
         var ncas = new List<NcaEntry>();
@@ -374,6 +426,10 @@ static class P {
                 cloned++; continue;
             }
             try { Write(f.Get, op, e.Size, buf); }
+            catch (HorizonResultException x) when (PastEnd(x)) {
+                // the dump ended before this file: the missing bytes cannot be written, so leave the file out instead of writing it half
+                g_short.Add(e.FullPath); File.Delete(op); continue;
+            }
             catch (HorizonResultException x) when (HashError(x)) {
                 g_damaged.Add(e.FullPath);
                 if (!g_allow || g_lenient == null) { File.Delete(op); continue; }

@@ -180,6 +180,7 @@ def cmd_inspect(a):
     if info.get('pack'): print(f'  packs {info["pack"]} (versions in the folder: {", ".join(info["versions"])})')
     if info['android']: print(f'  Android: {info["android"]["status"]}' + (f', tested on {info["android"]["tested"]}' if info['android']['tested'] else ''))
     if info['reason']: print(f'  {info["reason"]}')
+    for why in info.get('broken', []): print(f'  [RED] {why}')
     if info.get('experimental'): print('  porter port --experimental tries it')
     return 0 if info['supported'] else 2
 

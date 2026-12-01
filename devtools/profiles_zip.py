@@ -43,6 +43,23 @@ def cut(games: Path, out: Path):
     return dict(manifest, date=time.strftime('%Y-%m-%d'), name=out.name, sha256=digest, size=out.stat().st_size), out
 
 
+def cut_named(games: Path, out_dir: Path):
+    """Cuts the package under a name that carries its content: nx2a-profiles-r<revision>-<commit>-<digest>.zip
+
+    The revision says which profiles are in it, but two cuts of the same revision can still differ (a fix that a sync
+    brought in before the revision was bumped), and our fork and its parent repo can both cut "r1-bf1e4edd". The digest
+    in the name makes a package unmistakable: a release, a cache folder and a player's download can never be confused.
+    """
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    stem = f'nx2a-profiles-r{PROFILES_REVISION}-{PROFILES_COMMIT[:8]}'
+    manifest, _ = cut(games, out_dir / f'{stem}.part')
+    out = out_dir / f'{stem}-{manifest["sha256"][:8]}.zip'
+    (out_dir / f'{stem}.part').replace(out)
+    manifest['name'] = out.name
+    return manifest, out
+
+
 def _entry(name: str):
     """One entry of the package: a fixed timestamp and a fixed mode, so the package is reproducible"""
     info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
@@ -70,14 +87,18 @@ def write_manifest(manifest: dict, path: Path):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--out', default='', help='the package to write (default: <out dir>/nx2a-profiles-r<revision>-<commit>.zip)')
+    ap.add_argument('--out', default='', help='the package to write (default: <out dir>/nx2a-profiles-r<revision>-<commit>-<digest>.zip)')
     ap.add_argument('--games', default=str(REPO / 'nxnative/dm/games'), help='the profiles folder')
     ap.add_argument('--out-dir', default=str(REPO / 'dist'), help='where the package goes when --out is not given')
     a = ap.parse_args()
     games = Path(a.games)
-    out = Path(a.out) if a.out else Path(a.out_dir) / f'nx2a-profiles-r{PROFILES_REVISION}-{PROFILES_COMMIT[:8]}.zip'
-    manifest, _ = cut(games, out)
-    write_manifest(manifest, out.with_suffix('.json'))
+    if a.out:
+        manifest, out = cut(games, Path(a.out))
+        manifest['name'] = Path(a.out).name
+        write_manifest(manifest, Path(a.out).with_suffix('.json'))
+    else:
+        manifest, out = cut_named(games, Path(a.out_dir))
+        write_manifest(manifest, out.with_suffix('.json'))
     print(f'{out}\n{manifest["count"]} game profile(s), r{manifest["revision"]} ({manifest["commit"][:8]}), {manifest["size"] / 2**20:.1f} MB, sha256 {manifest["sha256"][:16]}')
 
 

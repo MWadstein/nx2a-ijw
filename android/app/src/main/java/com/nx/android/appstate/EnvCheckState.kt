@@ -139,9 +139,25 @@ class EnvCheckState @Inject constructor(
     /** The package this build made: its name, its digest and its revision (empty when the app carries none) */
     var profilesExpected by mutableStateOf(""); private set
     var profilesExpectedName by mutableStateOf(""); private set
+    private var profilesExpectedDate = ""
+    private var profilesExpectedRevision = 0
 
     /** The player's package is not this build's: there is a newer one (or an older one) */
     var profilesDiffer by mutableStateOf(false); private set
+
+    /**
+     * The player's package is newer than this build's: its profiles were cut after this build's, so they carry fixes this
+     * build's package did not have. A newer layer is never a problem - the engine reads the profiles as data - so the row
+     * says so and stays green.
+     */
+    var profilesNewer by mutableStateOf(false); private set
+
+    /**
+     * The player's package is older than this build's profiles: the build expects fixes (a game.tsv key, a patches.py row)
+     * that the layer does not have. That is the one state that makes a game crash after an update, so it is the one the row
+     * marks as needing an import.
+     */
+    var profilesOlder by mutableStateOf(false); private set
 
     /**
      * The profiles layer was read again: the number goes up on every read.
@@ -196,6 +212,8 @@ class EnvCheckState @Inject constructor(
         profilesCount = 0
         profilesLabel = ""
         profilesDiffer = false
+        profilesNewer = false
+        profilesOlder = false
         profilesPorted = 0
         val layer = File(paths.nxHome, "profiles")
         val receipt = File(layer, "manifest.json")
@@ -203,10 +221,16 @@ class EnvCheckState @Inject constructor(
         val text = runCatching { receipt.readText() }.getOrNull() ?: return
         val json = runCatching { JSONObject(text) }.getOrNull() ?: return
         profilesCount = json.optInt("count", 0)
-        profilesLabel = "r${json.optInt("revision", 0)}"
+        val revision = json.optInt("revision", 0)
+        profilesLabel = "r$revision"
         // the digests: the player's package against this build's. A different one is not wrong, it is another one.
         val theirs = json.optString("sha256", "")
         profilesDiffer = profilesExpected.isNotEmpty() && theirs.isNotEmpty() && theirs != profilesExpected
+        // and which one is newer, by the revision the package carries: an older layer is the one that crashes a game.
+        when (ProfilesPackage.revisionOrder(revision, profilesExpectedRevision)) {
+            1 -> profilesNewer = profilesDiffer
+            -1 -> profilesOlder = profilesDiffer
+        }
         // the ported ones: the profiles that carry an android.tsv (the layer mirrors the game's own tree)
         profilesPorted = layer.listFiles()?.count { it.isDirectory && File(it, "android.tsv").isFile } ?: 0
     }
@@ -220,12 +244,16 @@ class EnvCheckState @Inject constructor(
     private fun readExpectedProfiles() {
         profilesExpected = ""
         profilesExpectedName = ""
+        profilesExpectedDate = ""
+        profilesExpectedRevision = 0
         val text = runCatching {
             app.assets.open("profiles.json").use { it.readBytes().toString(Charsets.UTF_8) }
         }.getOrNull() ?: return
         val json = runCatching { JSONObject(text) }.getOrNull() ?: return
         profilesExpected = json.optString("sha256", "")
         profilesExpectedName = json.optString("name", "")
+        profilesExpectedDate = json.optString("date", "")
+        profilesExpectedRevision = json.optInt("revision", 0)
     }
 
     /**
@@ -266,20 +294,38 @@ class EnvCheckState @Inject constructor(
         thread(name = "profiles-update") {
             val dest = File(paths.files, "import/profiles.zip")
             val candidates = packageCandidates()
-            var failure = if (candidates.isEmpty()) "the release does not carry a package yet" else "no answer"
-            for (url in candidates) {
+            var failure = if (candidates.isEmpty()) "the release does not carry a package yet: import the package cut beside the APK" else "no answer"
+            for ((url, own) in candidates) {
                 if (packageCancelled) break
                 try {
                     val file = ProfilesDownloader.download(url, dest,
                         { p -> postUpdate(ProfilesPackage.Update.Downloading(p)) }, { packageCancelled }).getOrThrow()
                     postUpdate(ProfilesPackage.Update.Idle)
+                    // A package of another release must not go in when it was cut before this build's profiles, not even
+                    // on an empty layer: its older game.tsv and patches.py are what makes a game crash after an update.
+                    // This build's own package always passes (it is the one its release carries).
+                    if (!own) {
+                        val stamp = ProfilesPackage.stampOf(file)
+                        if (stamp != null && ProfilesPackage.olderThanBuild(
+                                stamp.revision, stamp.date, profilesExpectedRevision, profilesExpectedDate)) {
+                            val theirs = if (stamp.date.isEmpty()) "r${stamp.revision}" else "r${stamp.revision}, ${stamp.date}"
+                            val ours = if (profilesExpectedDate.isEmpty()) "r$profilesExpectedRevision" else "r$profilesExpectedRevision, $profilesExpectedDate"
+                            failure = "the newest release's profile package ($theirs) is older than this build's profiles ($ours): this build has no package of its own yet, import the package cut beside its APK"
+                            continue
+                        }
+                    }
                     importPackage(file) { ok, _ ->
                         packageDownloading = false
                         onDone(ok)
                     }
                     return@thread
                 } catch (e: Exception) {
-                    failure = e.message ?: failure
+                    val word = e.message ?: ""
+                    // This build has no release of its own (a local build): there is nothing to fetch, and saying so
+                    // is better than the bare HTTP word - the package was cut beside the APK.
+                    failure = if (own && word == "HTTP 404")
+                        "this build has no release of its own yet: import the profiles package cut beside its APK"
+                    else word.ifEmpty { failure }
                 }
             }
             packageDownloading = false
@@ -295,23 +341,24 @@ class EnvCheckState @Inject constructor(
     }
 
     /**
-     * Where the package may be.
+     * Where the package may be, and whether it is this build's own.
      *
      * This build's release first: it carries the package this build made. Then the newest release: its
-     * package is a valid one, but not this build's (its name is not even the one this build knows), so it
-     * is taken as it comes.
+     * package is a valid one, but not this build's (its digest is not the one this build knows, and its
+     * stamp may be older), so it is checked against the build's own profiles before it goes in.
      */
-    private fun packageCandidates(): List<String> {
-        val out = mutableListOf<String>()
+    private fun packageCandidates(): List<Pair<String, Boolean>> {
+        val out = mutableListOf<Pair<String, Boolean>>()
+        val own = ProfilesPackage.tag(BuildConfig.VERSION_NAME)
         val name = profilesExpectedName
         if (name.isNotEmpty()) {
-            out += ProfilesPackage.assetUrl(ProfilesPackage.tag(BuildConfig.VERSION_NAME), name)
+            out += ProfilesPackage.assetUrl(own, name) to true
         }
         val latest = runCatching { runBlocking { UpdateChecker.latestTag() }.getOrThrow() }.getOrNull()
         if (latest != null) {
             for (n in runCatching { ProfilesDownloader.packagesOf(latest) }.getOrDefault(emptyList())) {
                 val url = ProfilesPackage.assetUrl(latest, n)
-                if (!out.contains(url)) out += url
+                if (out.none { it.first == url }) out += url to (latest == own)
             }
         }
         return out

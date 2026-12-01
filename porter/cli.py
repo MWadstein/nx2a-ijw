@@ -150,7 +150,11 @@ def cmd_profiles(a):
             rec = profiles_layer.import_zip(a.package)
         except profiles_layer.LayerError as e:
             print(f'[RED] {e}', file=sys.stderr); return 2
-        print(f'imported {rec["count"]} game profile(s) (r{rec["revision"]}, {str(rec["commit"])[:8]}) into {profiles_layer.layer_dir()}')
+        print(f'imported {rec.get("written", rec["count"])} of {rec["count"]} game profile(s) (r{rec["revision"]}, {str(rec["commit"])[:8]}) into {profiles_layer.layer_dir()}')
+        kept = rec.get('kept') or []
+        if kept:
+            shown = ', '.join(kept[:5]) + (', …' if len(kept) > 5 else '')
+            print(f'kept {len(kept)} profile(s) the layer already had newer: {shown}')
         return 0
     rows = profiles.all_entries(android_only=not a.all)
     if a.json: _print_json([r.as_dict() for r in rows]); return 0

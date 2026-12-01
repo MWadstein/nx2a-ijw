@@ -113,5 +113,74 @@ class ProfilesLayerTest(unittest.TestCase):
         self.assertEqual(rec['revision'], manifest['revision'])
 
 
+    def test_a_package_older_than_the_layer_keeps_the_layer_profiles(self):
+        # A package cut before the layer's newest one (a release from before a profile fix, a build ahead of the releases) does not
+        # replace the profiles it carries: only the games the layer lacks come in. It used to put the old game.tsv and patches.py over
+        # the player's newer ones, and Xenoblade X 1.0.2 then crashed at nninitStartup (60 GB AllocateAddressRegion, 0x1803).
+        newer = package({'0100000000010000/game.tsv': b'new\n'},
+                        manifest={'revision': 4, 'commit': 'def456', 'date': '2026-03-01'})
+        profiles_layer.import_zip(newer)
+        older = package({'0100000000010000/game.tsv': b'old\n', '0200000000020000/game.tsv': b'other\n'},
+                        manifest={'revision': 3, 'commit': 'abc123', 'date': '2026-01-02'})
+        rec = profiles_layer.import_zip(older)
+        layer = profiles_layer.layer_dir()
+        self.assertEqual((layer / '0100000000010000' / 'game.tsv').read_bytes(), b'new\n')
+        self.assertEqual((layer / '0200000000020000' / 'game.tsv').read_bytes(), b'other\n')
+        self.assertEqual(rec['kept'], ['0100000000010000'])
+        self.assertEqual(rec['written'], 1)
+        # the receipt remembers the newest date the layer holds, so the next older package is compared against it too
+        self.assertEqual(profiles_layer.receipt()['newest'], '2026-03-01')
+
+    def test_a_newer_package_replaces_the_layer_profiles(self):
+        older = package({'0100000000010000/game.tsv': b'old\n'},
+                        manifest={'revision': 3, 'commit': 'abc123', 'date': '2026-01-02'})
+        profiles_layer.import_zip(older)
+        newer = package({'0100000000010000/game.tsv': b'new\n'},
+                        manifest={'revision': 4, 'commit': 'def456', 'date': '2026-03-01'})
+        rec = profiles_layer.import_zip(newer)
+        self.assertEqual((profiles_layer.layer_dir() / '0100000000010000' / 'game.tsv').read_bytes(), b'new\n')
+        self.assertEqual(rec['kept'], [])
+
+    def test_packages_of_one_revision_are_told_apart_by_their_date(self):
+        # A local profile fix bumps the revision, but two cuts of one revision can still be days apart: the later one wins
+        profiles_layer.import_zip(package({'0100000000010000/game.tsv': b'new\n'},
+                                          manifest={'revision': 2, 'date': '2026-03-01'}))
+        rec = profiles_layer.import_zip(package({'0100000000010000/game.tsv': b'old\n'},
+                                               manifest={'revision': 2, 'date': '2026-01-02'}))
+        self.assertEqual((profiles_layer.layer_dir() / '0100000000010000' / 'game.tsv').read_bytes(), b'new\n')
+        self.assertEqual(rec['kept'], ['0100000000010000'])
+
+    def test_a_package_without_a_revision_is_not_older_when_the_layer_has_none(self):
+        # Nothing says which one is newer: the import keeps its old behaviour rather than keep a profile for ever
+        profiles_layer.import_zip(package({'0100000000010000/game.tsv': b'old\n'}))
+        profiles_layer.import_zip(package({'0100000000010000/game.tsv': b'new\n'}))
+        self.assertEqual((profiles_layer.layer_dir() / '0100000000010000' / 'game.tsv').read_bytes(), b'new\n')
+
+    def test_an_import_that_kept_profiles_does_not_lower_the_layer_revision(self):
+        # The layer still holds the r2 profile it kept, so the receipt has to say r2: otherwise the next r1 package would land
+        profiles_layer.import_zip(package({'0100000000010000/game.tsv': b'new\n'},
+                                          manifest={'revision': 2, 'commit': 'def456'}))
+        rec = profiles_layer.import_zip(package({'0100000000010000/game.tsv': b'old\n', '0200000000020000/game.tsv': b'added\n'},
+                                                manifest={'revision': 1, 'commit': 'abc123'}))
+        self.assertEqual(rec['revision'], 2)
+        self.assertEqual(rec['commit'], 'def456')
+        self.assertEqual(rec['written'], 1)
+
+    def test_an_import_that_kept_profiles_does_not_claim_the_package_digest(self):
+        # The layer is a merge of two packages after a kept import: it is not this package, so the receipt must not say it is
+        profiles_layer.import_zip(package({'0100000000010000/game.tsv': b'new\n'},
+                                          manifest={'revision': 2, 'commit': 'def456'}))
+        rec = profiles_layer.import_zip(package({'0100000000010000/game.tsv': b'old\n', '0200000000020000/game.tsv': b'added\n'},
+                                                manifest={'revision': 1, 'commit': 'abc123'}))
+        self.assertEqual(rec['kept'], ['0100000000010000'])
+        self.assertEqual(rec['sha256'], '')
+
+    def test_a_package_without_a_manifest_replaces_the_layer_profiles(self):
+        # A package the import cannot place (no manifest, no date) is not called older: the import keeps its old behaviour
+        profiles_layer.import_zip(package({'0100000000010000/game.tsv': b'new\n'}, manifest={'revision': 2}))
+        profiles_layer.import_zip(package({'0100000000010000/game.tsv': b'old\n'}))
+        self.assertEqual((profiles_layer.layer_dir() / '0100000000010000' / 'game.tsv').read_bytes(), b'old\n')
+
+
 if __name__ == '__main__':
     unittest.main()

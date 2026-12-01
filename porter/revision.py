@@ -37,8 +37,10 @@ an installed runtime was built before these, so every pack's runtime is rebuilt 
 15: the host waits 50 ms before a trigger's own key counts: a controller that reports both its key and its travel no longer
 flashes ZL/ZR at the first touch, and the threshold alone owns the press (the app's controller preview waits the same way).
 Installed runtimes need rebuilding for the game to behave like the preview.
+16: the pad table's dev line carries keylabels (a pad whose key codes follow its printed legend): the app sends it, so a
+pack's runtime has to be rebuilt for the host to read the letters the player sees instead of the generic key names.
 """
-PLAYER_API_REVISION = 15
+PLAYER_API_REVISION = 16
 
 # The game profiles the player imports (a package of nxnative/dm/games/<title ID>/ folders) into their own folder: what the package was cut from.
 # PROFILES_REVISION orders the profiles a package holds: it is bumped whenever they change, a sync of upstream's profiles and a fix made here

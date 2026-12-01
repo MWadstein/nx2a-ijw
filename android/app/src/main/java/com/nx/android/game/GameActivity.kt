@@ -361,6 +361,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
                 deviceId = info.id,
                 labels = profile?.labels ?: false,
                 printCoded = profile?.printCoded ?: false,
+                keyLabels = profile?.keyLabels ?: false,
                 player = assignment.playerOf(info.profileKey),
                 calibration = profile?.calibration ?: PadCalibration(),
                 zTrig = info.roles.zTrig,

@@ -35,6 +35,14 @@ class PadProfileStore(private val file: File) {
          * identifies which kind it is.
          */
         val printCoded: Boolean = false,
+        /**
+         * Do this controller's key codes carry the printed legend (a Nintendo pad: `BUTTON_A` is the button printed A,
+         * the right-hand one)?
+         *
+         * The four-point prompt works this out at its right-hand step: a pad whose key codes follow the generic layout
+         * reports the right-hand button as `BUTTON_B`, a pad that prints its legend reports it as `BUTTON_A`.
+         */
+        val keyLabels: Boolean = false,
         val calibration: PadCalibration = PadCalibration(),
     )
 
@@ -59,6 +67,7 @@ class PadProfileStore(private val file: File) {
                     .put("labels", profile.labels)
                     .put("layoutConfirmed", profile.layoutConfirmed)
                     .put("printCoded", profile.printCoded)
+                    .put("keyLabels", profile.keyLabels)
                 val calibration = profile.calibration
                 if (calibration.configured) {
                     val json = JSONObject()
@@ -138,6 +147,7 @@ class PadProfileStore(private val file: File) {
                 labels = labels,
                 layoutConfirmed = entry.optBoolean("layoutConfirmed", labels),
                 printCoded = entry.optBoolean("printCoded", false),
+                keyLabels = entry.optBoolean("keyLabels", false),
                 calibration = calibration,
             )
         }

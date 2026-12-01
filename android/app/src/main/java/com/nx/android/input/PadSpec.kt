@@ -7,7 +7,7 @@ package com.nx.android.input
  *
  * ```
  * v1
- * dev 3 labels=1 coded=1 dz=0.15 dzr=0.2 cl=0.02,-0.01 cr=0.1,0 tr=0.55 player=1
+ * dev 3 labels=1 coded=1 keylabels=1 dz=0.15 dzr=0.2 cl=0.02,-0.01 cr=0.1,0 tr=0.55 player=1
  * ```
  *
  * `dz` is the left stick's dead zone, `dzr` the right stick's own (the left one's when it has none), and `cl`/`cr`
@@ -24,6 +24,7 @@ object PadSpec {
         val deviceId: Int,
         val labels: Boolean,
         val printCoded: Boolean = false,  // It reports by printed label (the code name is the label): the host switches to a different face-button table.
+        val keyLabels: Boolean = false,   // Its key codes carry the printed legend (a Nintendo pad): the host reads BUTTON_A as the game's A in both label modes.
         val player: Int = 0,
         val calibration: PadCalibration = PadCalibration(),
         val zTrig: Boolean = false,   // Its triggers are on Z/RZ (unidirectional): the host reads ZL/ZR from these two axes.
@@ -37,6 +38,7 @@ object PadSpec {
             out.append("dev ").append(device.deviceId)
                 .append(" labels=").append(if (device.labels) 1 else 0)
                 .append(" coded=").append(if (device.printCoded) 1 else 0)
+                .append(if (device.keyLabels) " keylabels=1" else "")
                 .append(" player=").append(device.player)
                 .append(" dz=").append(format(device.calibration.deadzone))
             val calibration = device.calibration

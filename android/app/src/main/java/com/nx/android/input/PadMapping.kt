@@ -3,15 +3,20 @@ package com.nx.android.input
 /**
  * Lookup rules: physical key → game key.
  *
- * How a hand's keys are recognised is built from **two dimensions**:
+ * How a hand's keys are recognised is built from **three dimensions**:
  *
  * - **Reporting style** (decided by the pad's firmware): positional reporting (the top button reports 307) or label reporting
  *   (the button printed Y reports 308 — the code name is the printed label). Both firmwares exist, and both are common in games.
  * - **Mode** (chosen by the player in the gamepad centre): positional (physical up/down/left/right → the NS X/Y/A/B) or
  *   by label (the label printed on the pad → the game key of the same name).
+ * - **Key names** (decided by the pad's key layout): whether Android's key codes follow the printed legend (a Nintendo pad
+ *   calls the button printed A `BUTTON_A`, the one printed B `BUTTON_B`) or the generic layout (the bottom button is
+ *   `BUTTON_A`, the right one `BUTTON_B`). The prompt learns this at the right-hand step; a legend pad's key codes then
+ *   mean exactly what they say in both modes.
  *
- * The two dimensions give four face-button tables (see the four below). Keys other than the face buttons (shoulders, triggers, plus/minus)
- * report the same either way and need no separate tables.
+ * The reporting style and the mode give four face-button tables (see the four below); the key-name dimension adds one
+ * table for the pads whose key codes carry no scan code and print their legend. Keys other than the face buttons
+ * (shoulders, triggers, plus/minus) report the same either way and need no separate tables.
  *
  * The A/B/X/Y a game talks about means **the four positions on an NS pad**: X on top, Y on the left, A on the right, B on the bottom.
  * The labels printed on a pad are just stickers — players who want "the label decides" choose "by label" in the gamepad centre.
@@ -98,11 +103,21 @@ object PadMapping {
         Scan.SOUTH to "a", Scan.EAST to "b", Scan.NORTH to "x", Scan.WEST to "y",
     )
 
+    /**
+     * Face buttons: a pad whose codes follow its printed legend (a controller in its Switch mode), whichever mode the
+     * player chose. It swaps A and B *together with their codes*: the button printed A (on the right) reports 304 and
+     * the printed B (at the bottom) 305. So the code names the letter and the letter is the game key.
+     */
+    private val FACE_LEGEND: Map<Int, String> = mapOf(
+        Scan.SOUTH to "a", Scan.EAST to "b", Scan.NORTH to "x", Scan.WEST to "y",
+    )
+
     /** The four tables (face buttons + the other keys). */
     private val SCAN_POSITIONAL_POSITION = FACE_POSITIONAL_POSITION + TAIL
     private val SCAN_POSITIONAL_LABEL = FACE_POSITIONAL_LABEL + TAIL
     private val SCAN_CODED_POSITION = FACE_CODED_POSITION + TAIL
     private val SCAN_CODED_LABEL = FACE_CODED_LABEL + TAIL
+    private val SCAN_LEGEND = FACE_LEGEND + TAIL
 
     /**
      * Fallback when there is no scan code: **Android's keyCode → game key** (positional reporting · positional).
@@ -134,21 +149,34 @@ object PadMapping {
     )
 
     /**
+     * Fallback · a pad whose key codes carry the printed legend (a Nintendo pad: `BUTTON_A` is the button printed A,
+     * which is the right-hand one). The name is then the legend, so it is the game key in both modes: a Switch-style
+     * game wants A on the right, and so does "by label".
+     */
+    private val KEY_LABELS: Map<Int, String> = KEY_POSITIONAL_POSITION + mapOf(
+        Key.BUTTON_A to "a", Key.BUTTON_B to "b", Key.BUTTON_X to "x", Key.BUTTON_Y to "y",
+    )
+
+    /**
      * The factory dictionary: which game key this physical key is (null if it is not a pad key).
      *
      * @param scanCode this key's scan code (0: none)
      * @param keyCode the name Android gives it (fallback only when there is no scan code)
      * @param labels face buttons by label (true) or by position (false)
      * @param printCoded whether this hand reports by label (true: the code name is the label) or by position (false)
+     * @param keyLabels whether this hand's key codes carry the printed legend (a Nintendo pad)
      */
     fun defaultTarget(
         scanCode: Int,
         keyCode: Int,
         labels: Boolean = false,
         printCoded: Boolean = false,
+        keyLabels: Boolean = false,
     ): String? {
         if (scanCode > 0) {
-            val byScan = if (labels) {
+            val byScan = if (keyLabels) {
+                SCAN_LEGEND
+            } else if (labels) {
                 if (printCoded) SCAN_CODED_LABEL else SCAN_POSITIONAL_LABEL
             } else {
                 if (printCoded) SCAN_CODED_POSITION else SCAN_POSITIONAL_POSITION
@@ -156,7 +184,9 @@ object PadMapping {
             val target = byScan[scanCode]
             if (target != null) return target
         }
-        val byKey = if (labels) {
+        val byKey = if (keyLabels) {
+            KEY_LABELS
+        } else if (labels) {
             if (printCoded) KEY_CODED_LABEL else KEY_POSITIONAL_LABEL
         } else {
             if (printCoded) KEY_CODED_POSITION else KEY_POSITIONAL_POSITION
@@ -164,13 +194,14 @@ object PadMapping {
         return byKey[keyCode]
     }
 
-    /** Which game key this physical key is (factory dictionary + this hand's two conventions). */
+    /** Which game key this physical key is (factory dictionary + this hand's conventions). */
     fun resolveButton(
         labels: Boolean,
         printCoded: Boolean,
         scanCode: Int,
         keyCode: Int,
-    ): String? = defaultTarget(scanCode, keyCode, labels, printCoded)
+        keyLabels: Boolean = false,
+    ): String? = defaultTarget(scanCode, keyCode, labels, printCoded, keyLabels)
 
     /**
      * The face buttons' **positions**: where those four buttons sit on the pad.
@@ -194,10 +225,19 @@ object PadMapping {
         /** Whether this is a face button. */
         fun isFace(scanCode: Int): Boolean = scanCode in CODES
 
-        /** The code a physical position reports under this controller's firmware convention. */
-        fun scanCodeForPosition(position: Int, printCoded: Boolean): Int = when (position) {
-            TOP -> if (printCoded) Scan.WEST else Scan.NORTH
-            LEFT -> if (printCoded) Scan.NORTH else Scan.WEST
+        /**
+         * The code a physical position reports under this controller's conventions: a legend pad reports the letters
+         * themselves (its printed A sits at the right, so its 304 is A and its 305 B).
+         */
+        fun scanCodeForPosition(position: Int, printCoded: Boolean, keyLabels: Boolean = false): Int = when {
+            keyLabels -> when (position) {
+                TOP -> Scan.NORTH
+                LEFT -> Scan.WEST
+                RIGHT -> Scan.SOUTH
+                else -> Scan.EAST
+            }
+            position == TOP -> if (printCoded) Scan.WEST else Scan.NORTH
+            position == LEFT -> if (printCoded) Scan.NORTH else Scan.WEST
             else -> position
         }
 
@@ -212,11 +252,30 @@ object PadMapping {
             (if (labels) FACE_POSITIONAL_LABEL else FACE_POSITIONAL_POSITION)[scanCode]
 
         /**
+         * The keyCode a **position** carries on this pad: the generic layout's name, or the printed legend's when the
+         * pad's key codes follow their print (`keyLabels`: the right-hand button is printed A and is `BUTTON_A`).
+         *
+         * The prompt compares a scan-less press against this to tell which physical button it was.
+         */
+        fun keyCodeForPosition(position: Int, keyLabels: Boolean): Int = if (keyLabels) {
+            when (position) {
+                TOP -> Key.BUTTON_X
+                RIGHT -> Key.BUTTON_A
+                BOTTOM -> Key.BUTTON_B
+                LEFT -> Key.BUTTON_Y
+                else -> keyCodeOf(position)
+            }
+        } else {
+            keyCodeOf(position)
+        }
+
+        /**
          * What keyCode that button is usually called on the Android side (the generic key layout: scan code and keyCode come in pairs).
          *
          * Only a fallback: position (scan code) is what counts, and each pad's key layout does not necessarily match the generic table
          * (Nintendo pads call the top button BUTTON_Y).
          */
+
         fun keyCodeOf(scanCode: Int): Int = when (scanCode) {
             Scan.SOUTH -> Key.BUTTON_A
             Scan.EAST -> Key.BUTTON_B

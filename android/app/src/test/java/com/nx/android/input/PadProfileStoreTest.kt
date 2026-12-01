@@ -130,6 +130,29 @@ class PadProfileStoreTest {
     }
 
     @Test
+    fun `the legend key codes come back`() {
+        val dir = Files.createTempDirectory("nx2a-pad").toFile()
+        try {
+            val store = store(dir)
+            store.save(mapOf("device:abc" to PadProfileStore.Profile(key = "device:abc", keyLabels = true)))
+            assertTrue(store.load().profiles.getValue("device:abc").keyLabels)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `a profile written before the legend key codes still reads`() {
+        val dir = Files.createTempDirectory("nx2a-pad").toFile()
+        try {
+            val old = """{"schemaVersion":1,"pads":{"device:abc":{"name":"Pad","persistent":true,"labels":false,"layoutConfirmed":true,"printCoded":false}}}"""
+            assertFalse(store(dir).decode(old).getValue("device:abc").keyLabels)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `the calibration keeps each stick and its rest position`() {
         val dir = Files.createTempDirectory("nx2a-pad").toFile()
         try {

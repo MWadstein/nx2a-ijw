@@ -106,6 +106,56 @@ class PadMappingTest {
     }
 
     @Test
+    fun `a pad whose key codes carry the printed legend names its buttons`() {
+        // A Switch-mode pad reports its printed letters: A on the right, B at the bottom, X on top, Y on the left.
+        // The key code fallback then reads the code as the letter itself, in both face-button modes.
+        for (labels in listOf(false, true)) {
+            assertEquals("b", PadMapping.defaultTarget(0, PadMapping.Key.BUTTON_B, labels = labels, keyLabels = true))
+            assertEquals("a", PadMapping.defaultTarget(0, PadMapping.Key.BUTTON_A, labels = labels, keyLabels = true))
+            assertEquals("y", PadMapping.defaultTarget(0, PadMapping.Key.BUTTON_Y, labels = labels, keyLabels = true))
+            assertEquals("x", PadMapping.defaultTarget(0, PadMapping.Key.BUTTON_X, labels = labels, keyLabels = true))
+        }
+        // The attributes are still the attributes
+        assertEquals("l", PadMapping.defaultTarget(0, PadMapping.Key.BUTTON_L1, keyLabels = true))
+        assertEquals("plus", PadMapping.defaultTarget(0, PadMapping.Key.BUTTON_START, keyLabels = true))
+        // Without the legend the generic naming stays
+        assertEquals("b", PadMapping.defaultTarget(0, PadMapping.Key.BUTTON_A))
+    }
+
+    @Test
+    fun `a legend pad's scan codes are its letters`() {
+        // Switch mode swaps A and B together with their codes: the printed A (right) reports 304, the printed B (bottom) 305.
+        assertEquals("a", PadMapping.defaultTarget(PadMapping.Scan.SOUTH, PadMapping.Key.BUTTON_A, keyLabels = true))
+        assertEquals("b", PadMapping.defaultTarget(PadMapping.Scan.EAST, PadMapping.Key.BUTTON_B, keyLabels = true))
+        assertEquals("x", PadMapping.defaultTarget(PadMapping.Scan.NORTH, PadMapping.Key.BUTTON_X, keyLabels = true))
+        assertEquals("y", PadMapping.defaultTarget(PadMapping.Scan.WEST, PadMapping.Key.BUTTON_Y, keyLabels = true))
+        // the same in by-label mode: the letter printed is the game key
+        assertEquals("a", PadMapping.defaultTarget(PadMapping.Scan.SOUTH, PadMapping.Key.BUTTON_A, labels = true, keyLabels = true))
+        assertEquals("b", PadMapping.defaultTarget(PadMapping.Scan.EAST, PadMapping.Key.BUTTON_B, labels = true, keyLabels = true))
+        // the rest of the table is untouched
+        assertEquals("l", PadMapping.defaultTarget(PadMapping.Scan.L1, 0, keyLabels = true))
+        assertEquals("plus", PadMapping.defaultTarget(PadMapping.Scan.START, 0, keyLabels = true))
+        // and the prompt asks for the right button at 304
+        assertEquals(PadMapping.Scan.SOUTH, PadMapping.Face.scanCodeForPosition(PadMapping.Face.RIGHT, false, keyLabels = true))
+        assertEquals(PadMapping.Scan.EAST, PadMapping.Face.scanCodeForPosition(PadMapping.Face.BOTTOM, false, keyLabels = true))
+        assertEquals(PadMapping.Scan.NORTH, PadMapping.Face.scanCodeForPosition(PadMapping.Face.TOP, false, keyLabels = true))
+        assertEquals(PadMapping.Scan.WEST, PadMapping.Face.scanCodeForPosition(PadMapping.Face.LEFT, false, keyLabels = true))
+    }
+
+    @Test
+    fun `the prompt compares a legend pad by its legend`() {
+        assertEquals(PadMapping.Key.BUTTON_X, PadMapping.Face.keyCodeForPosition(PadMapping.Face.TOP, keyLabels = true))
+        assertEquals(PadMapping.Key.BUTTON_A, PadMapping.Face.keyCodeForPosition(PadMapping.Face.RIGHT, keyLabels = true))
+        assertEquals(PadMapping.Key.BUTTON_B, PadMapping.Face.keyCodeForPosition(PadMapping.Face.BOTTOM, keyLabels = true))
+        assertEquals(PadMapping.Key.BUTTON_Y, PadMapping.Face.keyCodeForPosition(PadMapping.Face.LEFT, keyLabels = true))
+        // and the generic naming when the pad does not print them
+        assertEquals(PadMapping.Key.BUTTON_X, PadMapping.Face.keyCodeForPosition(PadMapping.Face.TOP, keyLabels = false))
+        assertEquals(PadMapping.Key.BUTTON_B, PadMapping.Face.keyCodeForPosition(PadMapping.Face.RIGHT, keyLabels = false))
+        assertEquals(PadMapping.Key.BUTTON_A, PadMapping.Face.keyCodeForPosition(PadMapping.Face.BOTTOM, keyLabels = false))
+        assertEquals(PadMapping.Key.BUTTON_Y, PadMapping.Face.keyCodeForPosition(PadMapping.Face.LEFT, keyLabels = false))
+    }
+
+    @Test
     fun `the face codes are the four buttons`() {
         assertTrue(PadMapping.Face.isFace(PadMapping.Scan.NORTH))
         assertTrue(PadMapping.Face.isFace(PadMapping.Scan.WEST))

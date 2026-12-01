@@ -472,6 +472,12 @@ table carries it as `coded=1` in the `dev` line, and the host picks the matching
 dictionaries. The preview keeps the physical diamond's four places, redraws its labels for the chosen layout and
 lights what the game received, so it tells the truth whatever the controller's firmware does.
 
+A third bit covers the **key names**: a controller switched to its Switch mode reports the *printed*
+letters as Android's key codes (the right-hand button is `BUTTON_A`, the bottom one `BUTTON_B`; the
+generic layout has `BUTTON_A` at the bottom). The four-point question identifies it at the right-hand
+press (96 is the legend's A, 97 the generic right), and the profile keeps `keyLabels`; the table
+carries `keylabels=1`, and the host reads a key code as the letter itself instead of the generic name.
+
 The pushed table also carries the controller's **axis roles** (`ztrig=1`, `rxstick=1` in the `dev` line): where its
 triggers and its right stick live. Not every family agrees — the NS and the old Android convention put the right
 stick on Z/RZ and the triggers on LTRIGGER/RTRIGGER, while the Xbox family (the USB `xpad`, the Bluetooth XInput
@@ -488,7 +494,10 @@ controller input is consumed by the prompt for the four-position setup, the live
 or hold-to-cancel action, so it cannot drive the library behind the gate. When a hold dismisses the prompt, that
 key's repeats and release are also consumed so a still-held cancel button cannot immediately activate Run.
 The prompt is an in-activity overlay, not
-a dialog window, which is what lets the activity consume those keys.
+a dialog window, which is what lets the activity consume those keys. The prompt belongs to the controller that
+presses it: a pad that re-enumerated (a mode switch on the pad itself, a reconnect) carries a new device id, so the
+first press from another controller adopts it and the four positions start again, instead of every press being
+dropped by the gate.
 
 ## What the player installs
 

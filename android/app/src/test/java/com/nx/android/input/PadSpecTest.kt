@@ -49,6 +49,18 @@ class PadSpecTest {
     }
 
     @Test
+    fun `the legend key codes ride in the dev line`() {
+        // A pad whose key codes carry its printed legend: the host reads the code names as the letters themselves.
+        val text = PadSpec.build(listOf(
+            PadSpec.Device(deviceId = 6, labels = false, keyLabels = true),
+            PadSpec.Device(deviceId = 7, labels = true),
+        ))
+        val lines = text.trim().lines()
+        assertEquals("dev 6 labels=0 coded=0 keylabels=1 player=0 dz=0 tr=0", lines[1])
+        assertEquals("dev 7 labels=1 coded=0 player=0 dz=0 tr=0", lines[2])
+    }
+
+    @Test
     fun `the axis roles ride in the dev line`() {
         val text = PadSpec.build(listOf(
             PadSpec.Device(deviceId = 2, labels = false, zTrig = true, rxStick = true),

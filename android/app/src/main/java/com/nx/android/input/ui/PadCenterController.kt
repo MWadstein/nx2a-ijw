@@ -88,11 +88,16 @@ class PadCenterController(
         return saved
     }
 
-    /** Save the first-play answer and the auto-detected report mode together, only after confirmation. */
-    fun confirmLayout(info: GamepadScan.Info, byLabel: Boolean, printCoded: Boolean): Boolean {
+    /**
+     * Save the first-play answer together with what the four points showed about the pad: how it reports its face
+     * buttons (`printCoded`) and whether its key codes carry the printed legend (`keyLabels`).
+     */
+    fun confirmLayout(info: GamepadScan.Info, byLabel: Boolean, printCoded: Boolean, keyLabels: Boolean = false): Boolean {
         val profile = profile(info)
-        if (profile.labels == byLabel && profile.printCoded == printCoded && profile.layoutConfirmed) return true
-        val saved = save(profile.copy(labels = byLabel, printCoded = printCoded, layoutConfirmed = true))
+        if (profile.labels == byLabel && profile.printCoded == printCoded &&
+            profile.keyLabels == keyLabels && profile.layoutConfirmed
+        ) return true
+        val saved = save(profile.copy(labels = byLabel, printCoded = printCoded, keyLabels = keyLabels, layoutConfirmed = true))
         if (saved) PadTestInput.clearPressed()
         return saved
     }
@@ -214,6 +219,7 @@ class PadCenterController(
         keyCode: Int,
         labels: Boolean? = null,
         printCoded: Boolean? = null,
+        keyLabels: Boolean? = null,
     ): String? {
         val info = device(deviceId)
         // This device is not in the list (it just reconnected and its device id changed): compute the profile key from the device itself.
@@ -226,6 +232,7 @@ class PadCenterController(
             printCoded = printCoded ?: profile?.printCoded ?: false,
             scanCode = scanCode,
             keyCode = keyCode,
+            keyLabels = keyLabels ?: profile?.keyLabels ?: false,
         )
     }
 

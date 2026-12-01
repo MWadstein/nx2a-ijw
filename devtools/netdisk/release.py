@@ -9,7 +9,7 @@ from pathlib import Path
 
 from . import Asset
 
-REPO = os.environ.get('GITHUB_REPOSITORY') or 'MWadstein/nx2androidX'
+REPO = os.environ.get('GITHUB_REPOSITORY') or 'MWadstein/nx2a-ijw'
 TIMEOUT = 1800
 
 
@@ -25,7 +25,7 @@ class Release:
     @property
     def apk(self):
         """The APK of this release (its name carries the tag and the project's name)."""
-        names = (f'nx2androidX-{self.tag}.apk', f'nx2android-{self.tag}.apk')
+        names = (f'nx2a-ijw-{self.tag}.apk', f'nx2androidX-{self.tag}.apk', f'nx2android-{self.tag}.apk')
         return next((a for a in self.assets if a.name in names), None)
 
 

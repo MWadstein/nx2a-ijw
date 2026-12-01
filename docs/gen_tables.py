@@ -23,7 +23,7 @@ END = '<!-- end of the games table -->'
 # The counts in the READMEs' own tables: the number is made from the profiles, the words around it are the page's own.
 COUNT_SLOT = re.compile(r'(<!-- count:([a-z_]+) -->)(.*?)(<!-- /count -->)', re.S)
 
-GH_REPO = 'MWadstein/nx2androidX'
+GH_REPO = 'MWadstein/nx2a-ijw'
 CREDITS_CACHE = REPO / '.cache' / 'gen_tables_credits.json'
 HANDLE = re.compile(r'^[A-Za-z0-9][\w-]*$')
 

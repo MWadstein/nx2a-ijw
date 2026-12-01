@@ -5,7 +5,7 @@
 > **中文文档**。English: [README.md](README.md)
 
 [![Contributors](https://img.shields.io/github/contributors/zFitness/nx2androidX?style=flat&label=contributors)](https://github.com/zFitness/nx2androidX/graphs/contributors)
-[![Release](https://img.shields.io/github/v/release/MWadstein/nx2androidX?style=flat&label=release)](https://github.com/MWadstein/nx2androidX/releases/latest)
+[![Release](https://img.shields.io/github/v/release/MWadstein/nx2a-ijw?style=flat&label=release)](https://github.com/MWadstein/nx2a-ijw/releases/latest)
 [![License](https://img.shields.io/github/license/zFitness/nx2androidX?style=flat&label=license)](LICENSE)
 
 | 🎮 **已移植游戏** | 🗂️ **游戏画廊** | 🤖 **内置AI助手** | 📚 **移植文档** |
@@ -205,7 +205,7 @@ App 里自带一个助手。它跑在手机自己的 Linux 环境里 —— 就�
 
 ### 路线一：在手机上直接移植（推荐）
 
-1. **装 App**：从 [Releases](https://github.com/MWadstein/nx2androidX/releases/latest) 下载 `nx2androidX-<版本>.apk`，用系统自带的安装器装到手机上。
+1. **装 App**：从 [Releases](https://github.com/MWadstein/nx2a-ijw/releases/latest) 下载 `nx2a-ijw-<版本>.apk`，用系统自带的安装器装到手机上。
 2. **首次启动**：走一遍引导（存储访问 → 环境 → 密钥 → 完成），环境那一步要下载并解压约 700 MB。
 3. **构建页**：点 **选择游戏文件**，选本体（旁边的更新和 DLC 会一起带上），再点 **开始移植**。移植在后台跑，通知栏里能看到进度。
 4. **游戏库页**：移植完成，数据包就出现在库里，点 **运行** 开始玩。

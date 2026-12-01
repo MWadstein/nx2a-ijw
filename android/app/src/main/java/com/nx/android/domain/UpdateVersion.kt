@@ -60,7 +60,7 @@ object UpdateVersion {
      * This line's own page on GitHub: the source, the issues and the releases all live there. It is the
      * account this line can publish to; the shared repository the nx2Arm line also uses is not writable.
      */
-    const val REPO_URL = "https://github.com/MWadstein/nx2androidX"
+    const val REPO_URL = "https://github.com/MWadstein/nx2a-ijw"
 
     /** The release page of the fork: it redirects to the newest release's tag */
     const val RELEASES_LATEST_URL = "$REPO_URL/releases/latest"

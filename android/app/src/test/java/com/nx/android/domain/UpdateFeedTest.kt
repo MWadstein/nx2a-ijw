@@ -17,7 +17,7 @@ class UpdateFeedTest {
           <title>Release notes from nx2androidX</title>
           <entry>
             <id>tag:github.com,2008:Repository/1450766338/v0.3.0-alpha04</id>
-            <link rel="alternate" type="text/html" href="https://github.com/zFitness/nx2androidX/releases/tag/v0.3.0-alpha04"/>
+            <link rel="alternate" type="text/html" href="https://github.com/MWadstein/nx2a-ijw/releases/tag/v0.3.0-alpha04"/>
             <title>v0.3.0-alpha04</title>
             <content type="html">&lt;h2&gt;Changelog&lt;/h2&gt;
 &lt;ul&gt;
@@ -26,7 +26,7 @@ class UpdateFeedTest {
           </entry>
           <entry>
             <id>tag:github.com,2008:Repository/1450766338/v0.3.0-alpha02</id>
-            <link rel="alternate" type="text/html" href="https://github.com/zFitness/nx2androidX/releases/tag/v0.3.0-alpha02"/>
+            <link rel="alternate" type="text/html" href="https://github.com/MWadstein/nx2a-ijw/releases/tag/v0.3.0-alpha02"/>
             <title>v0.3.0-alpha02: The Android line&#39;s second alpha</title>
             <content type="html">&lt;p&gt;The second alpha.&lt;/p&gt;</content>
           </entry>
@@ -67,7 +67,7 @@ class UpdateFeedTest {
     fun `a release without notes has none`() {
         val bare = """
             <feed><entry>
-              <link href="https://github.com/zFitness/nx2androidX/releases/tag/v0.4.0"/>
+              <link href="https://github.com/MWadstein/nx2a-ijw/releases/tag/v0.4.0"/>
               <title>v0.4.0</title>
             </entry></feed>
         """.trimIndent()

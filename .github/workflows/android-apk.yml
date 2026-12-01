@@ -1,6 +1,5 @@
 # Builds the phone app (the APK) on GitHub: the payload (the rootfs the phone runs the tools with), the build tools,
-# the app's assets and the APK itself (packaging/android-apk/build_apk.sh). The desktop bundles are the other
-# workflows' (release-windows.yml, release-macos.yml).
+# the app's assets and the APK itself (packaging/android-apk/build_apk.sh). This is this line's only build.
 #
 # The payload release (NixPort/nixport-rootfs) is public: GitHub's built-in token can download it, so no custom
 # NIXPORT_TOKEN secret is needed for a build or a release.
@@ -8,8 +7,8 @@
 # The build is the release variant: the APK a player installs, signed with the project's own key (the secret
 # NX2A_KEYSTORE_B64), so it installs over an earlier one instead of beside it.
 #
-# The APK is the run's artifact (nx2android-android-apk), and a published release gets it as an asset named
-# after the version (nx2androidX-v1.0.0.apk). The release carries three assets: the package of the
+# The APK is the run's artifact (nx2a-ijw-android-apk), and a published release gets it as an asset named
+# after the version (nx2a-ijw-v1.0.0.apk). The release carries three assets: the package of the
 # game profiles (nx2a-profiles-r<revision>-<commit>-<digest>.zip), which the app does not carry - the player imports it
 # into their own folder (the app's environment check has the button) - the assistant's engine package
 # (pi-agent-r<version>.zip), which the app's settings page downloads (the APK carries only agent.json, naming
@@ -67,14 +66,23 @@ jobs:
           # A release is signed with the project's own key: it must be the key every earlier build was signed
           # with, or a phone that installed one can never install this one over it. Without the secret the
           # build falls back to the runner's throwaway debug key - fine for a look, useless for a player.
-          if [ -n "$NX2A_KEYSTORE_B64" ]; then
-            echo "$NX2A_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/nx2android.keystore"
-            echo "NX2A_KEYSTORE=$RUNNER_TEMP/nx2android.keystore" >> "$GITHUB_ENV"
+          if [ -n "$NX2A_KEYSTORE_B64" ] && [ -n "$NX2A_KEYSTORE_PASSWORD" ]; then
+            echo "$NX2A_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/nx2a-ijw.keystore"
+            echo "NX2A_KEYSTORE=$RUNNER_TEMP/nx2a-ijw.keystore" >> "$GITHUB_ENV"
+            echo "NX2A_KEYSTORE_PASSWORD=$NX2A_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "NX2A_KEYSTORE_ALIAS=$NX2A_KEYSTORE_ALIAS" >> "$GITHUB_ENV"
+            echo "NX2A_KEY_PASSWORD=$NX2A_KEY_PASSWORD" >> "$GITHUB_ENV"
+          elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            echo "::error::the signing key is missing: set the secrets NX2A_KEYSTORE_B64 and NX2A_KEYSTORE_PASSWORD (see AGENTS.md, Releases)"
+            exit 1
           else
-            echo "::warning::the secret NX2A_KEYSTORE_B64 is missing: the APK carries the runner's debug key and cannot be installed over an earlier one"
+            echo "::warning::the signing key's secrets are missing: the APK carries the runner's debug key and cannot be installed over an earlier one"
           fi
         env:
           NX2A_KEYSTORE_B64: ${{ secrets.NX2A_KEYSTORE_B64 }}
+          NX2A_KEYSTORE_PASSWORD: ${{ secrets.NX2A_KEYSTORE_PASSWORD }}
+          NX2A_KEYSTORE_ALIAS: ${{ secrets.NX2A_KEYSTORE_ALIAS }}
+          NX2A_KEY_PASSWORD: ${{ secrets.NX2A_KEY_PASSWORD }}
       - name: the tests
         run: |
           python -m pip install -r requirements.txt
@@ -122,13 +130,13 @@ jobs:
           else
             ver="v$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' android/app/build.gradle.kts)"
           fi
-          echo "name=nx2androidX-${ver}.apk" >> "$GITHUB_OUTPUT"
-          echo "name: nx2androidX-${ver}.apk"
+          echo "name=nx2a-ijw-${ver}.apk" >> "$GITHUB_OUTPUT"
+          echo "name: nx2a-ijw-${ver}.apk"
       - name: the APK
         run: ls -la android/app/build/outputs/apk/release/*.apk
       - uses: actions/upload-artifact@v7
         with:
-          name: nx2android-android-apk
+          name: nx2a-ijw-android-apk
           path: android/app/build/outputs/apk/release/app-release.apk
           retention-days: 14
       - if: startsWith(github.ref, 'refs/tags/')

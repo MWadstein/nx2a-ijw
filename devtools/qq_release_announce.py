@@ -30,7 +30,7 @@ TOKEN_URL = 'https://bots.qq.com/app/getAppAccessToken'
 GITHUB_API = 'https://api.github.com'
 
 # This line's repository: the release page the announcement links to, and the default of --repo.
-REPO = os.environ.get('GITHUB_REPOSITORY') or 'MWadstein/nx2androidX'
+REPO = os.environ.get('GITHUB_REPOSITORY') or 'MWadstein/nx2a-ijw'
 
 # The netdisk folder the releases are shared from: a folder's share link stays the same, so the link in the
 # announcement is a constant and every new version is simply added to the folder.

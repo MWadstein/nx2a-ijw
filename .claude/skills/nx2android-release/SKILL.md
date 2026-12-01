@@ -44,14 +44,14 @@ git push origin v0.3.0-alpha07
 
 # 3. the release: the build waits for it and attaches the APK
 gh release create v0.3.0-alpha07 --verify-tag --prerelease \
-    --notes-file <notes> --repo MWadstein/nx2androidX
+    --notes-file <notes> --repo MWadstein/nx2a-ijw
 ```
 
 - **Only a tag builds** (`.github/workflows/android-apk.yml`): a push of the branch builds nothing, and the build that the tag starts comes from the tag's own commit. It waits for the release to appear and attaches `nx2android-<tag>.apk` to it (a release that never appears leaves the APK in the run's artifact).
 - **A pre-release is published with `--prerelease`** so it does not become the repository's "Latest" release; the app's update check reads "Latest".
 - **The release carries the APK and the game profiles package**: the app does not carry the profiles (half a gigabyte of shader tables), so the player imports the package into their own folder (the app's environment check has the button). The same build cuts it (`devtools/profiles_zip.py`) and attaches `nx2a-profiles-r<revision>-<commit>-<digest>.zip` to the release; the Quark Drive folder holds it beside the APK.
 - **No desktop bundle by hand**: the desktop bundles are built by hand when they are wanted (Actions → the workflow → Run workflow).
-- Every `gh` command takes `--repo MWadstein/nx2androidX`: `gh` in this checkout defaults to another repository. This line publishes there; `zFitness/nx2androidX` is pull-only for this account (the nx2Arm line publishes there).
+- Every `gh` command takes `--repo MWadstein/nx2a-ijw`: `gh` in this checkout defaults to another repository. This line publishes there; `zFitness/nx2androidX` is pull-only for this account (the nx2Arm line publishes there).
 
 ## The QQ group's announcement
 
@@ -68,7 +68,7 @@ The tag's build tells the QQ group about the release, after the APK is attached 
 ## Watch the build
 
 ```bash
-gh run list --repo MWadstein/nx2androidX --limit 4
+gh run list --repo MWadstein/nx2a-ijw --limit 4
 ```
 
 The run's **title is the tagged commit's subject**, not the tag's name (the tag is in the "tag/branch" column) — a run titled `chore(release): version …` on `v0.3.0-alpha07` is that release's build.
@@ -76,9 +76,9 @@ The run's **title is the tagged commit's subject**, not the tag's name (the tag 
 ## Check the artifact
 
 ```bash
-gh release view v0.3.0-alpha07 --repo MWadstein/nx2androidX \
+gh release view v0.3.0-alpha07 --repo MWadstein/nx2a-ijw \
     --json assets --jq '.assets[] | "\(.name)  \(.digest)"'
-gh release download v0.3.0-alpha07 --repo MWadstein/nx2androidX \
+gh release download v0.3.0-alpha07 --repo MWadstein/nx2a-ijw \
     -p "nx2android-v0.3.0-alpha07.apk" -D /tmp/rel
 
 shasum -a 256 /tmp/rel/*.apk                       # the same digest as the release's
@@ -108,16 +108,16 @@ The old way round — putting the release back to a draft and publishing it agai
 GitHub does not let a pre-release be the "Latest" release (the API says *drafts and prereleases cannot be set as latest*), so the way to make an alpha the version everyone gets is to take the pre-release mark off it:
 
 ```bash
-gh release edit v0.3.0-alpha07 --prerelease=false --repo MWadstein/nx2androidX
-gh release list --repo MWadstein/nx2androidX --limit 6          # the "Latest" row
-curl -sI https://github.com/MWadstein/nx2androidX/releases/latest | grep -i location
+gh release edit v0.3.0-alpha07 --prerelease=false --repo MWadstein/nx2a-ijw
+gh release list --repo MWadstein/nx2a-ijw --limit 6          # the "Latest" row
+curl -sI https://github.com/MWadstein/nx2a-ijw/releases/latest | grep -i location
 ```
 
 **Taking the mark off is not always enough**: GitHub decides the "Latest" when the release is created (`make_latest`), so a release that was published with `--prerelease` keeps the old "Latest" after the edit. Point it by name:
 
 ```bash
-gh api -X PATCH repos/MWadstein/nx2androidX/releases/<id> -F make_latest=true
-gh api repos/MWadstein/nx2androidX/releases/latest --jq .tag_name     # the tag it answers with
+gh api -X PATCH repos/MWadstein/nx2a-ijw/releases/<id> -F make_latest=true
+gh api repos/MWadstein/nx2a-ijw/releases/latest --jq .tag_name     # the tag it answers with
 ```
 
 The `curl` above is served from a cache: add a query (`?nocache=1`) when it still shows the old tag.

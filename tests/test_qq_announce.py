@@ -123,7 +123,7 @@ class Content(unittest.TestCase):
         content = ann.build_content('v0.3.0-alpha14', [('新', '进度上屏')])
         self.assertIn('nx2androidX v0.3.0-alpha14', content)
         self.assertIn('• 新: 进度上屏', content)
-        self.assertIn('https://github.com/MWadstein/nx2androidX/releases/tag/v0.3.0-alpha14', content)
+        self.assertIn('https://github.com/MWadstein/nx2a-ijw/releases/tag/v0.3.0-alpha14', content)
         self.assertIn(ann.QUARK_LINK, content)
 
     def test_without_the_links_it_says_where_to_look(self):
@@ -187,15 +187,15 @@ class Sending(unittest.TestCase):
         original = ann.http
         ann.http = fake
         try:
-            self.assertTrue(ann.mark_announced('MWadstein/nx2androidX', 42, 'the notes', 'TOKEN'))
+            self.assertTrue(ann.mark_announced('MWadstein/nx2a-ijw', 42, 'the notes', 'TOKEN'))
         finally:
             ann.http = original
         self.assertEqual(calls[0][0], 'PATCH')
-        self.assertEqual(calls[0][1], f'{ann.GITHUB_API}/repos/MWadstein/nx2androidX/releases/42')
+        self.assertEqual(calls[0][1], f'{ann.GITHUB_API}/repos/MWadstein/nx2a-ijw/releases/42')
         self.assertIn(ann.MARKER, calls[0][2]['body'])
 
     def test_a_release_that_carries_the_marker_is_left_alone(self):
-        self.assertFalse(ann.mark_announced('MWadstein/nx2androidX', 42, 'the notes\n\n' + ann.MARKER, 'TOKEN'))
+        self.assertFalse(ann.mark_announced('MWadstein/nx2a-ijw', 42, 'the notes\n\n' + ann.MARKER, 'TOKEN'))
 
     def test_a_refused_url_is_recognized_by_its_code(self):
         """the platform's own code says that a URL is not allowed: the announcement goes without it"""
@@ -220,7 +220,7 @@ class Announce(unittest.TestCase):
             pass
         args = Args()
         args.tag = tag
-        args.repo = 'MWadstein/nx2androidX'
+        args.repo = 'MWadstein/nx2a-ijw'
         args.dry_run = False
         args.sandbox = False
         return args

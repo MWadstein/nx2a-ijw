@@ -6,7 +6,7 @@ before it. The pre-releases (`-alphaNN`) are published as GitHub
 pre-releases: they do not become the repository's "Latest" release, so the
 players on the released version are not pushed onto an alpha.
 
-The release page has the APK and the full notes: <https://github.com/MWadstein/nx2androidX/releases>.
+The release page has the APK and the full notes: <https://github.com/MWadstein/nx2a-ijw/releases>.
 
 ## v1.0.0 - 2026-11-30
 
@@ -28,7 +28,7 @@ The release page has the APK and the full notes: <https://github.com/MWadstein/n
 
 **The app is its own line.** The package id is `com.nx.nx2a.ijw`, the
 version is `1.0.0`, and releases are published from
-`MWadstein/nx2androidX`. It sits beside nx2android and nx2Arm on the same
+`MWadstein/nx2a-ijw`. It sits beside nx2android and nx2Arm on the same
 phone, each with its own data.
 
 **The update check reads this line only.** The shared repository also

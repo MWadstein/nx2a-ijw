@@ -1,5 +1,5 @@
 # PreToolUse hook (.claude/settings.json): checks release commands against the root AGENTS.md's release rules before they run.
-#   gh release create|upload|edit  needs --repo zFitness/nx2androidX (gh here defaults to seedds/nxnative) and attaches no zip (this
+#   gh release create|upload|edit  needs --repo MWadstein/nx2a-ijw (gh here defaults to seedds/nxnative) and attaches no zip (this
 #                                  line's release carries the phone app's APK only; the desktop bundles are built by hand when
 #                                  they are wanted, and never attached to a release)
 #   gh release create <tag>        and git tag <tag>: the tag is this line's own version in porter/__init__.py with
@@ -12,7 +12,7 @@ import json, re, shlex, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-REPO = 'MWadstein/nx2androidX'
+REPO = 'MWadstein/nx2a-ijw'
 
 # The stages a pre-release can be in, and the number that says which one of the stage
 STAGE = r'(?:alpha|beta|rc)\d+'

@@ -106,25 +106,25 @@ class UpdateVersionTest {
 
     @Test
     fun `the tag is the last piece of the address the release page ended at`() {
-        assertEquals("0.3.0-alpha02", UpdateVersion.tagFromUrl("https://github.com/zFitness/nx2androidX/releases/tag/v0.3.0-alpha02"))
-        assertEquals("0.3.0-alpha02", UpdateVersion.tagFromUrl("https://github.com/zFitness/nx2androidX/releases/tag/v0.3.0-alpha02/"))
-        assertEquals("0.3-android", UpdateVersion.tagFromUrl("https://github.com/zFitness/nx2androidX/releases/tag/v0.3-android"))
+        assertEquals("0.3.0-alpha02", UpdateVersion.tagFromUrl("https://github.com/MWadstein/nx2a-ijw/releases/tag/v0.3.0-alpha02"))
+        assertEquals("0.3.0-alpha02", UpdateVersion.tagFromUrl("https://github.com/MWadstein/nx2a-ijw/releases/tag/v0.3.0-alpha02/"))
+        assertEquals("0.3-android", UpdateVersion.tagFromUrl("https://github.com/MWadstein/nx2a-ijw/releases/tag/v0.3-android"))
     }
 
     @Test
     fun `an address without a tag holds none`() {
         assertNull(UpdateVersion.tagFromUrl(""))
-        assertNull(UpdateVersion.tagFromUrl("https://github.com/zFitness/nx2androidX/"))
+        assertNull(UpdateVersion.tagFromUrl("https://github.com/MWadstein/nx2a-ijw/"))
     }
 
     @Test
     fun `a release page is asked for with the tag as it was written`() {
         assertEquals(
-            "https://github.com/zFitness/nx2androidX/releases/tag/v0.4.1-alpha02",
+            "https://github.com/MWadstein/nx2a-ijw/releases/tag/v0.4.1-alpha02",
             UpdateVersion.releaseUrl("0.4.1-alpha02"),
         )
         assertEquals(
-            "https://github.com/zFitness/nx2androidX/releases/tag/v0.4.1-alpha02",
+            "https://github.com/MWadstein/nx2a-ijw/releases/tag/v0.4.1-alpha02",
             UpdateVersion.releaseUrl("v0.4.1-alpha02"),
         )
         // no tag, nothing to open: the repository's latest page is the only sensible answer

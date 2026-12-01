@@ -35,11 +35,13 @@ val jniLibsDir = cachedDir("jniLibs")
 // release) carries the same signature and installs over the one before it. Android refuses an update whose
 // signature differs (INSTALL_FAILED_UPDATE_INCOMPATIBLE), and the debug keystore of a machine is that machine's:
 // two builds from two machines can never replace each other. The keystore is not in the repository: it lives in
-// ~/.android/nx2android.keystore (or wherever NX2A_KEYSTORE points), and CI gets it from the secret
-// NX2A_KEYSTORE_B64. Without it the build falls back to the machine's debug key, which is good enough for a
-// build nobody installs over another.
+// ~/.android/nx2a-ijw.keystore (or wherever NX2A_KEYSTORE points), and CI gets it from the secret
+// NX2A_KEYSTORE_B64. The password comes from NX2A_KEYSTORE_PASSWORD (CI: the secret of that name); the key is
+// only used when both the file and the password are there. Without them the build falls back to the machine's
+// debug key, which is good enough for a build nobody installs over another.
 fun envOf(name: String) = System.getenv(name)?.takeIf { it.isNotBlank() }
-val nx2aKeystore = File(envOf("NX2A_KEYSTORE") ?: "${System.getProperty("user.home")}/.android/nx2android.keystore")
+val nx2aKeystore = File(envOf("NX2A_KEYSTORE") ?: "${System.getProperty("user.home")}/.android/nx2a-ijw.keystore")
+val nx2aKeystorePassword = envOf("NX2A_KEYSTORE_PASSWORD")
 
 // -PnxLsfg=false: the host the app builds on the device is built without the frame generation (the lsfg/ folder):
 // the host is then smaller and the frame generation reports that it is not in this build. The default is the current
@@ -86,12 +88,12 @@ android {
     compileSdk = 37
 
     signingConfigs {
-        if (nx2aKeystore.isFile) {
-            create("nx2android") {
+        if (nx2aKeystore.isFile && nx2aKeystorePassword != null) {
+            create("nx2a-ijw") {
                 storeFile = nx2aKeystore
-                storePassword = envOf("NX2A_KEYSTORE_PASSWORD") ?: "nx2android"
-                keyAlias = envOf("NX2A_KEYSTORE_ALIAS") ?: "nx2android"
-                keyPassword = envOf("NX2A_KEY_PASSWORD") ?: envOf("NX2A_KEYSTORE_PASSWORD") ?: "nx2android"
+                storePassword = nx2aKeystorePassword
+                keyAlias = envOf("NX2A_KEYSTORE_ALIAS") ?: "nx2a-ijw"
+                keyPassword = envOf("NX2A_KEY_PASSWORD") ?: nx2aKeystorePassword
             }
         }
     }
@@ -169,10 +171,10 @@ android {
         // The project's own key when it is there (the machine's, or the one CI restores from the secret), the
         // machine's debug key otherwise: the app is not on Google Play, and a build nobody installs over another
         // needs no key of its own.
-        getByName("debug") { signingConfig = signingConfigs.findByName("nx2android") ?: signingConfigs.getByName("debug") }
+        getByName("debug") { signingConfig = signingConfigs.findByName("nx2a-ijw") ?: signingConfigs.getByName("debug") }
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.findByName("nx2android") ?: signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("nx2a-ijw") ?: signingConfigs.getByName("debug")
         }
     }
 

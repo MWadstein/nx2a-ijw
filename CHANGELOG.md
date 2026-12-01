@@ -8,6 +8,53 @@ players on the released version are not pushed onto an alpha.
 
 The release page has the APK and the full notes: <https://github.com/MWadstein/nx2a-ijw/releases>.
 
+## v1.0.1 - 2026-12-01
+
+### The app (the APK)
+
+#### Before you update
+
+- v1.0.0 was signed with a debug key chosen by the machine that built it,
+  so this build cannot install over it. Uninstall v1.0.0 once (its data is
+  kept only if the app allows it; saves in the external folder are
+  untouched), then install this APK. From this release on every build of
+  this line carries the same project key, so later builds install over
+  earlier ones.
+- Releases moved with the app's name: this line publishes from
+  `MWadstein/nx2a-ijw`, and the update check reads that page.
+
+#### New
+
+**Every build is signed with the project's own key.** The keystore is
+this line's, not a machine's debug key, so a build replaces the one before
+it instead of Android refusing the install. CI restores the key from the
+repository secrets and a tag build without it fails rather than shipping a
+throwaway signature.
+
+**The release pipeline is this line's own.** The Netdisk upload, the QQ
+announcement and the release-contributor list read this repository;
+the announcement skips cleanly when the bot secrets are not configured,
+and release notes are written in English only.
+
+**The APK is `nx2a-ijw-<version>.apk`.** The update check accepts the
+earlier names as well, so an older release stays readable.
+
+#### Fixed
+
+- The desktop release workflows (macOS, Windows, Linux) are removed from
+  this line. They were manual-only and never ran as part of the phone
+  app's build; the desktop scripts stay in `packaging/` for the shared
+  line and are built by hand when wanted.
+
+### Game profiles
+
+Unchanged from v1.0.0: import `nx2a-profiles-r2-bf1e4edd-d4169c5a.zip`
+(203 profiles) once.
+
+### Community ports
+
+None in this release.
+
 ## v1.0.0 - 2026-11-30
 
 ### The app (the APK)

@@ -3,9 +3,8 @@
 #                                  line's release carries the phone app's APK only; the desktop bundles are built by hand when
 #                                  they are wanted, and never attached to a release)
 #   gh release create <tag>        and git tag <tag>: the tag is this line's own version in porter/__init__.py with
-#                                  the line's marker and pre-release stage on it: v<version>-nx2a-alphaNN (or -betaNN,
-#                                  -rcNN), or the version itself (v<version>) for the released version of it. The
-#                                  nx2a marker keeps the tags apart from the nx2Arm line's, which shares the repository.
+#                                  an optional pre-release stage on it: v<version>, or v<version>-alphaNN (or -betaNN,
+#                                  -rcNN). The last digit is the working number, bumped on every release.
 #   gh release create <tag>        a pre-release tag (an alpha) is published with --prerelease, so the players on the
 #                                  released version are not pushed onto an alpha; the base itself is not
 # A refused command gets the reason back; an allowed gh release create gets the steps that follow publishing.
@@ -30,17 +29,17 @@ def tag_base(v):
 
 
 def tag_ok(tag, v):
-    """Whether the tag is this line's: the base with this line's marker and a pre-release stage on it
-    (v1.0.0-nx2a-alpha01), or the base itself (v1.0.0, the released version of that base)"""
+    """Whether the tag is this line's: the base itself (v1.0.0), or the base with a pre-release stage on it
+    (v1.0.1-alpha01, the older shape)"""
     base = tag_base(v)
     if not base: return False
     if tag == base: return True
-    return bool(re.fullmatch(re.escape(base) + r'-nx2a-' + STAGE, tag))
+    return bool(re.fullmatch(re.escape(base) + '-' + STAGE, tag))
 
 
 def is_prerelease(tag):
     """Whether the tag is a pre-release of the base: an alpha, a beta, a candidate"""
-    return bool(re.search(r'-(?:nx2a-)?' + STAGE + '$', tag))
+    return bool(re.search('-' + STAGE + '$', tag))
 
 
 def has_prerelease(w):
@@ -77,7 +76,7 @@ def check_gh(w):
         if tag and v and not tag_ok(tag, v):
             base = tag_base(v)
             return (f'The tag {tag} is not this line\'s: {base} (this line\'s version in porter/__init__.py), '
-                    f'{base}-nx2a-alphaNN for a pre-release of it, or {base} itself for the released version of it. '
+                    f'{base} for a release, or {base}-alphaNN for a pre-release of it. '
                     'Bump the version in porter/__init__.py in a commit "chore(release): version <x.y.z>", and set '
                     "the app's versionName (android/app/build.gradle.kts) to the tag without the v.")
         if tag and is_prerelease(tag) and not has_prerelease(w):
@@ -107,7 +106,7 @@ def check_git_tag(w):
     if v and not tag_ok(tags[0], v):
         base = tag_base(v)
         return (f'The tag {tags[0]} is not this line\'s: {base} (this line\'s version in porter/__init__.py), '
-                f'{base}-nx2a-alphaNN for a pre-release of it, or {base} itself for the released version of it.')
+                f'{base} for a release, or {base}-alphaNN for a pre-release of it.')
     return None
 
 

@@ -12,8 +12,8 @@ The product is the phone app: a release carries **the APK and nothing else**. Th
 | What | Where | How it reads |
 |---|---|---|
 | The version | `porter/__init__.py` (`__version__`) | this line's own version (`1.0.0`); an upstream sync does not change it |
-| The tag | the release | `v<version>-nx2a-alphaNN` (`v1.0.0-nx2a-alpha01`), or `v<version>` for the released version |
-| The app's own version | `android/app/build.gradle.kts` | the tag without the `v` (`1.0.0-nx2a-alpha01`) — the update check compares the two |
+| The tag | the release | `v<version>` (`v1.0.0`); the last digit is the working number, bumped on every release |
+| The app's own version | `android/app/build.gradle.kts` | the tag without the `v` (`1.0.0`) — the update check compares the two |
 | The build number | the same file | `versionCode` goes up by one per release, so a build installs over the one before it |
 
 The version changes only when the line starts a new release line (`1.0.0` → `1.1.0`); an alpha moves its number alone, and an upstream sync does not touch it.

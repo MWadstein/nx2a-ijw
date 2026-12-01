@@ -97,15 +97,18 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.nx.android"
+        // Our own id: the parent line used com.nx.android and the nx2Arm line uses com.nx.arm, so this app
+        // never replaces either of them on a device and keeps its data to itself.
+        applicationId = "com.nx.nx2a.ijw"
         minSdk = 26
         // SDK 29 from the platform enforces W^X for app data: the guest programs under files/rootfs could not
         // be exec'd at all. The app is not on Google Play (it ships as an APK from the project's releases).
         targetSdk = 28
-        // The version the release's tag carries, without the "v": v1.0.0-nx2a-alpha01 -> 1.0.0-nx2a-alpha01.
-        // The update check compares the two, so the app can tell which release is newer than the one running.
-        versionCode = 23
-        versionName = "1.0.0-nx2a-alpha01"
+        // The version the release's tag carries, without the "v": v1.0.0 -> 1.0.0. The last digit is the working
+        // number: it goes up on every build until a major or minor change is forced. The update check compares the
+        // two, so the app can tell which release is newer than the one running.
+        versionCode = 24
+        versionName = "1.0.0"
         ndk { abiFilters += listOf("arm64-v8a") }
         // -PnxLsfg=false: the host the app builds is built without the frame generation (the lsfg/ folder): the host
         // is then smaller and the frame generation reports that it is not in this build. The default is the current

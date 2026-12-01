@@ -25,7 +25,7 @@ def sh(*args):
 
 
 def last_tag():
-    """The newest release tag: v<version>-nx2a-alphaNN or v<version>, by version order."""
+    """The newest release tag: v<version>, by version order."""
     tags = [t for t in sh("git", "tag", "--list", "v*", "--sort=-v:refname").split() if t]
     return tags[0] if tags else None
 

@@ -37,7 +37,7 @@ python3 -m porter doctor
   and recordings land there too, and the folder is deleted when the work is done (check each dump file's link
   count first: one link means it is the only copy).
 - **The test device** is named in `devtools/device.json` (not committed):
-  `{"serial": "<adb serial>", "package": "com.nx.android"}`. `NX2A_DEVICE` / `NX2A_PACKAGE` override it; wireless
+  `{"serial": "<adb serial>", "package": "com.nx.nx2a.ijw"}`. `NX2A_DEVICE` / `NX2A_PACKAGE` override it; wireless
   adb works. The devtools scripts read it, so no script needs the serial on its command line.
 - Printing non-ASCII output: `PYTHONUTF8=1` (the porter sets it for its own tools).
 
@@ -106,11 +106,11 @@ Run it before committing.
 ## Releases
 
 The version is this line's own: `porter/__init__.py` holds it (`1.0.0`), and the app's `versionName` in
-`android/app/build.gradle.kts` is the release tag without the `v` (`1.0.0-nx2a-alpha01`).
+`android/app/build.gradle.kts` is the release tag without the `v` (`1.0.0`).
 
 1. Commit `chore(release): version <x.y.z>`.
-2. Tag the release `v<version>-nx2a-alphaNN` and push the commit and the tag.
-3. `gh release create v<version>-nx2a-alphaNN --verify-tag --prerelease --notes-file <notes> --repo zFitness/nx2androidX`.
+2. Tag the release `v<version>` and push the commit and the tag.
+3. `gh release create v<version> --verify-tag --notes-file <notes> --repo zFitness/nx2androidX`.
 
 A release carries **only the APK** — no zip. The pre-release flag keeps it off the repository's "Latest", so
 players on the released version are not pushed onto an alpha; the app's update check reads "Latest". Every

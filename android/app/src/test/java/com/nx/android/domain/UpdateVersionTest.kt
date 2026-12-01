@@ -19,10 +19,8 @@ class UpdateVersionTest {
         assertEquals(ForkVersion(0, 3, 0, Stage.FINAL, 0), UpdateVersion.parse("v0.3.0"))
         assertEquals(ForkVersion(1, 0, 0, Stage.ALPHA, 1), UpdateVersion.parse("v1.0.0-alpha01"))
         assertEquals(ForkVersion(0, 3, 1, Stage.BETA, 1), UpdateVersion.parse("v0.3.1-beta01"))
-        // this line's marker: the tag says which line the release is for
-        assertEquals(ForkVersion(1, 0, 0, Stage.ALPHA, 1), UpdateVersion.parse("v1.0.0-nx2a-alpha01"))
-        assertEquals(ForkVersion(1, 0, 0, Stage.FINAL, 0), UpdateVersion.parse("v1.0.0-nx2a"))
-        assertEquals(ForkVersion(1, 0, 0, Stage.ALPHA, 1), UpdateVersion.parse("1.0.0-nx2a-alpha01"))
+        assertEquals(ForkVersion(1, 0, 0, Stage.FINAL, 0), UpdateVersion.parse("v1.0.0"))
+        assertEquals(ForkVersion(1, 0, 1, Stage.FINAL, 0), UpdateVersion.parse("1.0.1"))
         assertEquals(ForkVersion(0, 3, 0, Stage.RC, 2), UpdateVersion.parse("v0.3.0-rc02"))
     }
 
@@ -41,7 +39,7 @@ class UpdateVersionTest {
         assertNull(UpdateVersion.parse("v0.3-android-2"))
         assertNull(UpdateVersion.parse("v0.3.0-gamma01"))   // not a stage
         assertNull(UpdateVersion.parse("v0.3.0-alpha"))     // a stage without its number
-        assertNull(UpdateVersion.parse("v1.0.0-nx2arm-alpha01"))  // the other line's marker
+        assertNull(UpdateVersion.parse("v1.0.0-nx2a-alpha01"))  // the old marker is no longer written
     }
 
     @Test
@@ -50,8 +48,8 @@ class UpdateVersionTest {
         assertTrue(UpdateVersion.isNewer("v0.3.0", "0.3.0-alpha02"))
         assertTrue(UpdateVersion.isNewer("v0.3.0-alpha02", "0.3.0-alpha01"))
         assertTrue(UpdateVersion.isNewer("v0.4.0-alpha01", "0.3.0-alpha02"))
-        assertTrue(UpdateVersion.isNewer("v1.0.0-nx2a-alpha02", "1.0.0-nx2a-alpha01"))
-        assertTrue(UpdateVersion.isNewer("v1.0.0", "1.0.0-nx2a-alpha01"))
+        assertTrue(UpdateVersion.isNewer("v1.0.1", "1.0.0"))
+        assertTrue(UpdateVersion.isNewer("v2.0.0", "1.0.9"))
     }
 
     @Test

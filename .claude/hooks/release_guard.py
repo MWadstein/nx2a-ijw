@@ -2,10 +2,10 @@
 #   gh release create|upload|edit  needs --repo zFitness/nx2androidX (gh here defaults to seedds/nxnative) and attaches no zip (this
 #                                  line's release carries the phone app's APK only; the desktop bundles are built by hand when
 #                                  they are wanted, and never attached to a release)
-#   gh release create <tag>        and git tag <tag>: the tag is the upstream base this line carries with the line's own
-#                                  pre-release stage on it: v<base>-alphaNN (or -betaNN, -rcNN), the base being
-#                                  porter/__init__.py's __version__ (bump it first), or the base itself (v<base>) for the
-#                                  released version of it
+#   gh release create <tag>        and git tag <tag>: the tag is this line's own version in porter/__init__.py with
+#                                  the line's marker and pre-release stage on it: v<version>-nx2a-alphaNN (or -betaNN,
+#                                  -rcNN), or the version itself (v<version>) for the released version of it. The
+#                                  nx2a marker keeps the tags apart from the nx2Arm line's, which shares the repository.
 #   gh release create <tag>        a pre-release tag (an alpha) is published with --prerelease, so the players on the
 #                                  released version are not pushed onto an alpha; the base itself is not
 # A refused command gets the reason back; an allowed gh release create gets the steps that follow publishing.
@@ -25,22 +25,22 @@ def version():
 
 
 def tag_base(v):
-    """The upstream base this line carries: the whole version in porter/__init__.py (0.3.0)"""
+    """This line's version: the whole version in porter/__init__.py (1.0.0)"""
     return f'v{v}' if v else None
 
 
 def tag_ok(tag, v):
-    """Whether the tag is this line's: the base with a pre-release stage on it (v0.3.0-alpha02), or the base itself
-    (v0.3.0, the released version of that base)"""
+    """Whether the tag is this line's: the base with this line's marker and a pre-release stage on it
+    (v1.0.0-nx2a-alpha01), or the base itself (v1.0.0, the released version of that base)"""
     base = tag_base(v)
     if not base: return False
     if tag == base: return True
-    return bool(re.fullmatch(re.escape(base) + '-' + STAGE, tag))
+    return bool(re.fullmatch(re.escape(base) + r'-nx2a-' + STAGE, tag))
 
 
 def is_prerelease(tag):
     """Whether the tag is a pre-release of the base: an alpha, a beta, a candidate"""
-    return bool(re.search('-' + STAGE + '$', tag))
+    return bool(re.search(r'-(?:nx2a-)?' + STAGE + '$', tag))
 
 
 def has_prerelease(w):
@@ -76,9 +76,9 @@ def check_gh(w):
         v = version()
         if tag and v and not tag_ok(tag, v):
             base = tag_base(v)
-            return (f'The tag {tag} is not this line\'s: {base} (the upstream base in porter/__init__.py), '
-                    f'{base}-alphaNN for a pre-release of it, or {base} itself for the released version of it. '
-                    'Bump the base in porter/__init__.py in a commit "chore(release): version <x.y.z>", and set '
+            return (f'The tag {tag} is not this line\'s: {base} (this line\'s version in porter/__init__.py), '
+                    f'{base}-nx2a-alphaNN for a pre-release of it, or {base} itself for the released version of it. '
+                    'Bump the version in porter/__init__.py in a commit "chore(release): version <x.y.z>", and set '
                     "the app's versionName (android/app/build.gradle.kts) to the tag without the v.")
         if tag and is_prerelease(tag) and not has_prerelease(w):
             return (f'{tag} is a pre-release: publish it with --prerelease, so the players on the released version are '
@@ -106,8 +106,8 @@ def check_git_tag(w):
     v = version()
     if v and not tag_ok(tags[0], v):
         base = tag_base(v)
-        return (f'The tag {tags[0]} is not this line\'s: {base} (the upstream base in porter/__init__.py), '
-                f'{base}-alphaNN for a pre-release of it, or {base} itself for the released version of it.')
+        return (f'The tag {tags[0]} is not this line\'s: {base} (this line\'s version in porter/__init__.py), '
+                f'{base}-nx2a-alphaNN for a pre-release of it, or {base} itself for the released version of it.')
     return None
 
 

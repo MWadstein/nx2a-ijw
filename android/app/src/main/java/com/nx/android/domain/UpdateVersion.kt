@@ -1,15 +1,17 @@
 package com.nx.android.domain
 
 /**
- * The fork's own version: the upstream base it carries, the stage of the pre-release, and that stage's
- * number.
+ * The fork's own version: its base, the stage of the pre-release, and that stage's number.
  *
- *     v0.3.0-alpha02   the upstream base 0.3.0, the fork's second alpha
- *     v0.3.0           the upstream base 0.3.0, released
- *     v0.3-android     the fork's first alpha, in the writing the first release used (read, not written)
+ *     v1.0.0-nx2a-alpha01   this line's base 1.0.0, second alpha
+ *     v1.0.0-nx2a           this line's base 1.0.0, released
+ *     v0.4.1-alpha02        the shape before the line numbered itself (read, not written)
+ *     v0.3-android          the first release's writing (read, not written)
  *
- * The app only looks at the releases of this repository; another shape is not a release of ours and is
- * not read. Free of Android, so the tests run on the JVM.
+ * The `nx2a` marker belongs to this line: the repository's release namespace is shared with the
+ * nx2Arm line, so the tag itself says which line a release is for. The app only looks at the
+ * releases of this repository; another shape is not a release of ours and is not read.
+ * Free of Android, so the tests run on the JVM.
  */
 
 /** How far along the base the fork is: the pre-release stages first, the released one last */
@@ -29,9 +31,9 @@ enum class Stage(val rank: Int) {
 }
 
 /**
- * A version of the fork. The base is the upstream version the line carries (0.3.0), the stage says how far
- * along that base it is (an alpha, a beta, a release candidate, or released), and the number says which one
- * of that stage (the second alpha).
+ * A version of the fork. The base is this line's own version (1.0.0) since it stopped numbering itself
+ * after the upstream one, the stage says how far along that base it is (an alpha, a beta, a release
+ * candidate, or released), and the number says which one of that stage (the second alpha).
  */
 data class ForkVersion(
     val major: Int,
@@ -68,8 +70,12 @@ object UpdateVersion {
      */
     const val RELEASES_FEED_URL = "$REPO_URL/releases.atom"
 
-    /** The fork's own shape: the base with a stage on it (v0.3.0-alpha02), or the base alone (v0.3.0) */
-    private val TAG = Regex("^v?(\\d+)\\.(\\d+)\\.(\\d+)(?:-([a-z]+)(\\d+))?$", RegexOption.IGNORE_CASE)
+    /**
+     * The fork's own shape: the base, this line's marker, and a stage on it (v1.0.0-nx2a-alpha01), or the
+     * base alone (v1.0.0) for the released version. The marker is optional so the releases written before
+     * the line numbered itself (v0.4.1-alpha02) are still read.
+     */
+    private val TAG = Regex("^v?(\\d+)\\.(\\d+)\\.(\\d+)(?:-nx2a)?(?:-([a-z]+)(\\d+))?$", RegexOption.IGNORE_CASE)
 
     /**
      * The page of one release. GitHub's release addresses carry the tag as it was written, v and all, so a tag

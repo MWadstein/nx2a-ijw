@@ -2,8 +2,8 @@
 # (.claude/hooks/release_guard.py, wired in .claude/settings.json).
 #
 # What it holds:
-#   1. the tag is this line's: the upstream base (porter/__init__.py's __version__) with a pre-release stage on
-#      it, or the base itself
+#   1. the tag is this line's: its version (porter/__init__.py's __version__) with the nx2a marker and a
+#      pre-release stage on it, or the version itself. The marker keeps the tags apart from nx2Arm's.
 #   2. a pre-release is published with --prerelease, so it does not become the repository's "Latest" release
 #      and push the players on the released version onto an alpha
 #   3. the release is made in this line's repository, and carries the phone app's APK only (no zip)
@@ -37,17 +37,23 @@ class TagShapeTest(unittest.TestCase):
         self.ver = guard.version(); self.base = guard.tag_base(self.ver)   # porter/__init__.py's base: the fixtures follow it
 
     def test_the_tags_of_this_line_are_allowed(self):
-        for tag in (f'{self.base}-alpha01', f'{self.base}-alpha02', f'{self.base}-beta01', f'{self.base}-rc01', self.base):
+        for tag in (f'{self.base}-nx2a-alpha01', f'{self.base}-nx2a-beta01', f'{self.base}-nx2a-rc01', self.base):
             self.assertIsNone(decide(f'git tag -a {tag} -m "x"'), tag)
 
     def test_another_base_is_refused(self):
-        other = 'v1.0.0' if self.base != 'v1.0.0' else 'v2.0.0'
-        for tag in (f'{other}-alpha01', f'{self.base}-alpha99x', 'v0.3-android', f'{self.base}-android', other):
+        other = 'v2.0.0' if self.base != 'v2.0.0' else 'v3.0.0'
+        for tag in (f'{other}-nx2a-alpha01', f'{self.base}-nx2a-alpha99x', 'v0.3-android',
+                    f'{self.base}-android', other):
+            self.assertIsNotNone(decide(f'git tag -a {tag} -m "x"'), tag)
+
+    def test_the_marker_is_this_line_s(self):
+        # the nx2Arm line shares the repository's release namespace: its tags are not ours
+        for tag in (f'{self.base}-alpha01', f'{self.base}-nx2arm-alpha01', f'{self.base}-nx2a-arm-alpha01'):
             self.assertIsNotNone(decide(f'git tag -a {tag} -m "x"'), tag)
 
     def test_the_base_comes_from_the_porter(self):
-        self.assertTrue(self.base.startswith('v0.'))
-        self.assertTrue(guard.tag_ok(f'{self.base}-alpha02', self.ver))
+        self.assertRegex(self.base, r'^v\d+\.\d+\.\d+$')
+        self.assertTrue(guard.tag_ok(f'{self.base}-nx2a-alpha02', self.ver))
         self.assertFalse(guard.tag_ok('v9.9.9-alpha02', self.ver))
 
 
@@ -56,7 +62,7 @@ class PreReleaseTest(unittest.TestCase):
 
     def setUp(self):
         self.ver = guard.version(); self.base = guard.tag_base(self.ver)   # the fixtures follow porter's base
-        self.tag = f'{self.base}-alpha02'; self.tag3 = f'{self.base}-alpha03'
+        self.tag = f'{self.base}-nx2a-alpha02'; self.tag3 = f'{self.base}-nx2a-alpha03'
 
     def test_an_alpha_is_published_as_a_pre_release(self):
         reason = decide(f'gh release create {self.tag} --repo zFitness/nx2androidX')
@@ -103,7 +109,7 @@ class ReleaseTargetTest(unittest.TestCase):
     """3. the release is made in this line's repository, and carries the APK only"""
 
     def setUp(self):
-        self.tag = f'{guard.tag_base(guard.version())}-alpha02'
+        self.tag = f'{guard.tag_base(guard.version())}-nx2a-alpha02'
 
     def test_the_repository_is_required(self):
         reason = decide(f'gh release create {self.tag} --prerelease')

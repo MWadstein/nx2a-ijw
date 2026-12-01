@@ -301,16 +301,16 @@ class EnvCheckState @Inject constructor(
                     val file = ProfilesDownloader.download(url, dest,
                         { p -> postUpdate(ProfilesPackage.Update.Downloading(p)) }, { packageCancelled }).getOrThrow()
                     postUpdate(ProfilesPackage.Update.Idle)
-                    // A package of another release must not go in when it was cut before this build's profiles, not even
-                    // on an empty layer: its older game.tsv and patches.py are what makes a game crash after an update.
-                    // This build's own package always passes (it is the one its release carries).
+                    // A package of another release is taken only when it is newer than this build's profiles, not even
+                    // on an empty layer: an equal one is not this build's (the row would go yellow, not green) and an
+                    // older one's game.tsv and patches.py are what makes a game crash after an update. This build's own
+                    // package always passes (it is the one its release carries).
                     if (!own) {
                         val stamp = ProfilesPackage.stampOf(file)
-                        if (stamp != null && ProfilesPackage.olderThanBuild(
-                                stamp.revision, stamp.date, profilesExpectedRevision, profilesExpectedDate)) {
-                            val theirs = if (stamp.date.isEmpty()) "r${stamp.revision}" else "r${stamp.revision}, ${stamp.date}"
+                        if (stamp == null || !ProfilesPackage.newerThanBuild(stamp.revision, profilesExpectedRevision)) {
+                            val theirs = if (stamp == null) "no manifest" else "r${stamp.revision}"
                             val ours = if (profilesExpectedDate.isEmpty()) "r$profilesExpectedRevision" else "r$profilesExpectedRevision, $profilesExpectedDate"
-                            failure = "the newest release's profile package ($theirs) is older than this build's profiles ($ours): this build has no package of its own yet, import the package cut beside its APK"
+                            failure = "the newest release's profile package ($theirs) is not newer than this build's profiles ($ours): this build has no package of its own yet, import the package cut beside its APK"
                             continue
                         }
                     }

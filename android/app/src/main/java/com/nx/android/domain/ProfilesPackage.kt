@@ -20,10 +20,20 @@ object ProfilesPackage {
 
     /** The url of a package as a release carries it */
     fun assetUrl(releaseTag: String, packageName: String): String =
-        "${UpdateVersion.REPO_URL}/releases/download/$releaseTag/$packageName"
+        "${UpdateVersion.REPO_URL}/releases/download/${tag(releaseTag)}/$packageName"
 
     /** The page that lists what a release carries: a plain web page, so no API's rate limit */
-    fun assetsPage(releaseTag: String): String = "${UpdateVersion.REPO_URL}/releases/expanded_assets/$releaseTag"
+    fun assetsPage(releaseTag: String): String = "${UpdateVersion.REPO_URL}/releases/expanded_assets/${tag(releaseTag)}"
+
+    /**
+     * Whether a release is of this app's line. The repository's releases are shared with the nx2Arm line, and both
+     * write the same version tags: only the assets tell them apart - this line's carry nx2android-*.apk and
+     * nx2a-profiles-*.zip, that one's carry nx2arm-*.
+     */
+    fun isThisLine(html: String): Boolean =
+        packageNamesIn(html).isNotEmpty() || APK.containsMatchIn(html)
+
+    private val APK = Regex("""nx2android-[A-Za-z0-9._-]+\.apk""")
 
     /** The names of the packages a release carries (the assets page says them), empty when it carries none */
     fun packageNamesIn(html: String): List<String> =
@@ -49,21 +59,16 @@ object ProfilesPackage {
     }.getOrNull()
 
     /**
-     * Whether a package was cut before the profiles this build carries.
+     * Whether a package of another release is newer than the build's own profiles: only such a one is taken
+     * automatically.
      *
-     * The revision counts the syncs of upstream's profiles; a fix made here does not bump it, so two packages of the same
-     * revision are told apart by their date (YYYY-MM-DD, so the text compares). Without dates only the revision decides.
-     *
-     * A package older than the build must not replace the build's own profiles: its older game.tsv and patches.py are what
-     * makes a game crash after an update (Xenoblade X 1.0.2 lost its malloc cut that way). The importer keeps a profile the
-     * layer already has, but an empty layer would take the package as it comes - the app refuses the package instead.
+     * A package of another release whose revision is the same or lower is not this build's profiles: it cannot
+     * make the environment check green (the digests differ) and an older one can crash a game (its older game.tsv
+     * and patches.py are what Xenoblade X 1.0.2 lost its malloc cut to). This build's own package always passes -
+     * the caller checks that separately.
      */
-    fun olderThanBuild(revision: Int, date: String, buildRevision: Int, buildDate: String): Boolean {
-        if (revision < buildRevision) return true
-        if (revision > buildRevision) return false
-        if (date.isEmpty() || buildDate.isEmpty()) return false
-        return date < buildDate
-    }
+    fun newerThanBuild(revision: Int, buildRevision: Int): Boolean =
+        buildRevision > 0 && revision > buildRevision
 
     /**
      * Which package is newer, by the revisions alone: 1 when the first is newer, -1 when it is older, 0 when the

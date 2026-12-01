@@ -113,6 +113,20 @@ class UpdateVersionTest {
     }
 
     @Test
+    fun `a release page is asked for with the tag as it was written`() {
+        assertEquals(
+            "https://github.com/zFitness/nx2androidX/releases/tag/v0.4.1-alpha02",
+            UpdateVersion.releaseUrl("0.4.1-alpha02"),
+        )
+        assertEquals(
+            "https://github.com/zFitness/nx2androidX/releases/tag/v0.4.1-alpha02",
+            UpdateVersion.releaseUrl("v0.4.1-alpha02"),
+        )
+        // no tag, nothing to open: the repository's latest page is the only sensible answer
+        assertEquals(UpdateVersion.RELEASES_LATEST_URL, UpdateVersion.releaseUrl(""))
+    }
+
+    @Test
     fun `the canonical writing is what the app remembers`() {
         assertEquals("0.3.0-alpha02", ForkVersion(0, 3, 0, Stage.ALPHA, 2).toString())
         assertEquals("0.3.0-alpha01", ForkVersion(0, 3, 0, Stage.ALPHA, 1).toString())

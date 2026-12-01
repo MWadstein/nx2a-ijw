@@ -1,8 +1,8 @@
 package com.nx.android.data
 
-import com.nx.android.domain.GameInfo
 import com.nx.android.domain.GameInfoJson
 import com.nx.android.domain.GameInspector
+import com.nx.android.domain.Inspection
 import com.nx.android.domain.environment.GuestProcessLauncher
 import dagger.Binds
 import dagger.Module
@@ -26,33 +26,43 @@ class PortInspector @Inject constructor(
     private val launcher: GuestProcessLauncher,
 ) : GameInspector {
 
-    override suspend fun inspect(gameFile: String, keys: String): GameInfo? = withContext(Dispatchers.IO) {
+    override suspend fun inspect(gameFile: String, keys: String): Inspection = withContext(Dispatchers.IO) {
         val args = mutableListOf("-m", "porter", "inspect", gameFile, "--json")
         if (keys.isNotBlank()) args += listOf("-k", keys)
-        val process = runCatching { launcher.guest(args) }.getOrNull() ?: return@withContext null
-        GameInfoJson.decode(readOutput(process, TIMEOUT_MS))
+        val process = runCatching { launcher.guest(args) }.getOrNull()
+            ?: return@withContext Inspection(failure = "the porting tools did not start")
+        val (out, err) = output(process, TIMEOUT_MS)
+        val info = GameInfoJson.decode(out)
+        val why = if (info == null) GameInfoJson.failure(out) else ""
+        // the porter says why in the report itself when it cannot read the file; a guest that crashed or hung
+        // writes nothing usable, so its last line stands in for the answer
+        val failure = when {
+            info != null -> ""
+            why.isNotEmpty() -> why
+            else -> err.lines().lastOrNull { it.isNotBlank() }?.trim() ?: "the game file could not be read"
+        }
+        Inspection(info, failure)
     }
 
     /**
-     * The guest's output, read until it is done.
+     * The guest's output, read until it is done: the report on stdout and the rest of the text on stderr.
      *
-     * The report comes on stdout and the rest of the text around it is not ours to read; the reading stops when
-     * the process is gone. A guest that hangs is killed and nothing comes back — the caller treats it as "no
-     * answer" rather than waiting forever.
+     * The reading stops when the process is gone. A guest that hangs is killed and nothing comes back — the
+     * caller treats it as "no answer" rather than waiting forever.
      */
-    private fun readOutput(process: Process, timeoutMs: Long): String {
+    private fun output(process: Process, timeoutMs: Long): Pair<String, String> {
         val out = StringBuilder()
-        val reader = Thread {
-            runCatching { process.inputStream.bufferedReader().forEachLine { out.append(it).append('\n') } }
-        }
-        reader.isDaemon = true
-        reader.start()
+        val err = StringBuilder()
+        fun pump(stream: java.io.InputStream, into: StringBuilder) = Thread {
+            runCatching { stream.bufferedReader().forEachLine { into.append(it).append('\n') } }
+        }.apply { isDaemon = true; start() }
+        pump(process.inputStream, out)
+        pump(process.errorStream, err)
         if (!process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)) {
             process.destroyForcibly()
-            return ""
+            return "" to ""
         }
-        reader.join(1000)
-        return out.toString()
+        return out.toString() to err.toString()
     }
 
     companion object {

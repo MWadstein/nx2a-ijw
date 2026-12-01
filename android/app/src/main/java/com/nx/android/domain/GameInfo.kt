@@ -25,6 +25,12 @@ data class GameInfo(
     val dlc: List<GameFile> = emptyList(),
     /** The version this port would pack (empty when the porter has none to pack). */
     val packVersion: String = "",
+    /**
+     * The files the porter found but cannot read: a dump cut short by a copy or download that stopped before its
+     * end. The porter names the file and what is missing; a port from such a file cannot be extracted, so the
+     * page says so before the player starts one.
+     */
+    val broken: List<String> = emptyList(),
 )
 
 /** One file the porter found: its name, its version and the subfolder it was found in. */
@@ -68,9 +74,20 @@ enum class GameProfileStatus {
 
 /** Reads what a game file holds. The app's own reading of it is the porter's. */
 interface GameInspector {
-    /** What the file holds and whether it can be ported; null when the file could not be read at all. */
-    suspend fun inspect(gameFile: String, keys: String): GameInfo?
+    /**
+     * What the file holds and whether it can be ported; a reading that did not arrive says why in `failure`
+     * (empty when it arrived).
+     */
+    suspend fun inspect(gameFile: String, keys: String): Inspection
 }
+
+/**
+ * The porter's answer about a game file: what it holds, or why there is no reading.
+ *
+ * A file that cannot be read at all (no title ID, no game profile found, a guest that crashed) is not the same
+ * as "nothing is selected": the page shows the porter's own words instead of an empty panel.
+ */
+data class Inspection(val info: GameInfo? = null, val failure: String = "")
 
 /**
  * The build options a game needs.
@@ -92,16 +109,7 @@ object BuildOptions {
 object GameInfoJson {
 
     fun decode(output: String): GameInfo? {
-        val text = output.trim()
-        // the report is printed indented, so its opening brace is the last one at the start of a line
-        val start = text.lastIndexOf("\n{").let { if (it >= 0) it + 1 else text.indexOf('{') }
-        val end = text.lastIndexOf('}')
-        if (start < 0 || end <= start) return null
-        val json = try {
-            JSONObject(text.substring(start, end + 1))
-        } catch (e: Exception) {
-            return null
-        }
+        val json = document(output) ?: return null
         if (json.has("error")) return null
         val android = json.optJSONObject("android")
         val status = when {
@@ -120,7 +128,37 @@ object GameInfoJson {
             updates = json.files("updates"),
             dlc = json.files("dlc"),
             packVersion = json.text("pack"),
+            broken = json.strings("broken"),
         )
+    }
+
+    /**
+     * Why the output is no report: the porter's own message (`{"error": …}`) when it could not read the file,
+     * empty when the report read or the guest said nothing (a crash, a timeout).
+     */
+    fun failure(output: String): String {
+        val json = document(output) ?: return ""
+        return if (json.has("error")) json.text("error") else ""
+    }
+
+    /** The report itself: the tool writes it to stdout, indented, with a warning or a traceback around it. */
+    private fun document(output: String): JSONObject? {
+        val text = output.trim()
+        // the report is printed indented, so its opening brace is the last one at the start of a line
+        val start = text.lastIndexOf("\n{").let { if (it >= 0) it + 1 else text.indexOf('{') }
+        val end = text.lastIndexOf('}')
+        if (start < 0 || end <= start) return null
+        return try {
+            JSONObject(text.substring(start, end + 1))
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** A list of plain strings: missing and malformed entries are dropped. */
+    private fun JSONObject.strings(name: String): List<String> {
+        val array = optJSONArray(name) ?: return emptyList()
+        return (0 until array.length()).mapNotNull { i -> (array.opt(i) as? String)?.takeIf { it.isNotBlank() } }
     }
 
     /** The files of one array of the report: each with its name, its version and the subfolder it was found in. */

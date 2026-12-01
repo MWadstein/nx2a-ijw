@@ -457,6 +457,7 @@
     <string name="builds_files_more">还有 %1$d 个（点一下看全）</string>
     <string name="builds_files_reading">正在读取游戏文件…</string>
     <string name="builds_files_hint">本体旁边的更新与 DLC（放它的一级子文件夹里也行）会自动一起打包。</string>
+    <string name="builds_dump_broken">游戏文件不完整：替换后再开始移植。</string>
     <string name="builds_info_reading">正在读取游戏信息…</string>
     <string name="builds_experimental_auto">这个游戏还没有适配档案，已勾选实验性移植（可能无法启动）。</string>
     <string name="builds_log_unavailable">这次构建的日志不可用或不完整。</string>

@@ -102,6 +102,30 @@ class GameInfoTest {
     }
 
     @Test
+    fun `a report that says it failed keeps the porter's words`() {
+        val output = """{"error": "no game found (an NSP, XCI, NSZ or XCZ with a title ID)"}"""
+        assertNull(GameInfoJson.decode(output))
+        assertEquals("no game found (an NSP, XCI, NSZ or XCZ with a title ID)", GameInfoJson.failure(output))
+        // a report that read, and a guest that said nothing, are both no failure
+        assertEquals("", GameInfoJson.failure("""{"title_id": "0100DDDD00000000"}"""))
+        assertEquals("", GameInfoJson.failure(""))
+    }
+
+    @Test
+    fun `files the porter found cut short are read`() {
+        val output = """{"title_id": "0100DDDD00000000", "base": "Base.nsp", "updates": [], "dlc": [], """ +
+            """"pack": "1.0.1", "broken": """ +
+            """["Base.nsp is truncated: x.nca runs 8 bytes past the end of the file; copy or download it again"]}"""
+
+        val info = GameInfoJson.decode(output)!!
+        assertEquals(1, info.broken.size)
+        assertTrue(info.broken[0].startsWith("Base.nsp is truncated"))
+        assertEquals("1.0.1", info.packVersion)
+        // a report without the list has no broken file
+        assertEquals(0, GameInfoJson.decode("""{"title_id": "0100DDDD00000000"}""")!!.broken.size)
+    }
+
+    @Test
     fun `output without a report is no report`() {
         assertNull(GameInfoJson.decode(""))
         assertNull(GameInfoJson.decode("   "))

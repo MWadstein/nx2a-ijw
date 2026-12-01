@@ -287,8 +287,15 @@ private fun TargetCard(lib: LibraryState, port: BuildsUiState, viewModel: Builds
     // Configuration is expanded by default so the player sees the current options as soon as a game is selected.
     var configOpen by remember(f.absolutePath) { mutableStateOf(true) }
     val storageOk = actions.storageOk()
-    val canStart = f.isFile && f.canRead() && envReady && storageOk && !port.running && keys.isNotBlank() && status != GameStatus.PORTING
     val info = viewModel.gameInfo.info
+    val failure = viewModel.gameInfo.failure
+    // a file the porter cannot read, or one it found cut short, is refused here rather than in the build log
+    val unreadable = failure.isNotEmpty()
+    val broken = info?.broken.orEmpty()
+    // --allow-damaged is the player's override: a dump cut short extracts what it holds, so it may start the port
+    val blocked = unreadable || (broken.isNotEmpty() && !cfg.allowDamaged)
+    val canStart = f.isFile && f.canRead() && envReady && storageOk && !port.running && keys.isNotBlank() &&
+        status != GameStatus.PORTING && !blocked
 
     // Three cards, one per concern: target (which game, where its files are) · detected files · build options.
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -320,10 +327,13 @@ private fun TargetCard(lib: LibraryState, port: BuildsUiState, viewModel: Builds
         }
 
         // Detected files: what the porter recognized, where it recognized it from, which version will be packaged this run, and how the files should be arranged.
-        if (info != null || viewModel.gameInfo.reading) {
+        if (info != null || failure.isNotEmpty() || viewModel.gameInfo.reading) {
             Section(stringResource(R.string.builds_files_title)) {
-                if (info == null) {
+                if (info == null && failure.isEmpty()) {
                     Hint(stringResource(R.string.builds_files_reading))
+                } else if (info == null) {
+                    // the porter could not read the file at all: its own words are what the player needs
+                    Text(failure, style = MaterialTheme.typography.bodySmall, fontSize = 11.sp, color = NxPalette.Danger)
                 } else {
                     if (info.base.isNotEmpty()) {
                         FileLine(stringResource(R.string.builds_files_base), info.base,
@@ -335,6 +345,10 @@ private fun TargetCard(lib: LibraryState, port: BuildsUiState, viewModel: Builds
                         Text(stringResource(R.string.builds_info_pack, info.packVersion),
                             style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp)
+                    }
+                    // a dump cut short: the porter names the file and what is missing, and the port is refused
+                    info.broken.forEach {
+                        Text(it, style = MaterialTheme.typography.bodySmall, fontSize = 11.sp, color = NxPalette.Danger)
                     }
                     Hint(stringResource(R.string.builds_files_hint), size = 11.sp)
                     // Profile pack: included in this version but missing from the player's copy (prompt them to import it; do not block the build).
@@ -384,9 +398,10 @@ private fun TargetCard(lib: LibraryState, port: BuildsUiState, viewModel: Builds
                     when {
                         !envReady -> stringResource(R.string.builds_need_env)
                         !storageOk -> stringResource(R.string.builds_need_storage)
-                        keys.isBlank() -> stringResource(R.string.builds_need_keys)
                         !f.isFile -> stringResource(R.string.builds_source_missing)
                         !f.canRead() -> stringResource(R.string.builds_needs_storage)
+                        blocked -> stringResource(R.string.builds_dump_broken)
+                        keys.isBlank() -> stringResource(R.string.builds_need_keys)
                         port.running -> stringResource(R.string.builds_one_at_a_time, File(port.gameFile).name)
                         else -> ""
                     },

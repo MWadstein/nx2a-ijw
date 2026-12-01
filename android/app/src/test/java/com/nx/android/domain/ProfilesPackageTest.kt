@@ -25,23 +25,11 @@ class ProfilesPackageTest {
     }
 
     @Test
-    fun `a package of an earlier revision is older than the build`() {
-        assertTrue(ProfilesPackage.olderThanBuild(0, "2026-11-29", 1, "2026-11-29"))
-        assertFalse(ProfilesPackage.olderThanBuild(2, "2020-01-01", 1, "2026-11-29"))
-    }
-
-    @Test
-    fun `packages of one revision are told apart by their date`() {
-        assertTrue(ProfilesPackage.olderThanBuild(1, "2026-11-29", 1, "2026-11-30"))
-        assertFalse(ProfilesPackage.olderThanBuild(1, "2026-11-30", 1, "2026-11-30"))
-        assertFalse(ProfilesPackage.olderThanBuild(1, "2026-12-01", 1, "2026-11-30"))
-    }
-
-    @Test
-    fun `without dates only the revision decides`() {
-        assertFalse(ProfilesPackage.olderThanBuild(1, "", 1, "2026-11-30"))
-        assertFalse(ProfilesPackage.olderThanBuild(1, "2026-11-29", 1, ""))
-        assertTrue(ProfilesPackage.olderThanBuild(1, "", 2, ""))
+    fun `only a package newer than the build's profiles is taken automatically`() {
+        assertTrue(ProfilesPackage.newerThanBuild(2, 1))
+        assertFalse(ProfilesPackage.newerThanBuild(1, 1))
+        assertFalse(ProfilesPackage.newerThanBuild(0, 1))
+        assertFalse(ProfilesPackage.newerThanBuild(2, 0))   // the build carries no manifest: nothing to compare
     }
 
     @Test
@@ -96,6 +84,28 @@ class ProfilesPackageTest {
     fun `a release without a package says so`() {
         val html = """<div><a href="/zFitness/nx2androidX/releases/download/v0.3.0-alpha15/app-release.apk">app-release.apk</a></div>"""
         assertTrue(ProfilesPackage.packageNamesIn(html).isEmpty())
+    }
+
+    @Test
+    fun `the release's own addresses carry the v, whatever the caller has`() {
+        val bare = ProfilesPackage.assetsPage("0.4.1-alpha02")
+        assertEquals("https://github.com/zFitness/nx2androidX/releases/expanded_assets/v0.4.1-alpha02", bare)
+        assertEquals(bare, ProfilesPackage.assetsPage("v0.4.1-alpha02"))
+        assertEquals(
+            "https://github.com/zFitness/nx2androidX/releases/download/v0.4.1-alpha02/nx2a-profiles.zip",
+            ProfilesPackage.assetUrl("0.4.1-alpha02", "nx2a-profiles.zip"),
+        )
+    }
+
+    @Test
+    fun `a release of the nx2Arm line is not this line`() {
+        val mine = """<a href="/zFitness/nx2androidX/releases/download/v0.4.1-alpha02/nx2android-v0.4.1-alpha02.apk">apk</a>"""
+        val theirs = """<a href="/zFitness/nx2androidX/releases/download/v0.4.1-alpha04/nx2arm-v0.4.1-alpha04.apk">apk</a>
+                        <a href="/zFitness/nx2androidX/releases/download/v0.4.1-alpha04/nx2arm-profiles-r1-bf1e4edd.zip">zip</a>"""
+        assertTrue(ProfilesPackage.isThisLine(mine))
+        assertTrue(ProfilesPackage.isThisLine("""<a href="x/nx2a-profiles-r2-bf1e4edd-d4169c5a.zip">zip</a>"""))
+        assertFalse(ProfilesPackage.isThisLine(theirs))
+        assertFalse(ProfilesPackage.isThisLine(""))
     }
 
     @Test

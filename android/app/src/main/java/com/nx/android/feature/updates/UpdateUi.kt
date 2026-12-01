@@ -42,12 +42,15 @@ import com.nx.android.core.ui.components.QuietButton
 import com.nx.android.core.ui.theme.NxPalette
 
 /**
- * Latest release page: download the versioned APK in a browser. The App does not download or install it itself—doing so would require "Unknown sources"
+ * The release the app is told about: download the versioned APK in a browser. The App does not download or install it itself—doing so would require "Unknown sources"
  * permission and an entire download workflow; hand the page to a browser, where the player downloads and installs it.
+ *
+ * The page is the release's own, not /releases/latest: the repository also carries the nx2Arm line, whose newest
+ * release is not this app's, and the latest page would send the player to it.
  */
-fun openReleases(context: Context) {
+fun openReleases(context: Context, tag: String = "") {
     try {
-        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(UpdateVersion.RELEASES_LATEST_URL)))
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(UpdateVersion.releaseUrl(tag))))
     } catch (e: Exception) {
         // No browser: there is no other route to that page in the App, so skip quietly.
     }
@@ -112,7 +115,7 @@ fun UpdatePopup(viewModel: UpdateViewModel, modifier: Modifier = Modifier) {
             }
         },
         confirmButton = {
-            TextButton(onClick = { openReleases(ctx) }) {
+            TextButton(onClick = { openReleases(ctx, state.latest) }) {
                 Text(stringResource(R.string.update_download), color = NxPalette.Building)
             }
         },
@@ -193,7 +196,7 @@ fun UpdateCheckRow(viewModel: UpdateViewModel, modifier: Modifier = Modifier) {
                     Text(stringResource(R.string.update_available, state.latest),
                          style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold,
                          modifier = Modifier.weight(1f))
-                    QuietButton(stringResource(R.string.update_download), { openReleases(ctx) })
+                    QuietButton(stringResource(R.string.update_download), { openReleases(ctx, state.latest) })
                 }
             UpdatePhase.FAILED ->
                 Text(stringResource(R.string.update_failed), style = MaterialTheme.typography.bodySmall,

@@ -71,6 +71,16 @@ object UpdateVersion {
     /** The fork's own shape: the base with a stage on it (v0.3.0-alpha02), or the base alone (v0.3.0) */
     private val TAG = Regex("^v?(\\d+)\\.(\\d+)\\.(\\d+)(?:-([a-z]+)(\\d+))?$", RegexOption.IGNORE_CASE)
 
+    /**
+     * The page of one release. GitHub's release addresses carry the tag as it was written, v and all, so a tag
+     * read from an address (which drops the v) has to get it back before it can be asked for again.
+     */
+    fun releaseUrl(text: String): String {
+        val bare = text.trim().removePrefix("v").removePrefix("V")
+        if (parse(bare) == null) return RELEASES_LATEST_URL
+        return "$REPO_URL/releases/tag/v$bare"
+    }
+
     /** The shape the first release was written in (v0.3-android) */
     private val LEGACY = Regex("^v?(\\d+)\\.(\\d+)-android(?:\\.\\d+)?$", RegexOption.IGNORE_CASE)
 

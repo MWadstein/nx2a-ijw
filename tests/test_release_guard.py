@@ -114,7 +114,7 @@ class ReleaseTargetTest(unittest.TestCase):
     def test_the_repository_is_required(self):
         reason = decide(f'gh release create {self.tag} --prerelease')
         self.assertIsNotNone(reason)
-        self.assertIn('zFitness/nx2androidX', reason)
+        self.assertIn('MWadstein/nx2androidX', reason)
 
     def test_a_zip_is_refused(self):
         reason = decide(f'gh release create {self.tag} --prerelease --repo MWadstein/nx2androidX nx2android.zip')

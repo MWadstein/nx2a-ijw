@@ -3,15 +3,13 @@ package com.nx.android.domain
 /**
  * The fork's own version: its base, the stage of the pre-release, and that stage's number.
  *
- *     v1.0.0-nx2a-alpha01   this line's base 1.0.0, second alpha
- *     v1.0.0-nx2a           this line's base 1.0.0, released
+ *     v1.0.0                this line's base 1.0.0, released (the shape written now)
+ *     v1.0.1                the same line, next working number
  *     v0.4.1-alpha02        the shape before the line numbered itself (read, not written)
  *     v0.3-android          the first release's writing (read, not written)
  *
- * The `nx2a` marker belongs to this line: the repository's release namespace is shared with the
- * nx2Arm line, so the tag itself says which line a release is for. The app only looks at the
- * releases of this repository; another shape is not a release of ours and is not read.
- * Free of Android, so the tests run on the JVM.
+ * The last digit is the working number: it goes up on every build until a major or minor change
+ * is forced. Free of Android, so the tests run on the JVM.
  */
 
 /** How far along the base the fork is: the pre-release stages first, the released one last */
@@ -71,11 +69,10 @@ object UpdateVersion {
     const val RELEASES_FEED_URL = "$REPO_URL/releases.atom"
 
     /**
-     * The fork's own shape: the base, this line's marker, and a stage on it (v1.0.0-nx2a-alpha01), or the
-     * base alone (v1.0.0) for the released version. The marker is optional so the releases written before
-     * the line numbered itself (v0.4.1-alpha02) are still read.
+     * The fork's own shape: the base (v1.0.0), with a pre-release stage on it for the older releases
+     * (v0.4.1-alpha02), which are still read.
      */
-    private val TAG = Regex("^v?(\\d+)\\.(\\d+)\\.(\\d+)(?:-nx2a)?(?:-([a-z]+)(\\d+))?$", RegexOption.IGNORE_CASE)
+    private val TAG = Regex("^v?(\\d+)\\.(\\d+)\\.(\\d+)(?:-([a-z]+)(\\d+))?$", RegexOption.IGNORE_CASE)
 
     /**
      * The page of one release. GitHub's release addresses carry the tag as it was written, v and all, so a tag

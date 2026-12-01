@@ -163,9 +163,9 @@ Each game is a profile in `nxnative/dm/games/<title ID>/` with an `android.tsv`:
 
 ## Releases and version numbers
 
-This line's versions are its own. `porter/__init__.py` holds the version (`1.0.0`), and the release tag is that version with the line's marker and pre-release stage: `v<version>-nx2a-alphaNN` — `v1.0.0-nx2a-alpha01` for 1.0.0's first alpha — or `v<version>` itself for the released version. The `nx2a` marker keeps the tag apart from the nx2Arm line's releases, which share this repository. A pre-release is published as a GitHub pre-release (`--prerelease`), so it does not become the repository's "Latest" release: the players on the released version are not pushed onto an alpha, and the app's update check stays on the released one. An upstream sync does not change the version; bump it when this line starts a new release line (`1.0.0` → `1.1.0`).
+This line's versions are its own. `porter/__init__.py` holds the version (`1.0.0`), and the release tag is that version (`v1.0.0`, `v1.0.1`). The last digit is the working number: it goes up on every release until a major or minor change is forced (`1.0.0` → `1.1.0`). The older prerelease shape (`v<version>-alphaNN`) is still read, and when one is used it is published as a GitHub pre-release (`--prerelease`) so it does not become the repository's "Latest" release. An upstream sync does not change the version.
 
-The phone app says the same version: its `versionName` in `android/app/build.gradle.kts` is `1.0.0-nx2a-alpha01`, the tag without the `v`, so the update check can tell which release is newer than the app that is running. The first release's own writing (`v0.3-android`) is still read, as the base's first alpha, so an app from before knows what the releases are like.
+The phone app says the same version: its `versionName` in `android/app/build.gradle.kts` is `1.0.0`, the tag without the `v`, so the update check can tell which release is newer than the app that is running. The first release's own writing (`v0.3-android`) is still read, as the base's first alpha, so an app from before knows what the releases are like.
 
 A release checks only the games it adds or fixes, not the older ones; a break in an older game is fixed by a later patch release. The version is raised by a commit `chore(release): version <x.y.z>`.
 

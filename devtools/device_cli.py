@@ -115,8 +115,8 @@ def ctl(lines, title_id=None):
 def launch(title_id):
     """Starts a game in the app: the shortcut's own intent (the app's library card and the home-screen icon use
     the same door), so a walkthrough needs no tapping."""
-    r = subprocess.run(ADB + ['shell', 'am', 'start', '-a', 'com.nx.android.action.LAUNCH_GAME',
-                              '-n', f'{PKG}/.MainActivity', '--es', 'shortcut_title_id', title_id],
+    r = subprocess.run(ADB + ['shell', 'am', 'start', '-a', 'com.nx.nx2a.ijw.action.LAUNCH_GAME',
+                              '-n', f'{PKG}/com.nx.android.MainActivity', '--es', 'shortcut_title_id', title_id],
                        capture_output=True, text=True)
     print((r.stdout or '') + (r.stderr or ''), end='')
     return r.returncode

@@ -21,7 +21,7 @@ import com.nx.android.domain.Ported
 object GameShortcuts {
 
     /** the shortcut's intent lands here (MainActivity handles this action in onCreate and onNewIntent) */
-    const val ACTION = "com.nx.android.action.LAUNCH_GAME"
+    const val ACTION = "com.nx.nx2a.ijw.action.LAUNCH_GAME"
     const val EXTRA_TITLE_ID = "shortcut_title_id"
 
     fun id(titleId: String): String = "game-${titleId.lowercase()}"

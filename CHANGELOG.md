@@ -6,7 +6,82 @@ before it. The pre-releases (`-alphaNN`) are published as GitHub
 pre-releases: they do not become the repository's "Latest" release, so the
 players on the released version are not pushed onto an alpha.
 
-The release page has the APK and the full notes: <https://github.com/zFitness/nx2androidX/releases>.
+The release page has the APK and the full notes: <https://github.com/MWadstein/nx2androidX/releases>.
+
+## v1.0.0 - 2026-11-30
+
+### The app (the APK)
+
+#### Before you update · 更新之前(必读)
+
+- (EN) This build has its own app id (`com.nx.nx2a.ijw`), so it installs
+  beside nx2android and nx2Arm instead of replacing either. Android treats
+  it as a new app: your games, saves and settings do not move over. Saves
+  in the external folder are untouched.
+- (中文) 这个版本有自己的应用 ID(`com.nx.nx2a.ijw`),所以它会与 nx2android
+  和 nx2Arm 并排安装,而不是覆盖它们。Android 把它当成新应用:游戏、存档和
+  设置不会迁移过来。外部文件夹里的存档不受影响。
+- (EN) The version is this line's own now: `1.0.0`, and its last digit is
+  the working number that moves with each build (`1.0.1`, `1.0.2`, ...)
+  until a major or minor change.
+- (中文) 版本号从此归这条线自己:`1.0.0`,最后一位是每次构建递增的工作号
+  (`1.0.1`、`1.0.2`……),直到需要升主版本或次版本。
+- (EN) Import the profiles package of this release once: it is the one this
+  build was cut with, and the environment check reads green with it.
+- (中文) 请导入本版本的档案包一次:它就是构建本版所用的那一份,导入后环境
+  检查显示绿色。
+
+#### New
+
+**The app is its own line.** The package id is `com.nx.nx2a.ijw`, the
+version is `1.0.0`, and releases are published from
+`MWadstein/nx2androidX`. It sits beside nx2android and nx2Arm on the same
+phone, each with its own data.
+
+**The update check reads this line only.** The shared repository also
+carries nx2Arm's releases, and the newest of those was offered as an
+update. The check now takes the newest release whose assets are this
+line's (an `nx2android-*.apk` or an `nx2a-profiles-*.zip`), and a build
+without a release of its own says so instead of offering another line's.
+
+**The profile package is named by its content.** A package is
+`nx2a-profiles-r<revision>-<commit>-<digest>.zip`, so two cuts at the same
+revision, or the parent line's package, never share a name.
+
+#### Fixed
+
+- The `60 fps` stage of a port spent over a second scanning the game's
+  main file in Python for a code cave, and it waited on the
+  FPSLocker-Warehouse download inside the stage. The cave search is a
+  `find()` now (30x faster on Xenoblade Chronicles X's main, and it no
+  longer grows linearly on big games), and the download starts in the
+  background while the game is unpacked, so the stage is 0.5-0.9 s where
+  it was 1.9-6.8 s. The config it produces is byte-identical.
+- Importing a profile package could replace newer profiles with older
+  ones: an imported pack from an older release overwrote the layer, and a
+  game ported with it crashed at startup (Xenoblade Chronicles X lost its
+  60 GB allocation cut). An import never replaces a profile the layer
+  already has at a newer revision now, and keeps the layer's revision.
+- The environment check's profiles row says which way a difference goes:
+  "newer than this build's profiles" is green, "older" is the one that
+  asks for a newer package.
+- A build with no release of its own no longer offers an online update it
+  cannot fetch; it says the package was cut beside the APK.
+- The game's storage access prompt is a card instead of text over the
+  scrim, and the Trinity split decodes as it scans instead of holding the
+  whole output.
+
+### The game profiles (the package the player imports)
+
+This release's package is `nx2a-profiles-r2-bf1e4edd-d4169c5a.zip`, 203
+profiles, cut beside the APK. No game changed since v0.4.1-alpha02 except
+Xenoblade Chronicles X, whose `patches.py` and `game.tsv` are the current
+ones in this package (import it if your copy came from an older package:
+the 60 fps config needs those files).
+
+### Community ports
+
+None in this release.
 
 ## v0.4.1-alpha02 - 2026-11-24
 

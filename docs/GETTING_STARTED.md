@@ -105,12 +105,12 @@ Run it before committing.
 
 ## Releases
 
-The version is the upstream base this line carries: `porter/__init__.py` holds it (`0.3.0`), and the app's
-`versionName` in `android/app/build.gradle.kts` is the release tag without the `v` (`0.3.0-alpha03`).
+The version is this line's own: `porter/__init__.py` holds it (`1.0.0`), and the app's `versionName` in
+`android/app/build.gradle.kts` is the release tag without the `v` (`1.0.0-nx2a-alpha01`).
 
 1. Commit `chore(release): version <x.y.z>`.
-2. Tag the release `v<base>-alphaNN` and push the commit and the tag.
-3. `gh release create v<base>-alphaNN --verify-tag --prerelease --notes-file <notes> --repo zFitness/nx2androidX`.
+2. Tag the release `v<version>-nx2a-alphaNN` and push the commit and the tag.
+3. `gh release create v<version>-nx2a-alphaNN --verify-tag --prerelease --notes-file <notes> --repo zFitness/nx2androidX`.
 
 A release carries **only the APK** — no zip. The pre-release flag keeps it off the repository's "Latest", so
 players on the released version are not pushed onto an alpha; the app's update check reads "Latest". Every

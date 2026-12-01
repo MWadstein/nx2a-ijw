@@ -28,11 +28,17 @@ private fun device(id: Int = 7, key: String = "device:abc") = GamepadScan.Info(
     requiresProfileConfirmation = false,
 )
 
+/** The four answers a Switch-mode pad gives: top X 307, right A 304, bottom B 305, left Y 308. */
+private val legendAnswers = listOf(307, 304, 305, 308)
+
+/** The four answers a pad that reports by position gives. */
+private val positionAnswers = listOf(307, 305, 304, 308)
+
 /**
- * Controller-center state: layout selection, calibration, and profile storage.
+ * Controller-center state: the four-point answer, calibration, and profile storage.
  *
- * Layout is the only choice for how controller buttons are identified: by position (the four NS positions) or by labels
- * (the A/B/X/Y printed on the controller), the same model as upstream (a single `labels` bit there), stored per controller here.
+ * The face buttons are the only thing the question asks: it records the code each of the four positions sends, and the
+ * game's X/A/B/Y follow those codes. There is no by-position/by-label switch and no reporting-mode probe.
  */
 class PadCenterControllerTest {
 
@@ -55,9 +61,8 @@ class PadCenterControllerTest {
     }
 
     @Test
-    fun `by position the face buttons are the switch's four places`() {
+    fun `without an answer the standard positional table applies`() {
         val f = Fixture()
-        // Top is X, left is Y, right is A, bottom is B (by position)
         assertEquals("x", f.controller.resolveTarget(7, PadMapping.Scan.NORTH, 0))
         assertEquals("y", f.controller.resolveTarget(7, PadMapping.Scan.WEST, 0))
         assertEquals("a", f.controller.resolveTarget(7, PadMapping.Scan.EAST, 0))
@@ -65,103 +70,55 @@ class PadCenterControllerTest {
     }
 
     @Test
-    fun `by label the face buttons are the ones the pad prints`() {
+    fun `the four answers decide the diamond`() {
         val f = Fixture()
-        f.controller.setLayout(f.info(), byLabel = true)
-        // By label: top labeled Y is Y, left labeled X is X, bottom labeled A is A, right labeled B is B
-        assertEquals("y", f.controller.resolveTarget(7, PadMapping.Scan.NORTH, 0))
-        assertEquals("x", f.controller.resolveTarget(7, PadMapping.Scan.WEST, 0))
+        f.controller.confirmLayout(f.info(), legendAnswers, emptyList())
+        // Switch mode: the right-hand button (its printed A) reports 304 and is the game's A; the bottom (B) is B.
         assertEquals("a", f.controller.resolveTarget(7, PadMapping.Scan.SOUTH, 0))
         assertEquals("b", f.controller.resolveTarget(7, PadMapping.Scan.EAST, 0))
-    }
-
-    @Test
-    fun `a controller that reports by its print is recognised`() {
-        val f = Fixture()
-        f.controller.select(7)
-        // This controller encodes which letter is printed into the code: the Y-labeled one reports 308 (the left button's position)
-        f.controller.startProbe()
-        assertTrue(f.controller.probing)
-        assertTrue(f.controller.probeKey(7, PadMapping.Scan.WEST, 0))
-        assertFalse(f.controller.probing)
-        assertTrue(f.controller.profile(f.info()).printCoded)
-
-        // By position: the Y-labeled one (308) is on top → NS's X; the X-labeled one (307) is on the left → NS's Y
-        assertEquals("x", f.controller.resolveTarget(7, PadMapping.Scan.WEST, 0))
-        assertEquals("y", f.controller.resolveTarget(7, PadMapping.Scan.NORTH, 0))
-        // By label: Y-labeled is Y, X-labeled is X
-        f.controller.setLayout(f.info(), byLabel = true)
+        assertEquals("x", f.controller.resolveTarget(7, PadMapping.Scan.NORTH, 0))
         assertEquals("y", f.controller.resolveTarget(7, PadMapping.Scan.WEST, 0))
-        assertEquals("x", f.controller.resolveTarget(7, PadMapping.Scan.NORTH, 0))
+        // the rest of the controller does not move
+        assertEquals("l", f.controller.resolveTarget(7, PadMapping.Scan.L1, 0))
+        assertEquals("plus", f.controller.resolveTarget(7, PadMapping.Scan.START, 0))
     }
 
     @Test
-    fun `a controller that reports by its position stays that way`() {
+    fun `the key codes carry the answer when the pad sends no scan codes`() {
         val f = Fixture()
-        f.controller.select(7)
-        f.controller.startProbe()
-        // The Y-labeled one is on top and reports 307
-        assertTrue(f.controller.probeKey(7, PadMapping.Scan.NORTH, 0))
-        assertFalse(f.controller.profile(f.info()).printCoded)
-        // By position: the top button is NS's X
-        assertEquals("x", f.controller.resolveTarget(7, PadMapping.Scan.NORTH, 0))
+        val info = device()
+        f.devices = listOf(info)
+        f.controller.confirmLayout(
+            info,
+            emptyList(),
+            listOf(PadMapping.Key.BUTTON_X, PadMapping.Key.BUTTON_A, PadMapping.Key.BUTTON_B, PadMapping.Key.BUTTON_Y),
+        )
+        assertEquals("x", f.controller.resolveTarget(7, 0, PadMapping.Key.BUTTON_X))
+        assertEquals("a", f.controller.resolveTarget(7, 0, PadMapping.Key.BUTTON_A))
+        assertEquals("b", f.controller.resolveTarget(7, 0, PadMapping.Key.BUTTON_B))
+        assertEquals("y", f.controller.resolveTarget(7, 0, PadMapping.Key.BUTTON_Y))
     }
 
     @Test
-    fun `the probe only listens to the selected controller`() {
+    fun `first play saves the four answers only on confirmation`() {
         val f = Fixture()
-        f.controller.select(7)
-        f.controller.startProbe()
-        assertFalse(f.controller.probeKey(99, PadMapping.Scan.WEST, 0))
-        assertTrue(f.controller.probing)
-        // Other keys (not face buttons) are not recognized
-        assertFalse(f.controller.probeKey(7, PadMapping.Scan.L1, 0))
-        assertTrue(f.controller.probing)
-        // After switching to another controller it is no longer recognized
-        f.controller.select(99)
-        assertFalse(f.controller.probing)
-    }
-
-    @Test
-    fun `report mode detection recognizes the two Y positions without saving`() {
-        val f = Fixture()
-        assertEquals(true, f.controller.detectPrintCoded(PadMapping.Scan.WEST, 0))
-        assertEquals(false, f.controller.detectPrintCoded(PadMapping.Scan.NORTH, 0))
-        assertEquals(true, f.controller.detectPrintCoded(0, PadMapping.Key.BUTTON_Y))
-        assertEquals(false, f.controller.detectPrintCoded(0, PadMapping.Key.BUTTON_X))
-        assertFalse(f.controller.profile(f.info()).printCoded)
         assertTrue(f.controller.needsLayoutConfirmation(f.info()))
-    }
-
-    @Test
-    fun `first play saves detection and layout together only on confirmation`() {
-        val f = Fixture()
-        assertTrue(f.controller.confirmLayout(f.info(), byLabel = true, printCoded = true))
+        assertTrue(f.controller.confirmLayout(f.info(), legendAnswers, emptyList()))
         val saved = f.controller.profile(f.info())
-        assertTrue(saved.labels)
-        assertTrue(saved.printCoded)
+        assertEquals(legendAnswers, saved.face)
         assertTrue(saved.layoutConfirmed)
         assertFalse(f.controller.needsLayoutConfirmation(f.info()))
 
         val reloaded = PadCenterController(f.store, devices = { f.devices })
-        assertTrue(reloaded.profile(f.info()).labels)
-        assertTrue(reloaded.profile(f.info()).printCoded)
+        assertEquals(legendAnswers, reloaded.profile(f.info()).face)
+        assertFalse(reloaded.needsLayoutConfirmation(f.info()))
     }
 
     @Test
-    fun `the prompt test can resolve with its unsaved layout and detection`() {
-        val f = Fixture()
-        assertEquals("y", f.controller.resolveTarget(7, PadMapping.Scan.NORTH, 0, labels = true, printCoded = false))
-        assertEquals("x", f.controller.resolveTarget(7, PadMapping.Scan.WEST, 0, labels = false, printCoded = true))
-        assertFalse(f.controller.profile(f.info()).labels)
-        assertFalse(f.controller.profile(f.info()).printCoded)
-    }
-
-    @Test
-    fun `a new controller asks for its layout once`() {
+    fun `a new controller asks for its answers once`() {
         val f = Fixture()
         assertTrue(f.controller.needsLayoutConfirmation(f.info()))
-        f.controller.setLayout(f.info(), byLabel = false)
+        f.controller.confirmLayout(f.info(), positionAnswers, emptyList())
         assertFalse(f.controller.needsLayoutConfirmation(f.info()))
         val reloaded = PadCenterController(PadProfileStore(File(f.dir, PadProfileStore.FILE_NAME)), devices = { f.devices })
         assertFalse(reloaded.needsLayoutConfirmation(f.info()))
@@ -176,13 +133,16 @@ class PadCenterControllerTest {
 
         assertTrue(f.controller.needsLayoutConfirmation(first))
         assertTrue(f.controller.needsLayoutConfirmation(second))
-        assertTrue(f.controller.setLayout(first, byLabel = false))
+        assertTrue(f.controller.confirmLayout(first, positionAnswers, emptyList()))
         assertFalse(f.controller.needsLayoutConfirmation(first))
         assertTrue(f.controller.needsLayoutConfirmation(second))
-        assertTrue(f.controller.setLayout(second, byLabel = true))
+        assertTrue(f.controller.confirmLayout(second, legendAnswers, emptyList()))
         assertFalse(f.controller.needsLayoutConfirmation(second))
-        assertFalse(f.controller.profile(first).labels)
-        assertTrue(f.controller.profile(second).labels)
+        assertEquals(positionAnswers, f.controller.profile(first).face)
+        assertEquals(legendAnswers, f.controller.profile(second).face)
+        // and each one's answers apply to its own codes
+        assertEquals("x", f.controller.resolveTarget(7, PadMapping.Scan.NORTH, 0))
+        assertEquals("a", f.controller.resolveTarget(8, PadMapping.Scan.SOUTH, 0))
     }
 
     @Test
@@ -191,7 +151,7 @@ class PadCenterControllerTest {
         val temporary = device(key = "temporary:7").copy(profilePersistent = false)
         f.devices = listOf(temporary)
 
-        assertTrue(f.controller.setLayout(temporary, byLabel = true))
+        assertTrue(f.controller.confirmLayout(temporary, legendAnswers, emptyList()))
         assertFalse(f.controller.needsLayoutConfirmation(temporary))
         assertFalse(f.store.load().profiles.containsKey(temporary.profileKey))
         f.controller.reload()   // another game in this app session keeps the in-memory answer
@@ -201,13 +161,13 @@ class PadCenterControllerTest {
         assertTrue(restarted.needsLayoutConfirmation(temporary))
         restarted.restoreSessionProfiles(f.controller.sessionProfiles())
         assertFalse(restarted.needsLayoutConfirmation(temporary))
-        assertTrue(restarted.profile(temporary).labels)
+        assertEquals(legendAnswers, restarted.profile(temporary).face)
 
         // A peer disappearing can turn an ambiguous id into a durable fingerprint before :play scans.
         val durableNow = temporary.copy(profileKey = "device:new", profilePersistent = true)
         val game = PadCenterController(f.store, devices = { listOf(durableNow) })
         game.restoreSessionProfiles(f.controller.sessionProfiles(), listOf(durableNow))
-        assertTrue(game.profile(durableNow).labels)
+        assertEquals(legendAnswers, game.profile(durableNow).face)
         assertEquals(durableNow.profileKey, game.profile(durableNow).key)
         assertFalse(game.profile(durableNow).persistent)
     }
@@ -219,13 +179,12 @@ class PadCenterControllerTest {
         f.store.save(mapOf(temporary.profileKey to PadProfileStore.Profile(
             key = temporary.profileKey,
             persistent = false,
-            labels = true,
-            layoutConfirmed = true,
+            face = legendAnswers,
         )))
 
         val reloaded = PadCenterController(f.store, devices = { listOf(temporary) })
         assertTrue(reloaded.needsLayoutConfirmation(temporary))
-        assertFalse(reloaded.profile(temporary).labels)
+        assertTrue(reloaded.profile(temporary).face.isEmpty())
     }
 
     @Test
@@ -235,13 +194,12 @@ class PadCenterControllerTest {
         f.store.save(mapOf(temporary.profileKey to PadProfileStore.Profile(
             key = temporary.profileKey,
             persistent = true,
-            labels = true,
-            layoutConfirmed = true,
+            face = legendAnswers,
         )))
 
         val reloaded = PadCenterController(f.store, devices = { listOf(temporary) })
         assertTrue(reloaded.needsLayoutConfirmation(temporary))
-        assertFalse(reloaded.profile(temporary).labels)
+        assertTrue(reloaded.profile(temporary).face.isEmpty())
     }
 
     @Test
@@ -253,16 +211,15 @@ class PadCenterControllerTest {
         val durableNow = temporary.copy(profileKey = "device:new", profilePersistent = true)
         f.store.save(mapOf(durableNow.profileKey to PadProfileStore.Profile(
             key = durableNow.profileKey,
-            labels = false,
-            layoutConfirmed = true,
+            face = positionAnswers,
         )))
         f.controller.reload()
 
         // The peer disconnects while the old prompt is open; the player's answer must win.
         f.devices = listOf(durableNow)
-        assertTrue(f.controller.setLayout(temporary, byLabel = true))
+        assertTrue(f.controller.confirmLayout(temporary, legendAnswers, emptyList()))
         assertFalse(f.controller.needsLayoutConfirmation(temporary))
-        assertTrue(f.controller.profile(durableNow).labels)
+        assertEquals(legendAnswers, f.controller.profile(durableNow).face)
         assertTrue(f.controller.profile(durableNow).layoutConfirmed)
         assertEquals(durableNow.profileKey, f.controller.profile(durableNow).key)
     }
@@ -275,24 +232,24 @@ class PadCenterControllerTest {
             assertTrue(blocked.mkdirs())
             val info = device()
             val controller = PadCenterController(PadProfileStore(blocked), devices = { listOf(info) })
-            assertFalse(controller.setLayout(info, byLabel = true))
+            assertFalse(controller.confirmLayout(info, legendAnswers, emptyList()))
             assertTrue(controller.needsLayoutConfirmation(info))
-            assertFalse(controller.profile(info).labels)
+            assertTrue(controller.profile(info).face.isEmpty())
         } finally {
             dir.deleteRecursively()
         }
     }
 
     @Test
-    fun `the layout belongs to the controller and is stored`() {
+    fun `the answers belong to the controller and are stored`() {
         val f = Fixture()
-        f.controller.setLayout(f.info(), byLabel = true)
+        f.controller.confirmLayout(f.info(), legendAnswers, emptyList())
         assertEquals(1, f.changes)
 
         val reloaded = PadProfileStore(File(f.dir, PadProfileStore.FILE_NAME)).load().profiles
         val profile = reloaded[f.info().profileKey]
         assertNotNull(profile)
-        assertTrue(profile!!.labels)
+        assertEquals(legendAnswers, profile!!.face)
     }
 
     @Test
@@ -330,12 +287,9 @@ class PadCenterControllerTest {
     @Test
     fun `the panel picks the first controller when nothing is selected`() {
         val f = Fixture()
-        // With nothing selected on the panel it shows the first device: the state must follow it too (otherwise "recognize key" comes up empty)
+        // With nothing selected on the panel it shows the first device: the state must follow it too
         f.controller.devicesChanged(f.devices)
         assertEquals(7, f.controller.selectedId)
-        // Key recognition must target the current controller
-        f.controller.startProbe()
-        assertTrue(f.controller.probeKey(7, PadMapping.Scan.WEST, 0))
     }
 
     @Test

@@ -445,38 +445,28 @@ travel is moving the threshold alone decides — otherwise the key would fire at
 would do nothing. The centre's panel runs the same arithmetic, so the sticks and the triggers it draws are the ones
 the game receives.
 
-The face buttons are recognised by **one choice per controller**: by position (the Switch's four
-places: X on top, Y on the left, A on the right, B at the bottom) or by label (the A/B/X/Y the
-controller prints). It is the same model upstream uses (a `labels` bit, with `DM_PAD_LABEL` as the
-default), stored per controller in its profile. The gamepad-center preview redraws its A/B/X/Y labels with the
-choice and lights the button the game receives, so the player can check it by pressing. Before a new controller's
-first game, the library asks the player to press the top, right, bottom and left face buttons in turn; those presses
-are confirmed as the Switch positions X/A/B/Y. The four unlabeled face positions stay visible and each taught
-position lights as its press completes. The centre also offers the question again ("set the layout again") and
-"reset to defaults", which returns its layout, report mode and calibration to the factory ones and asks the
-question again the next time it is connected. The first top press also identifies whether the controller reports
-by position or by its printed letters, so a controller that swaps the top and left codes still calibrates correctly.
-The final held press is cleared before the ready view, and the taught positions return to their idle color so live
-button presses remain visible. The prompt keeps the same narrow width and shows the same four-button style with
-represents the Switch layout. Holding the right-position button for one second
-plays or advances to the next controller automatically; holding the bottom-position button for one second
-cancels automatically. The positional layout and detected report mode are saved before the host starts.
-There is no per-key remapping: the controller's own print and the four positions are what a player has to live with.
+The face buttons are learned, not chosen. Before a new controller's first game, the library asks the player
+to press the top, right, bottom and left face buttons in turn, and records the code each press arrives
+with; the game's X/A/B/Y follow those four codes (top is X, right is A, bottom is B, left is Y). That
+answer is the whole layout: a pad that reports like the Switch, one whose firmware puts its printed
+letters in the codes (the button printed A arrives as 304), and one whose Android key names carry the
+print all end up in the right place, because the question asks where the buttons *are* rather than
+assuming a convention. The presses are stored per controller as `face` (scan codes) and `facekey`
+(Android key codes, for a pad that sends no scan codes); four answers are what marks the layout as
+confirmed, so a pad the question never taught keeps the standard table. The pushed table carries them as
+`face=307,304,305,308` / `facekey=…` in the `dev` line.
 
-One controller family needs a second bit, though: some controllers report their face buttons **by
-their print** (the firmware puts the letter in the code: the button printed X is 307, the one printed
-Y is 308) instead of by position. The same dictionary is then wrong on two of the four buttons, so
-the profile keeps a `printCoded` bit per controller and the gamepad center works it out with one
-press ("press the button printed Y": 307 means it reports by position, 308 by its print). The pushed
-table carries it as `coded=1` in the `dev` line, and the host picks the matching pair of
-dictionaries. The preview keeps the physical diamond's four places, redraws its labels for the chosen layout and
-lights what the game received, so it tells the truth whatever the controller's firmware does.
-
-A third bit covers the **key names**: a controller switched to its Switch mode reports the *printed*
-letters as Android's key codes (the right-hand button is `BUTTON_A`, the bottom one `BUTTON_B`; the
-generic layout has `BUTTON_A` at the bottom). The four-point question identifies it at the right-hand
-press (96 is the legend's A, 97 the generic right), and the profile keeps `keyLabels`; the table
-carries `keylabels=1`, and the host reads a key code as the letter itself instead of the generic name.
+The prompt lights the four unlabeled face positions, each taught position turning its own color as its
+press completes, and rings **the button the current step asks for** with a thick outline so the point
+needs no reading. The final held press is cleared before the ready view, and the taught positions return
+to their idle color so live button presses remain visible. Holding the right-position button for one
+second plays or advances to the next controller automatically; holding the bottom-position button for
+one second cancels automatically. The answers are saved before the host starts. The center offers the
+question again ("set the layout again") and "reset to defaults", which returns the layout and the
+calibration to the factory ones and asks the question again the next time the controller is connected.
+The gamepad-center preview lights the button the game receives and names it X/A/B/Y, so the player can
+check the answer by pressing. There is no by-position/by-label switch, no report-mode detection and no
+per-key remapping: the four answers are the only thing a player has to state.
 
 The pushed table also carries the controller's **axis roles** (`ztrig=1`, `rxstick=1` in the `dev` line): where its
 triggers and its right stick live. Not every family agrees — the NS and the old Android convention put the right
@@ -487,8 +477,8 @@ axes by the roles: with no roles a controller plays exactly the way it always di
 axes now (RX/RY appended), which is what lets a role-swapped controller's right stick reach the game at all.
 
 The center itself is a full-screen Compose screen over the library (`input/ui/PadCenterScreen.kt`, opened from
-the library's top bar): the connected controllers, what the selected one is doing (the scope), the face-button
-layout and report mode, the calibration and the vibration test. It is not an in-game overlay and has no per-key
+the library's top bar): the connected controllers, what the selected one is doing (the scope), the face buttons the question
+learned, the calibration and the vibration test. It is not an in-game overlay and has no per-key
 rebinding. While the center is open, controller input goes only to its scope; while the first-play prompt is open,
 controller input is consumed by the prompt for the four-position setup, the live mapping test and the hold-to-play
 or hold-to-cancel action, so it cannot drive the library behind the gate. When a hold dismisses the prompt, that

@@ -359,9 +359,8 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
             val profile = padController.profiles[info.profileKey]
             PadSpec.Device(
                 deviceId = info.id,
-                labels = profile?.labels ?: false,
-                printCoded = profile?.printCoded ?: false,
-                keyLabels = profile?.keyLabels ?: false,
+                face = profile?.face ?: emptyList(),
+                faceKeys = profile?.faceKeys ?: emptyList(),
                 player = assignment.playerOf(info.profileKey),
                 calibration = profile?.calibration ?: PadCalibration(),
                 zTrig = info.roles.zTrig,

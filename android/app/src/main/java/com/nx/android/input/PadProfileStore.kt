@@ -7,8 +7,8 @@ import java.io.File
 /**
  * Controller profile: one per controller, stored in the App's own directory (grouped by profile key).
  *
- * It records what the player has configured for this **controller**: whether face buttons use position or printed labels, how this controller reports input (by position or
- * by printed label), the dead zone, and trigger thresholds.
+ * It records what the player has configured for this **controller**: the four codes its face buttons send (taught by
+ * the four-point question), the dead zone, and trigger thresholds.
  * It is **not game-specific**: switching games keeps the same profile.
  *
  * The calibration records each stick's own dead zone and rest position; a file written before they existed still
@@ -23,28 +23,20 @@ class PadProfileStore(private val file: File) {
         val key: String,
         val name: String = "",
         val persistent: Boolean = true,
-        /** Face buttons by position (false, the four NS positions) or by printed label (true, the A/B/X/Y printed on the controller). */
-        val labels: Boolean = false,
-        /** The player explicitly confirmed this layout; old label-mode profiles count as confirmed. */
-        val layoutConfirmed: Boolean = labels,
         /**
-         * Does this controller report by printed label (true) or by position (false)?
+         * The four face buttons' codes as the four-point question saw them, in its order: top, right, bottom, left.
          *
-         * The firmware decides: a label-reporting controller encodes "which label is printed" in its code (the one labeled X reports 307,
-         * the one labeled Y reports 308), so the same "by position/by label" table does not work for it. Pressing "the one labeled Y" in the controller center
-         * identifies which kind it is.
+         * Empty until the question has run. This is the whole face-button model: a code means the position it was
+         * pressed at, whichever way the controller's firmware names things.
          */
-        val printCoded: Boolean = false,
-        /**
-         * Do this controller's key codes carry the printed legend (a Nintendo pad: `BUTTON_A` is the button printed A,
-         * the right-hand one)?
-         *
-         * The four-point prompt works this out at its right-hand step: a pad whose key codes follow the generic layout
-         * reports the right-hand button as `BUTTON_B`, a pad that prints its legend reports it as `BUTTON_A`.
-         */
-        val keyLabels: Boolean = false,
+        val face: List<Int> = emptyList(),
+        /** The same four by Android key code, for a pad whose face buttons carry no scan code. */
+        val faceKeys: List<Int> = emptyList(),
         val calibration: PadCalibration = PadCalibration(),
-    )
+    ) {
+        /** The four-point question was answered for this controller. */
+        val layoutConfirmed: Boolean get() = face.size == PadMapping.Face.ORDER.size || faceKeys.size == PadMapping.Face.ORDER.size
+    }
 
     /** The profile that was read and the read result (bad or degraded). */
     data class LoadResult(
@@ -64,10 +56,8 @@ class PadProfileStore(private val file: File) {
                 val entry = JSONObject()
                     .put("name", profile.name)
                     .put("persistent", profile.persistent)
-                    .put("labels", profile.labels)
-                    .put("layoutConfirmed", profile.layoutConfirmed)
-                    .put("printCoded", profile.printCoded)
-                    .put("keyLabels", profile.keyLabels)
+                if (profile.face.isNotEmpty()) entry.put("face", JSONArray(profile.face))
+                if (profile.faceKeys.isNotEmpty()) entry.put("faceKeys", JSONArray(profile.faceKeys))
                 val calibration = profile.calibration
                 if (calibration.configured) {
                     val json = JSONObject()
@@ -139,19 +129,21 @@ class PadProfileStore(private val file: File) {
                     centerRight = center(it.optJSONObject("centerRight")),
                 )
             } ?: PadCalibration()
-            val labels = entry.optBoolean("labels", false)
             out[key] = Profile(
                 key = key,
                 name = entry.optString("name", ""),
                 persistent = entry.optBoolean("persistent", true),
-                labels = labels,
-                layoutConfirmed = entry.optBoolean("layoutConfirmed", labels),
-                printCoded = entry.optBoolean("printCoded", false),
-                keyLabels = entry.optBoolean("keyLabels", false),
+                face = ints(entry.optJSONArray("face")),
+                faceKeys = ints(entry.optJSONArray("faceKeys")),
                 calibration = calibration,
             )
         }
         return out
+    }
+
+    private fun ints(json: JSONArray?): List<Int> {
+        if (json == null) return emptyList()
+        return (0 until json.length()).map { json.optInt(it, 0) }
     }
 
     private fun center(json: JSONObject?): StickCenter? {

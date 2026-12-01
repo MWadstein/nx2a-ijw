@@ -26,10 +26,9 @@ import java.io.File
  * The center opens from the home top bar; the game process reads the same profiles (one per controller, stored in the App's own directory).
  * Temporary profiles without a persistent identity live only in the current App session and are passed to the game process with the intent when a game is launched from home.
  *
- * There is **only one layout choice** for recognizing controller buttons: by position (the four NS positions: top X, left Y, right A, bottom B)
- * or by printed label (the A/B/X/Y printed on the controller). This matches upstream's approach (a single `labels` bit there,
- * with the environment variable `DM_PAD_LABEL` still at its default); per-key remapping is gone—an unusual controller just needs the right layout,
- * or, failing that, a replacement with compatible labels.
+ * Face buttons are recognized by the four codes the four-point question taught (top, right, bottom, left), so no
+ * switch and no detection is needed: whatever a controller's firmware reports, those four presses are its answer.
+ * Per-key remapping is gone, as upstream's (#54).
  *
  * After a profile change, [onChanged] is called once: in-game, the new table must be pushed to the host (taking effect immediately without restarting the game);
  * from home, there is no host to push to, so simply save it (the game will read it the next time it starts).
@@ -71,34 +70,18 @@ class PadCenterController(
     /** Which controller the panel is viewing. */
     fun select(id: Int?) {
         selectedId = id
-        if (probing) probing = false   // After switching controllers, the recognized one is no longer this one.
     }
 
     /**
-     * How to recognize face buttons: by position (false) or by printed label (true).
+     * Save the answer the four-point question gave: the four buttons' codes, in its order (top, right, bottom, left).
      *
-     * Store the profile's `labels` bit; the host uses it to select a dictionary (`pad_default_bit` has two sets:
-     * position and printed label). Changes take effect immediately—push the new table in-game, or just save it from home.
+     * From then on a code means the position it was pressed at, whichever way the controller names its buttons.
      */
-    fun setLayout(info: GamepadScan.Info, byLabel: Boolean): Boolean {
+    fun confirmLayout(info: GamepadScan.Info, face: List<Int>, faceKeys: List<Int>): Boolean {
         val profile = profile(info)
-        if (profile.labels == byLabel && profile.layoutConfirmed) return true
-        val saved = save(profile.copy(labels = byLabel, layoutConfirmed = true))
+        if (profile.face == face && profile.faceKeys == faceKeys) return true
+        val saved = save(profile.copy(face = face, faceKeys = faceKeys))
         if (saved) PadTestInput.clearPressed()   // The target key derived from the held key changed: redraw the highlighted cell in the panel.
-        return saved
-    }
-
-    /**
-     * Save the first-play answer together with what the four points showed about the pad: how it reports its face
-     * buttons (`printCoded`) and whether its key codes carry the printed legend (`keyLabels`).
-     */
-    fun confirmLayout(info: GamepadScan.Info, byLabel: Boolean, printCoded: Boolean, keyLabels: Boolean = false): Boolean {
-        val profile = profile(info)
-        if (profile.labels == byLabel && profile.printCoded == printCoded &&
-            profile.keyLabels == keyLabels && profile.layoutConfirmed
-        ) return true
-        val saved = save(profile.copy(labels = byLabel, printCoded = printCoded, keyLabels = keyLabels, layoutConfirmed = true))
-        if (saved) PadTestInput.clearPressed()
         return saved
     }
 
@@ -127,70 +110,6 @@ class PadCenterController(
         if (restored.isNotEmpty()) profiles = profiles + restored
     }
 
-    /**
-     * **How this controller reports** face buttons: by position (false) or by printed label (true).
-     *
-     * The firmware decides: a label-reporting controller encodes "which label is printed" in its code (the one labeled X reports 307,
-     * the one labeled Y reports 308), so the same "by position/by label" table does not work for it.
-     */
-    fun setPrintCoded(info: GamepadScan.Info, printCoded: Boolean) {
-        val profile = profile(info)
-        if (profile.printCoded == printCoded) return
-        save(profile.copy(printCoded = printCoded))
-        PadTestInput.clearPressed()
-    }
-
-    /** Is the panel waiting for the player to press "the key labeled Y"? (This prompt must be displayed.) */
-    var probing by mutableStateOf(false)
-        private set
-
-    /** Detect only; the first-play prompt saves the result when the player confirms. */
-    fun detectPrintCoded(scanCode: Int, keyCode: Int): Boolean? = when {
-        scanCode == PadMapping.Scan.WEST -> true
-        scanCode == PadMapping.Scan.NORTH -> false
-        // When there is no scan code, use keyCode: the common key table names 308 BUTTON_Y.
-        scanCode == 0 && keyCode == PadMapping.Key.BUTTON_Y -> true
-        scanCode == 0 && keyCode == PadMapping.Key.BUTTON_X -> false
-        else -> null
-    }
-
-    /** Start detecting this controller's reporting mode. */
-    fun startProbe() {
-        probing = true
-        AppLog.line("pad: the probe waits for the button printed Y (selected=$selectedId)")
-    }
-
-    /** Stop detecting. */
-    fun cancelProbe() {
-        probing = false
-    }
-
-    /**
-     * Detect a key: the one pressed by the player (scan code, or keyCode if unavailable).
-     *
-     * Label-reporting controllers: the key labeled Y reports 308; position-reporting controllers: 307.
-     * Other codes are unrecognized (assume position reporting—the behavior of the vast majority of controllers).
-     *
-     * @return true: this key was consumed (it must not also be sent to the game).
-     */
-    fun probeKey(deviceId: Int, scanCode: Int, keyCode: Int): Boolean {
-        if (!probing) return false
-        AppLog.line("pad: the probe got a key: device=$deviceId scan=$scanCode key=$keyCode selected=$selectedId")
-        if (deviceId != selectedId) {
-            AppLog.line("pad: the probe ignores it (another controller)")
-            return false
-        }
-        val info = device(deviceId) ?: return false
-        val coded = detectPrintCoded(scanCode, keyCode) ?: run {
-            AppLog.line("pad: the probe does not know that key (scan=$scanCode key=$keyCode)")
-            return false
-        }
-        probing = false
-        AppLog.line("pad: the probe says ${if (coded) "by label" else "by position"} (${info.profileKey})")
-        setPrintCoded(info, coded)
-        return true
-    }
-
     /** Calibration (dead zone and trigger thresholds). */
     fun setCalibration(info: GamepadScan.Info, calibration: PadCalibration) {
         val profile = profile(info)
@@ -210,17 +129,10 @@ class PadCenterController(
     }
 
     /**
-     * Which game key this physical key (from deviceId) currently maps to: the factory mapping (based on this controller's layout and reporting mode).
-     * This is the layer drawn by the oscilloscope—when the player presses the controller button labeled A, A lights up in label mode and B lights up in position mode.
+     * Which game key this physical key (from deviceId) currently maps to: a code the question taught plays the
+     * position it was pressed at, and everything else follows the standard table.
      */
-    fun resolveTarget(
-        deviceId: Int,
-        scanCode: Int,
-        keyCode: Int,
-        labels: Boolean? = null,
-        printCoded: Boolean? = null,
-        keyLabels: Boolean? = null,
-    ): String? {
+    fun resolveTarget(deviceId: Int, scanCode: Int, keyCode: Int): String? {
         val info = device(deviceId)
         // This device is not in the list (it just reconnected and its device id changed): compute the profile key from the device itself.
         val key = info?.profileKey
@@ -228,11 +140,10 @@ class PadCenterController(
             ?: return null
         val profile = profiles[key]
         return PadMapping.resolveButton(
-            labels = labels ?: profile?.labels ?: false,
-            printCoded = printCoded ?: profile?.printCoded ?: false,
             scanCode = scanCode,
             keyCode = keyCode,
-            keyLabels = keyLabels ?: profile?.keyLabels ?: false,
+            face = profile?.face ?: emptyList(),
+            faceKeys = profile?.faceKeys ?: emptyList(),
         )
     }
 
@@ -271,8 +182,8 @@ class PadCenterController(
     }
 
     /**
-     * Forget this controller's settings: the face-button layout, how it reports and the calibration all go back to
-     * the factory ones, and the first-play layout question is asked again the next time it is connected.
+     * Forget this controller's settings: the four face-button codes and the calibration go back to the factory ones,
+     * and the first-play question is asked again the next time it is connected.
      */
     fun forget(info: GamepadScan.Info): Boolean {
         val key = info.profileKey

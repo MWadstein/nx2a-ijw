@@ -25,8 +25,7 @@ class PadProfileStoreTest {
                 "device:abc" to PadProfileStore.Profile(
                     key = "device:abc",
                     name = "Xbox Controller",
-                    labels = true,
-                    printCoded = true,
+                    face = listOf(307, 304, 305, 308),
                     calibration = PadCalibration(deadzone = 0.2f, trigger = 0.6f),
                 ),
             )
@@ -35,9 +34,8 @@ class PadProfileStoreTest {
             val profile = loaded["device:abc"]
             assertNotNull(profile)
             assertEquals("Xbox Controller", profile!!.name)
-            assertTrue(profile.labels)
             assertTrue(profile.layoutConfirmed)
-            assertTrue(profile.printCoded)
+            assertEquals(listOf(307, 304, 305, 308), profile.face)
             assertEquals(0.2f, profile.calibration.deadzone, 0.0001f)
             assertEquals(0.6f, profile.calibration.trigger, 0.0001f)
         } finally {
@@ -65,25 +63,27 @@ class PadProfileStoreTest {
         val dir = Files.createTempDirectory("nx2a-pad").toFile()
         try {
             val store = store(dir)
-            store.save(mapOf("device:abc" to PadProfileStore.Profile(key = "device:abc", labels = true)))
+            store.save(mapOf("device:abc" to PadProfileStore.Profile(key = "device:abc", face = listOf(307, 304, 305, 308))))
             File(dir, PadProfileStore.FILE_NAME).writeText("broken")
             val result = store.load()
             assertTrue(result.recoveredFromCorruption)
-            assertTrue(result.profiles["device:abc"]!!.labels)
+            assertTrue(result.profiles["device:abc"]!!.layoutConfirmed)
         } finally {
             dir.deleteRecursively()
         }
     }
 
     @Test
-    fun `an explicit positional confirmation is stored`() {
+    fun `the four answers are what confirms a layout`() {
         val dir = Files.createTempDirectory("nx2a-pad").toFile()
         try {
-            val profile = PadProfileStore.Profile(key = "device:x", labels = false, layoutConfirmed = true)
+            val profile = PadProfileStore.Profile(key = "device:x", face = listOf(307, 304, 305, 308))
             store(dir).save(mapOf(profile.key to profile))
             val loaded = store(dir).load().profiles[profile.key]!!
-            assertFalse(loaded.labels)
+            assertEquals(listOf(307, 304, 305, 308), loaded.face)
             assertTrue(loaded.layoutConfirmed)
+            // three answers are not a layout: the question is asked again
+            assertFalse(PadProfileStore.Profile(key = "device:y", face = listOf(307, 304, 305)).layoutConfirmed)
         } finally {
             dir.deleteRecursively()
         }
@@ -102,7 +102,7 @@ class PadProfileStoreTest {
         try {
             val file = File(dir, PadProfileStore.FILE_NAME)
             assertTrue(file.mkdirs())   // a directory where the JSON file belongs makes writeText fail
-            val profiles = mapOf("device:x" to PadProfileStore.Profile(key = "device:x", labels = true))
+            val profiles = mapOf("device:x" to PadProfileStore.Profile(key = "device:x", face = listOf(307, 304, 305, 308)))
             assertFalse(store(dir).save(profiles))
         } finally {
             dir.deleteRecursively()
@@ -120,9 +120,8 @@ class PadProfileStoreTest {
                 "disabled":["scan:314"]}}}"""
             val profiles = store.decode(raw)
             val profile = profiles["device:x"]!!
-            assertTrue(profile.labels)
-            assertTrue(profile.layoutConfirmed)   // An old profile chose by-label, treated as already confirmed
-            assertFalse(profile.printCoded)   // An old profile has no such bit: positional reporting (which is what the vast majority of pads do)
+            assertFalse(profile.layoutConfirmed)   // It never answered the four-point question, so the question is asked once
+            assertTrue(profile.face.isEmpty())
             assertEquals("", profile.name)   // No name in the profile means empty
         } finally {
             dir.deleteRecursively()
@@ -130,23 +129,33 @@ class PadProfileStoreTest {
     }
 
     @Test
-    fun `the legend key codes come back`() {
+    fun `the four answers come back`() {
         val dir = Files.createTempDirectory("nx2a-pad").toFile()
         try {
             val store = store(dir)
-            store.save(mapOf("device:abc" to PadProfileStore.Profile(key = "device:abc", keyLabels = true)))
-            assertTrue(store.load().profiles.getValue("device:abc").keyLabels)
+            store.save(mapOf("device:abc" to PadProfileStore.Profile(
+                key = "device:abc",
+                face = listOf(307, 304, 305, 308),
+                faceKeys = listOf(99, 96, 97, 100),
+            )))
+            val profile = store.load().profiles.getValue("device:abc")
+            assertEquals(listOf(307, 304, 305, 308), profile.face)
+            assertEquals(listOf(99, 96, 97, 100), profile.faceKeys)
+            assertTrue(profile.layoutConfirmed)
         } finally {
             dir.deleteRecursively()
         }
     }
 
     @Test
-    fun `a profile written before the legend key codes still reads`() {
+    fun `a profile written before the answers still reads`() {
         val dir = Files.createTempDirectory("nx2a-pad").toFile()
         try {
+            // An old file (labels/printCoded/keyLabels) answers nothing: the question is asked again.
             val old = """{"schemaVersion":1,"pads":{"device:abc":{"name":"Pad","persistent":true,"labels":false,"layoutConfirmed":true,"printCoded":false}}}"""
-            assertFalse(store(dir).decode(old).getValue("device:abc").keyLabels)
+            val profile = store(dir).decode(old).getValue("device:abc")
+            assertFalse(profile.layoutConfirmed)
+            assertTrue(profile.face.isEmpty())
         } finally {
             dir.deleteRecursively()
         }
@@ -181,7 +190,7 @@ class PadProfileStoreTest {
     fun `a calibration written before the sticks were separate still reads`() {
         val dir = Files.createTempDirectory("nx2a-pad").toFile()
         try {
-            val old = """{"schemaVersion":1,"pads":{"device:abc":{"name":"Pad","persistent":true,"labels":false,"layoutConfirmed":true,"printCoded":false,"calibration":{"deadzone":0.2,"trigger":0.6}}}}"""
+            val old = """{"schemaVersion":1,"pads":{"device:abc":{"name":"Pad","persistent":true,"calibration":{"deadzone":0.2,"trigger":0.6}}}}"""
             val calibration = store(dir).decode(old).getValue("device:abc").calibration
             assertEquals(0.2f, calibration.deadzone, 0.0001f)
             assertEquals(0.2f, calibration.deadzoneRight, 0.0001f)   // the right stick shares the left one's

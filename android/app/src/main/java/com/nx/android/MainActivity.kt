@@ -179,10 +179,9 @@ class MainActivity : ComponentActivity() {
     private var pendingLaunch by mutableStateOf<PendingLaunch?>(null)
     private var layoutPromptDevice by mutableStateOf<GamepadScan.Info?>(null)
     private var layoutPromptStep by mutableStateOf(0)
-    private var layoutPromptPrintCoded by mutableStateOf<Boolean?>(null)
-
-    /** Whether this hand's key codes carry the printed legend (a Nintendo pad); null until the right-hand point shows it. */
-    private var layoutPromptKeyLabels by mutableStateOf<Boolean?>(null)
+    /** The four codes the question has been given, in its order (top, right, bottom, left); 0 until that point is pressed. */
+    private var layoutPromptScans = IntArray(4)
+    private var layoutPromptKeys = IntArray(4)
     private var layoutPromptHoldAction: PadLayoutHold? = null
     private var layoutPromptHoldJob: Job? = null
     private var layoutPromptDismissDeviceId = -1
@@ -543,8 +542,8 @@ class MainActivity : ComponentActivity() {
     private fun showLayoutPrompt(device: GamepadScan.Info) {
         layoutPromptDevice = device
         layoutPromptStep = 0
-        layoutPromptPrintCoded = null
-        layoutPromptKeyLabels = null
+        layoutPromptScans = IntArray(4)
+        layoutPromptKeys = IntArray(4)
         cancelLayoutPromptHold()
         padController.select(device.id)
         PadTestInput.clearPressed()
@@ -599,15 +598,10 @@ class MainActivity : ComponentActivity() {
 
     private fun confirmPadLayout(device: GamepadScan.Info) {
         if (layoutPromptStep != LAYOUT_PROMPT_STEPS.size) return
-        val printCoded = layoutPromptPrintCoded ?: return
-        // This setup teaches the Switch positions: top/right/bottom/left = X/A/B/Y.
-        if (!padController.confirmLayout(
-                device,
-                byLabel = false,
-                printCoded = printCoded,
-                keyLabels = layoutPromptKeyLabels ?: false,
-            )
-        ) {
+        // The four presses are the answer: the code each position sent, in the question's order.
+        val face = LAYOUT_PROMPT_STEPS.map { layoutPromptScans[PadMapping.Face.ORDER.indexOf(it)] }
+        val faceKeys = LAYOUT_PROMPT_STEPS.map { layoutPromptKeys[PadMapping.Face.ORDER.indexOf(it)] }
+        if (!padController.confirmLayout(device, face, faceKeys)) {
             toast(locale.str(R.string.pad_layout_save_failed))
             cancelLayoutPromptHold()
             return
@@ -634,8 +628,8 @@ class MainActivity : ComponentActivity() {
         cancelLayoutPromptHold()
         layoutPromptDevice = null
         layoutPromptStep = 0
-        layoutPromptPrintCoded = null
-        layoutPromptKeyLabels = null
+        layoutPromptScans = IntArray(4)
+        layoutPromptKeys = IntArray(4)
         PadTestInput.stop()
         // Asked from the centre, answered: back to the centre, where the new answer is already shown.
         if (layoutPromptFromCenter) {
@@ -795,38 +789,19 @@ class MainActivity : ComponentActivity() {
             ) {
                 if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) {
                     AppLog.line(
-                        "pad: first-play input device=${e.deviceId} scan=${e.scanCode} key=${e.keyCode} " +
-                            "step=$layoutPromptStep coded=$layoutPromptPrintCoded",
+                        "pad: first-play input device=${e.deviceId} scan=${e.scanCode} key=${e.keyCode} step=$layoutPromptStep",
                     )
                     if (layoutPromptStep < LAYOUT_PROMPT_STEPS.size) {
-                        val expected = LAYOUT_PROMPT_STEPS[layoutPromptStep]
-                        val coded = layoutPromptPrintCoded
                         when {
-                            coded == null && matchesPromptFace(e, PadMapping.Face.TOP, printCoded = false) -> {
-                                layoutPromptPrintCoded = false
-                                advanceLayoutPromptStep(e)
-                            }
-                            coded == null && matchesPromptFace(e, PadMapping.Face.TOP, printCoded = true) -> {
-                                layoutPromptPrintCoded = true
-                                advanceLayoutPromptStep(e)
-                            }
-                            // The right-hand point is also where the pad shows how its codes are named, so it is accepted
-                            // under either naming and the naming is decided by the key: 96 (BUTTON_A) is the button printed
-                            // A — a legend pad, whose scans follow the letters — and 97 the generic name of the right button.
-                            coded != null && expected == PadMapping.Face.RIGHT && layoutPromptKeyLabels == null &&
-                                (matchesPromptFace(e, PadMapping.Face.RIGHT, coded, keyLabels = false) ||
-                                    matchesPromptFace(e, PadMapping.Face.RIGHT, coded, keyLabels = true)) -> {
-                                layoutPromptKeyLabels = e.keyCode == PadMapping.Key.BUTTON_A
+                            // The point's press: any of the four, recorded as this controller sends it. A code the pass
+                            // already gave is not a new answer — holding it cancels the question.
+                            isPromptFacePress(e) && !promptTaught(e) -> {
+                                layoutPromptScans[layoutPromptStep] = e.scanCode
+                                layoutPromptKeys[layoutPromptStep] = e.keyCode
                                 cancelLayoutPromptHold()
                                 advanceLayoutPromptStep(e)
                             }
-                            coded != null &&
-                                matchesPromptFace(e, expected, coded, layoutPromptKeyLabels ?: false) -> {
-                                cancelLayoutPromptHold()
-                                advanceLayoutPromptStep(e)
-                            }
-                            layoutPromptHoldAction == null &&
-                                matchesHeldFace(e, PadMapping.Face.BOTTOM) ->
+                            layoutPromptHoldAction == null && isPromptFacePress(e) && promptTaught(e) ->
                                 beginLayoutPromptHold(PadLayoutHold.CANCEL, e)
                         }
                     } else {
@@ -847,13 +822,12 @@ class MainActivity : ComponentActivity() {
                     (layoutPromptDismissScanCode == 0 || e.scanCode == layoutPromptDismissScanCode)
                 ) return true
                 PadTestInput.onKey(e) { _, scan, key ->
-                    padController.resolveTarget(
-                        prompt.id,
+                    // Before the answer is saved, the preview reads the codes this pass has already given.
+                    PadMapping.resolveButton(
                         scan,
                         key,
-                        labels = false,
-                        printCoded = layoutPromptPrintCoded ?: false,
-                        keyLabels = layoutPromptKeyLabels ?: false,
+                        face = LAYOUT_PROMPT_STEPS.map { layoutPromptScans[PadMapping.Face.ORDER.indexOf(it)] },
+                        faceKeys = LAYOUT_PROMPT_STEPS.map { layoutPromptKeys[PadMapping.Face.ORDER.indexOf(it)] },
                     )
                 }
             }
@@ -865,11 +839,6 @@ class MainActivity : ComponentActivity() {
         // Back from the navigation bar or gestures is not from a controller device: it continues as usual (BackHandler closes the center).
         if (padCenterOpen && isGamepad(e.deviceId)) {
             if (GamepadScan.devices.value.none { it.id == e.deviceId }) GamepadScan.refreshNow(this)
-            // While learning the reporting mode, this is a "measurement," not a button press: do not send it to the oscilloscope.
-            if (padController.probing) {
-                AppLog.line("pad: a key while the probe waits: device=${e.deviceId} scan=${e.scanCode} key=${e.keyCode}")
-            }
-            if (padController.probeKey(e.deviceId, e.scanCode, e.keyCode)) return true
             PadTestInput.onKey(e) { deviceId, scan, key -> padController.resolveTarget(deviceId, scan, key) }
             return true
         }
@@ -932,28 +901,32 @@ class MainActivity : ComponentActivity() {
         return null
     }
 
-    /**
-     * A face button by its **position** for the prompt's own holds, with this hand's key names: a legend pad calls
-     * the right-hand button `BUTTON_A`, so the generic name would miss it.
-     */
-    private fun matchesHeldFace(event: KeyEvent, position: Int): Boolean {
-        val keyLabels = layoutPromptKeyLabels ?: false
-        return event.scanCode == PadMapping.Face.scanCodeForPosition(position, printCoded = false, keyLabels) ||
-            (event.scanCode == 0 &&
-                event.keyCode == PadMapping.Face.keyCodeForPosition(position, keyLabels))
+    /** The code a point of the question sent, as this pass recorded it (0 until it is pressed). */
+    private fun promptCode(position: Int, key: Boolean): Int {
+        val i = PadMapping.Face.ORDER.indexOf(position)
+        if (i < 0) return 0
+        return if (key) layoutPromptKeys[i] else layoutPromptScans[i]
     }
 
-    /** The scan code for a physical face position under the controller's report convention. */
-    private fun matchesPromptFace(
-        event: KeyEvent,
-        position: Int,
-        printCoded: Boolean,
-        keyLabels: Boolean = false,
-    ): Boolean {
-        val scan = PadMapping.Face.scanCodeForPosition(position, printCoded, keyLabels)
-        return event.scanCode == scan ||
-            (event.scanCode == 0 &&
-                event.keyCode == PadMapping.Face.keyCodeForPosition(position, keyLabels))
+    /** Whether this press is one of the four face buttons (the only presses the question takes as an answer). */
+    private fun isPromptFacePress(event: KeyEvent): Boolean =
+        PadMapping.Face.isFace(event.scanCode) || PadMapping.Face.isFaceKey(event.keyCode)
+
+    /** Whether an earlier point already took this code (the four answers must be four different buttons). */
+    private fun promptTaught(event: KeyEvent): Boolean =
+        (0 until layoutPromptStep).any { i ->
+            if (layoutPromptScans[i] != 0) layoutPromptScans[i] == event.scanCode
+            else layoutPromptKeys[i] == event.keyCode
+        }
+
+    /**
+     * A face button by its **position** for the question's holds: the code this pass gave for that point (the
+     * right-hand button plays, the bottom one cancels).
+     */
+    private fun matchesHeldFace(event: KeyEvent, position: Int): Boolean {
+        val scan = promptCode(position, key = false)
+        val key = promptCode(position, key = true)
+        return (scan != 0 && event.scanCode == scan) || (scan == 0 && key != 0 && event.keyCode == key)
     }
 
     /** Is this device virtual? (All keys injected by `adb shell input` count.) */

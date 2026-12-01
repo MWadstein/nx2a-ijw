@@ -39,8 +39,11 @@ flashes ZL/ZR at the first touch, and the threshold alone owns the press (the ap
 Installed runtimes need rebuilding for the game to behave like the preview.
 16: the pad table's dev line carries keylabels (a pad whose key codes follow its printed legend): the app sends it, so a
 pack's runtime has to be rebuilt for the host to read the letters the player sees instead of the generic key names.
+17: the pad table's dev line carries face/facekey (the four face buttons' codes as the four-point question learned them)
+instead of labels/coded/keylabels: a runtime built for 16 ignores the new line and maps the face buttons by position,
+which inverts two of them on a pad that reports its printed letters. Installed runtimes need rebuilding.
 """
-PLAYER_API_REVISION = 16
+PLAYER_API_REVISION = 17
 
 # The game profiles the player imports (a package of nxnative/dm/games/<title ID>/ folders) into their own folder: what the package was cut from.
 # PROFILES_REVISION orders the profiles a package holds: it is bumped whenever they change, a sync of upstream's profiles and a fix made here

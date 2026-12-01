@@ -14,63 +14,54 @@ class PadSpecTest {
         val text = PadSpec.build(listOf(
             PadSpec.Device(
                 deviceId = 3,
-                labels = true,
+                face = listOf(307, 304, 305, 308),
                 player = 1,
                 calibration = PadCalibration(deadzone = 0.15f, trigger = 0.55f),
             ),
-            PadSpec.Device(deviceId = 7, labels = false),
+            PadSpec.Device(deviceId = 7),
         ))
         val lines = text.trim().lines()
         assertEquals("v1", lines[0])
-        assertEquals("dev 3 labels=1 coded=0 player=1 dz=0.15 tr=0.55", lines[1])
-        assertTrue(lines.contains("dev 7 labels=0 coded=0 player=0 dz=0 tr=0"))
+        assertEquals("dev 3 face=307,304,305,308 player=1 dz=0.15 tr=0.55", lines[1])
+        assertTrue(lines.contains("dev 7 player=0 dz=0 tr=0"))
     }
 
     @Test
     fun `the table carries only the layout, the player and the calibration`() {
         val text = PadSpec.build(listOf(
-            PadSpec.Device(deviceId = 1, labels = false),
+            PadSpec.Device(deviceId = 1),
         ))
         assertTrue(!text.contains("bind"))
         assertTrue(!text.contains("unbind"))
-        assertEquals("dev 1 labels=0 coded=0 player=0 dz=0 tr=0", text.trim().lines()[1])
+        assertEquals("dev 1 player=0 dz=0 tr=0", text.trim().lines()[1])
     }
 
     @Test
-    fun `the reporting kind rides in the dev line`() {
-        // Gamepads that report printed labels: the host uses a different face-button table (the code names are the printed labels).
+    fun `the four answers ride in the dev line`() {
+        // The four buttons' codes, in the question's order (top, right, bottom, left). A pad that sends no scan code
+        // carries its key codes instead.
         val text = PadSpec.build(listOf(
-            PadSpec.Device(deviceId = 5, labels = true, printCoded = true),
-            PadSpec.Device(deviceId = 6, labels = false),
+            PadSpec.Device(deviceId = 5, face = listOf(307, 304, 305, 308)),
+            PadSpec.Device(deviceId = 6, faceKeys = listOf(99, 96, 97, 100)),
+            PadSpec.Device(deviceId = 7),
         ))
         val lines = text.trim().lines()
-        assertEquals("dev 5 labels=1 coded=1 player=0 dz=0 tr=0", lines[1])
-        assertEquals("dev 6 labels=0 coded=0 player=0 dz=0 tr=0", lines[2])
-    }
-
-    @Test
-    fun `the legend key codes ride in the dev line`() {
-        // A pad whose key codes carry its printed legend: the host reads the code names as the letters themselves.
-        val text = PadSpec.build(listOf(
-            PadSpec.Device(deviceId = 6, labels = false, keyLabels = true),
-            PadSpec.Device(deviceId = 7, labels = true),
-        ))
-        val lines = text.trim().lines()
-        assertEquals("dev 6 labels=0 coded=0 keylabels=1 player=0 dz=0 tr=0", lines[1])
-        assertEquals("dev 7 labels=1 coded=0 player=0 dz=0 tr=0", lines[2])
+        assertEquals("dev 5 face=307,304,305,308 player=0 dz=0 tr=0", lines[1])
+        assertEquals("dev 6 facekey=99,96,97,100 player=0 dz=0 tr=0", lines[2])
+        assertEquals("dev 7 player=0 dz=0 tr=0", lines[3])
     }
 
     @Test
     fun `the axis roles ride in the dev line`() {
         val text = PadSpec.build(listOf(
-            PadSpec.Device(deviceId = 2, labels = false, zTrig = true, rxStick = true),
-            PadSpec.Device(deviceId = 3, labels = false, zTrig = true),
-            PadSpec.Device(deviceId = 4, labels = false),
+            PadSpec.Device(deviceId = 2, zTrig = true, rxStick = true),
+            PadSpec.Device(deviceId = 3, zTrig = true),
+            PadSpec.Device(deviceId = 4),
         ))
         val lines = text.trim().lines()
-        assertEquals("dev 2 labels=0 coded=0 player=0 dz=0 tr=0 ztrig=1 rxstick=1", lines[1])
-        assertEquals("dev 3 labels=0 coded=0 player=0 dz=0 tr=0 ztrig=1", lines[2])
-        assertEquals("dev 4 labels=0 coded=0 player=0 dz=0 tr=0", lines[3])   // No glyphs means no new keys: byte-for-byte identical to the old table.
+        assertEquals("dev 2 player=0 dz=0 tr=0 ztrig=1 rxstick=1", lines[1])
+        assertEquals("dev 3 player=0 dz=0 tr=0 ztrig=1", lines[2])
+        assertEquals("dev 4 player=0 dz=0 tr=0", lines[3])   // No answers means no new keys: a controller the question has not taught keeps the standard table.
     }
 
     @Test
@@ -78,7 +69,6 @@ class PadSpecTest {
         val text = PadSpec.build(listOf(
             PadSpec.Device(
                 deviceId = 8,
-                labels = false,
                 calibration = PadCalibration(
                     deadzone = 0.1f,
                     deadzoneRight = 0.3f,
@@ -86,16 +76,16 @@ class PadSpecTest {
                     centerRight = StickCenter(0f, 0.05f),
                 ),
             ),
-            PadSpec.Device(deviceId = 9, labels = false, calibration = PadCalibration(deadzone = 0.1f)),
+            PadSpec.Device(deviceId = 9, calibration = PadCalibration(deadzone = 0.1f)),
         ))
         val lines = text.trim().lines()
-        assertEquals("dev 8 labels=0 coded=0 player=0 dz=0.1 dzr=0.3 cl=0.04,-0.02 cr=0,0.05 tr=0", lines[1])
+        assertEquals("dev 8 player=0 dz=0.1 dzr=0.3 cl=0.04,-0.02 cr=0,0.05 tr=0", lines[1])
         // Nothing set: no new keys — the right stick shares the left dead zone and neither rests off the middle.
-        assertEquals("dev 9 labels=0 coded=0 player=0 dz=0.1 tr=0", lines[2])
+        assertEquals("dev 9 player=0 dz=0.1 tr=0", lines[2])
         // The two zones are independent, so the right one may be smaller than the left.
         val smaller = PadSpec.build(listOf(
-            PadSpec.Device(deviceId = 10, labels = false, calibration = PadCalibration(deadzone = 0.3f, deadzoneRight = 0.05f)),
+            PadSpec.Device(deviceId = 10, calibration = PadCalibration(deadzone = 0.3f, deadzoneRight = 0.05f)),
         ))
-        assertEquals("dev 10 labels=0 coded=0 player=0 dz=0.3 dzr=0.05 tr=0", smaller.trim().lines()[1])
+        assertEquals("dev 10 player=0 dz=0.3 dzr=0.05 tr=0", smaller.trim().lines()[1])
     }
 }

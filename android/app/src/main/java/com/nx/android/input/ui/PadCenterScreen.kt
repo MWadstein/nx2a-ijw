@@ -3,10 +3,10 @@ package com.nx.android.input.ui
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -198,7 +198,7 @@ private fun ColumnScope.PhysicalControllerPage(
         return
     }
 
-    // The face diamond keeps its physical places, redraws the chosen labels and lights the game's target.
+    // The face diamond keeps its physical places and lights the key the game received.
     Row(Modifier.weight(1f).fillMaxWidth(), verticalAlignment = Alignment.Top) {
         // Left: the pad list, with "Remap" below
         Column(
@@ -299,18 +299,6 @@ private fun ColumnScope.PhysicalControllerPage(
                     color = NxPalette.Unbuilt,
                 )
             }
-            if (selected != null) {
-                Spacer(Modifier.height(16.dp))
-                LayoutChoice(
-                    byLabel = controller.profile(selected).labels,
-                    onChange = { byLabel ->
-                        if (!controller.setLayout(selected, byLabel)) {
-                            Toast.makeText(context, R.string.pad_layout_save_failed, Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                )
-                Spacer(Modifier.height(12.dp))
-            }
             Spacer(Modifier.height(16.dp))
             // Keep the layout preview directly below its choice; lower diagnostics can scroll.
             // The readout panel is in fixed dp (buttons, diamond, stick dial): if a narrow screen cannot fit it, scale the whole block down —
@@ -328,19 +316,9 @@ private fun ColumnScope.PhysicalControllerPage(
                     ControllerDiagram(
                         state, compact,
                         fitScale(available, diagramWidth(compact)),
-                        selected?.let { controller.profile(it).labels } ?: false,
                         selected?.let { controller.calibrationOf(it) } ?: PadCalibration(),
                     )
                 }
-            }
-            if (selected != null) {
-                Spacer(Modifier.height(24.dp))
-                ReportChoice(
-                    printCoded = controller.profile(selected).printCoded,
-                    probing = controller.probing,
-                    onDetect = { controller.startProbe() },
-                    onCancel = { controller.cancelProbe() },
-                )
             }
             Spacer(Modifier.height(20.dp))
             Text(
@@ -444,101 +422,6 @@ private fun ColumnScope.PhysicalControllerPage(
     }
 }
 
-/**
- * How face buttons are recognised: by position (the NS's four positions: X top, Y left, A right, B bottom) or by label (the A/B/X/Y printed on the pad).
- *
- * Same model as upstream (there it is one `labels` bit, with the environment variable `DM_PAD_LABEL` as the default); here it is stored per pad.
- * Once chosen, the readout panel immediately shows the new layout: the player presses a button and knows whether it is right.
- */
-@Composable
-internal fun LayoutChoice(byLabel: Boolean, onChange: (Boolean) -> Unit) {
-    Column(Modifier.fillMaxWidth()) {
-        Text(
-            stringResource(R.string.pad_layout_title),
-            style = MaterialTheme.typography.labelLarge,
-            color = Color(0xFFA9A9B2),
-        )
-        Spacer(Modifier.height(6.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            LayoutOption(stringResource(R.string.pad_layout_position), !byLabel) { onChange(false) }
-            LayoutOption(stringResource(R.string.pad_layout_label), byLabel) { onChange(true) }
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            stringResource(R.string.pad_layout_hint),
-            style = MaterialTheme.typography.bodySmall,
-            color = NxPalette.Unbuilt,
-        )
-    }
-}
-
-/** One layout option (the selected one is lit). */
-@Composable
-private fun LayoutOption(label: String, selected: Boolean, onClick: () -> Unit) {
-    Box(
-        Modifier.clip(RoundedCornerShape(6.dp))
-            .background(if (selected) NxPalette.Brand.copy(alpha = 0.18f) else NxPalette.Surface)
-            .clickable { onClick() }
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-    ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (selected) NxPalette.Brand else Color(0xFFA9A9B2),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-/**
- * How this hand reports: by position (the vast majority of pads) or by label (the firmware encodes the label in the code).
- *
- * The way to tell is to press "the button printed Y": a position-reporting pad reports 307, a label-reporting one 308.
- * Getting it wrong is fine — the diamond lights up the key the game received, so it is visible at a glance.
- */
-@Composable
-private fun ReportChoice(
-    printCoded: Boolean,
-    probing: Boolean,
-    onDetect: () -> Unit,
-    onCancel: () -> Unit,
-) {
-    Column(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                stringResource(R.string.pad_report_title),
-                style = MaterialTheme.typography.labelLarge,
-                color = Color(0xFFA9A9B2),
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                stringResource(if (printCoded) R.string.pad_report_label else R.string.pad_report_position),
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color(0xFFA9A9B2),
-            )
-            if (probing) {
-                Spacer(Modifier.width(4.dp))
-                TextButton(onClick = onCancel) {
-                    Text(stringResource(R.string.common_cancel))
-                }
-            } else {
-                Spacer(Modifier.width(4.dp))
-                TextButton(onClick = onDetect) {
-                    Text(stringResource(R.string.pad_report_detect))
-                }
-            }
-        }
-        if (probing) {
-            Text(
-                stringResource(R.string.pad_report_hint),
-                style = MaterialTheme.typography.bodySmall,
-                color = NxPalette.Building,
-            )
-        }
-    }
-}
-
 /** The fixed-size things in the readout panel: one button, one diamond, one stick dial. */
 private val BUTTON_SIZE = 38.dp
 private val BUTTON_PAD = 2.dp
@@ -610,14 +493,13 @@ internal fun ControllerDiagram(
     state: PadTestState?,
     compact: Boolean,
     scale: Float,
-    labels: Boolean,
     calibration: PadCalibration = PadCalibration(),
 ) {
     if (compact) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy((20 * scale).dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                 Dpad(state?.pressed.orEmpty(), scale)
-                FaceButtons(state?.pressed.orEmpty(), scale, labels)
+                FaceButtons(state?.pressed.orEmpty(), scale)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                 StickIndicator("L", state?.leftX ?: 0f, state?.leftY ?: 0f, scale,
@@ -637,7 +519,7 @@ internal fun ControllerDiagram(
                 calibration, false, state?.rawLeftX ?: 0f, state?.rawLeftY ?: 0f)
             StickIndicator("R", state?.rightX ?: 0f, state?.rightY ?: 0f, scale,
                 calibration, true, state?.rawRightX ?: 0f, state?.rawRightY ?: 0f)
-            FaceButtons(state?.pressed.orEmpty(), scale, labels)
+            FaceButtons(state?.pressed.orEmpty(), scale)
         }
     }
 }
@@ -656,28 +538,27 @@ private fun Dpad(pressed: Set<String>, scale: Float) {
 }
 
 /**
- * The physical face diamond, relabelled for the chosen layout.
+ * The physical face diamond: Switch X/Y/A/B, the layout every game speaks.
  *
- * Position is Switch X/Y/A/B; label is Xbox Y/X/B/A. The lit cell is the target the game received, so the labels
- * and highlight change together instead of showing a Nintendo diamond beside an Xbox choice.
+ * The lit cell is the target the game received, so a controller whose codes are unusual still shows the truth.
  */
 @Composable
-internal fun FaceButtons(pressed: Set<String>, scale: Float, labels: Boolean) {
+internal fun FaceButtons(pressed: Set<String>, scale: Float) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        FaceButton(PadMapping.Face.TOP, pressed, scale, labels)
+        FaceButton(PadMapping.Face.TOP, pressed, scale)
         Row {
-            FaceButton(PadMapping.Face.LEFT, pressed, scale, labels)
+            FaceButton(PadMapping.Face.LEFT, pressed, scale)
             Spacer(Modifier.width(DIAMOND_GAP * scale))
-            FaceButton(PadMapping.Face.RIGHT, pressed, scale, labels)
+            FaceButton(PadMapping.Face.RIGHT, pressed, scale)
         }
-        FaceButton(PadMapping.Face.BOTTOM, pressed, scale, labels)
+        FaceButton(PadMapping.Face.BOTTOM, pressed, scale)
     }
 }
 
 /** One face cell: the physical key's chosen label, lit when the game receives its target. */
 @Composable
-private fun FaceButton(position: Int, pressed: Set<String>, scale: Float, labels: Boolean) {
-    val target = PadMapping.Face.labelForPosition(position, labels)
+private fun FaceButton(position: Int, pressed: Set<String>, scale: Float) {
+    val target = PadMapping.Face.targetForPosition(position)
     TestButton(target?.uppercase().orEmpty(), target != null && target in pressed, scale)
 }
 
@@ -688,6 +569,7 @@ internal fun TestButton(
     scale: Float,
     description: String? = null,
     idleColor: Color = NxPalette.Surface,
+    ring: Dp = 0.dp,
 ) {
     val state = stringResource(
         if (pressed) R.string.pad_center_pressed else R.string.pad_center_released,
@@ -697,6 +579,7 @@ internal fun TestButton(
     Box(
         Modifier.padding(BUTTON_PAD * scale).size(BUTTON_SIZE * scale).clip(CircleShape)
             .background(if (pressed) NxPalette.Brand else idleColor)
+            .then(if (ring > 0.dp) Modifier.border(ring * scale, NxPalette.Brand, CircleShape) else Modifier)
             .semantics { this.contentDescription = contentDescription },
         contentAlignment = Alignment.Center,
     ) {

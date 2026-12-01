@@ -42,6 +42,9 @@ import com.nx.android.input.PadTestInput
 
 internal enum class PadLayoutHold { PLAY, CANCEL }
 
+/** The ring around the button the question asks for, at 3× the hairline it had before. */
+private val PROMPT_RING = 6.dp
+
 private val PROMPT_POSITIONS = intArrayOf(
     PadMapping.Face.TOP,
     PadMapping.Face.RIGHT,
@@ -194,6 +197,7 @@ internal fun PadLayoutPrompt(
                         completed = completed,
                         scale = scale,
                         showLabels = ready,
+                        expected = if (ready) 0 else PROMPT_POSITIONS[step.coerceAtMost(PROMPT_POSITIONS.lastIndex)],
                     )
                 }
             }
@@ -247,15 +251,16 @@ private fun LayoutFaceButtons(
     completed: Set<Int>,
     scale: Float,
     showLabels: Boolean,
+    expected: Int,
 ) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        LayoutFaceButton(PadMapping.Face.TOP, pressed, completed, scale, showLabels)
+        LayoutFaceButton(PadMapping.Face.TOP, pressed, completed, scale, showLabels, expected)
         Row {
-            LayoutFaceButton(PadMapping.Face.LEFT, pressed, completed, scale, showLabels)
+            LayoutFaceButton(PadMapping.Face.LEFT, pressed, completed, scale, showLabels, expected)
             Spacer(Modifier.width(faceButtonSize() * scale))
-            LayoutFaceButton(PadMapping.Face.RIGHT, pressed, completed, scale, showLabels)
+            LayoutFaceButton(PadMapping.Face.RIGHT, pressed, completed, scale, showLabels, expected)
         }
-        LayoutFaceButton(PadMapping.Face.BOTTOM, pressed, completed, scale, showLabels)
+        LayoutFaceButton(PadMapping.Face.BOTTOM, pressed, completed, scale, showLabels, expected)
     }
 }
 
@@ -266,8 +271,9 @@ private fun LayoutFaceButton(
     completed: Set<Int>,
     scale: Float,
     showLabels: Boolean,
+    expected: Int,
 ) {
-    val target = PadMapping.Face.labelForPosition(position, labels = false)
+    val target = PadMapping.Face.targetForPosition(position)
     val description = stringResource(
         when (position) {
             PadMapping.Face.TOP -> R.string.pad_layout_prompt_position_top
@@ -282,5 +288,7 @@ private fun LayoutFaceButton(
         scale = scale,
         description = description,
         idleColor = NxPalette.Background,
+        // A thick ring marks the button to press, so the point is obvious without reading the line above it.
+        ring = if (position == expected) PROMPT_RING else 0.dp,
     )
 }

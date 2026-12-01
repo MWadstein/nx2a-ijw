@@ -7,10 +7,10 @@
 // host has no JSON parser):
 //
 //   v1
-//   dev 3 labels=1 coded=1 keylabels=1 dz=0.15 dzr=0.2 cl=0.02,-0.01 tr=0.55 player=1 ztrig=1 rxstick=1
+//   dev 3 face=307,304,305,308 dz=0.15 dzr=0.2 cl=0.02,-0.01 tr=0.55 player=1 ztrig=1 rxstick=1
 //   bind scan:305 a
 //   unbind scan:314
-//   dev 7 labels=0 dz=0.12 tr=0.5
+//   dev 7 dz=0.12 tr=0.5
 //
 // A source is "scan:<n>" (the physical scan code, the same button on every phone), "key:<n>" (Android's key code)
 // or "axis:<id>:<sign>" (half an analog axis: the trigger or the hat). A target is one of the game's buttons
@@ -25,22 +25,17 @@
 // two sticks' rest positions, as the app measured them (a stick that no longer returns to 0 at rest): taken off
 // every value before the dead zone, so "stick centring" is the app's capture, not a host setting.
 //
-// The default dictionary is what the game sees when the player changed nothing: the Switch's layout by position
+// The dictionary is what the game sees when the player changed nothing: the Switch's layout by position
 // (X on top, Y on the left, A on the right, B at the bottom). The position comes from the scan code, which is the
 // same on every controller; Android's key codes only say what the system calls a button, and that is not the same
 // everywhere (each vendor has its own key layout), so they are only the fallback for the buttons that carry no
-// scan code (the d-pad). With "labels" the face buttons go by their print instead (an Xbox controller's A is the
-// game's A): the print belongs to the controller, not to the game.
+// scan code (the d-pad).
 //
-// "coded" says how the controller REPORTS them: by position (the top button is 307 on every controller) or by its
-// print (the firmware puts the letter in the code: the button printed X is 307, the one printed Y is 308). The
-// second kind needs the two dictionaries swapped around: the code names are the prints there, so the top button
-// is the one printed Y.
-//
-// "keylabels" says what the controller's KEY CODES mean when they carry no scan code (the d-pad is the one with
-// none): the generic Android layout (the bottom button is BUTTON_A, the right one BUTTON_B) or the printed legend
-// (a Nintendo pad calls the button printed A BUTTON_A, and that one is on the right). The app's prompt works it out
-// at its right-hand point; with it the key codes mean what they say in both label modes.
+// "face" is the four face buttons' **codes on this controller**, in the order the app's four-point prompt asks for
+// them: top, right, bottom, left ("face=307,304,305,308"). The prompt teaches them once per controller, and they are
+// what makes any pad's diamond come out right: a controller in its Switch mode reports its printed letters, so its
+// A (on the right) arrives as 304 and its B (at the bottom) as 305, which the standard table would read the other
+// way round. "facekey" is the same four by Android key code, for a pad that sends no scan code at all.
 #ifndef DM_PAD_MAP_H
 #define DM_PAD_MAP_H
 
@@ -103,9 +98,8 @@ typedef struct { char source[PAD_MAP_SRC_MAX]; int target; } pad_map_binding;
 // One device's table: the bindings, the face buttons' flip, the calibration, the axis roles and the player it plays.
 typedef struct {
     int device;          // the Android input device id
-    int labels;          // 1: the face buttons by their label, 0: by their position
-    int coded;           // 1: the controller reports its face buttons by their print (the code names are the prints)
-    int keylabels;       // 1: its key codes carry the printed legend (BUTTON_A is the button printed A, on the right)
+    int face[4];         // the four face buttons' codes as the four-point prompt saw them, in its order: top, right, bottom, left (0: not taught)
+    int facekey[4];      // the same four buttons' key codes, for a pad that sends no scan code
     int player;          // 0: player 1, 1..7: players 2..8, -1: set aside (the controller does nothing)
     float deadzone;      // the left stick's; < 0: the default
     float deadzone_right; // the right stick's; < 0: the left stick's
@@ -142,29 +136,23 @@ static inline int pad_log_keys(void) {
     return on;
 }
 
-// The default dictionary: the Switch's layout by position (X on top, Y on the left, A on the right, B at the bottom).
-// The game speaks Switch positions; what the controller prints on its buttons is only a sticker.
+// The game's button for each of the four physical positions, in the prompt's order (top, right, bottom, left): the Switch diamond.
+// X on top, A on the right, B at the bottom, Y on the left.
+static const uint64_t pad_face_target[4] = { DM_BTN_X, DM_BTN_A, DM_BTN_B, DM_BTN_Y };
+
+// The default dictionary: the Switch's layout by position. A controller's own four codes come first (the four-point prompt
+// taught them: a pad in its Switch mode reports its printed letters, so its A arrives as 304 and its B as 305), and a
+// controller the table does not know falls back to the standard Linux mapping.
 //
-// A **legend pad** (keylabels: a controller in its Switch mode) reports its printed letters in both the scan code and the
-// key code: the button printed A sits at the right and is reported as SOUTH, the printed B at the bottom as EAST. Its scan
-// codes therefore read as the letters themselves, and its BOTTOM is the EAST code.
-static inline uint64_t pad_default_bit(int scan, int key, int labels, int coded, int keylabels) {
-    if (scan > 0) {   // by position: the scan code says where the button IS (the same on every controller)
-        if (keylabels) {
-            switch (scan) {
-            case PAD_SCAN_SOUTH: return DM_BTN_A;
-            case PAD_SCAN_EAST: return DM_BTN_B;
-            case PAD_SCAN_NORTH: return DM_BTN_X;
-            case PAD_SCAN_WEST: return DM_BTN_Y;
-            default: break;
-            }
-        }
+// The game speaks Switch positions; what the controller prints on its buttons is only a sticker.
+static inline uint64_t pad_default_bit(int scan, int key, const int *face, const int *facekey) {
+    if (scan > 0) {
+        for (int i = 0; i < 4; i++) if (face && face[i] && face[i] == scan) return pad_face_target[i];
         switch (scan) {
-        case PAD_SCAN_SOUTH: return labels ? DM_BTN_A : DM_BTN_B;
-        case PAD_SCAN_EAST: return labels ? DM_BTN_B : DM_BTN_A;
-        // The top and the left: which one carries X depends on how the controller reports them (see "coded").
-        case PAD_SCAN_NORTH: return coded ? (labels ? DM_BTN_X : DM_BTN_Y) : (labels ? DM_BTN_Y : DM_BTN_X);
-        case PAD_SCAN_WEST:  return coded ? (labels ? DM_BTN_Y : DM_BTN_X) : (labels ? DM_BTN_X : DM_BTN_Y);
+        case PAD_SCAN_SOUTH: return DM_BTN_B;
+        case PAD_SCAN_EAST: return DM_BTN_A;
+        case PAD_SCAN_NORTH: return DM_BTN_X;
+        case PAD_SCAN_WEST: return DM_BTN_Y;
         case PAD_SCAN_L1: return DM_BTN_L; case PAD_SCAN_R1: return DM_BTN_R;
         case PAD_SCAN_L2: return DM_BTN_ZL; case PAD_SCAN_R2: return DM_BTN_ZR;
         case PAD_SCAN_L3: return DM_BTN_LS; case PAD_SCAN_R3: return DM_BTN_RS;
@@ -172,22 +160,13 @@ static inline uint64_t pad_default_bit(int scan, int key, int labels, int coded,
         default: break;
         }
     }
-    // No scan code (the d-pad is the one that has none): the key code's name it is. A legend pad's names are the
-    // printed letters, so they are the game keys as they stand (the right-hand button is A in both label modes).
-    if (keylabels) {
-        switch (key) {
-        case PAD_KEY_BUTTON_A: return DM_BTN_A;
-        case PAD_KEY_BUTTON_B: return DM_BTN_B;
-        case PAD_KEY_BUTTON_X: return DM_BTN_X;
-        case PAD_KEY_BUTTON_Y: return DM_BTN_Y;
-        default: break;
-        }
-    }
+    // No scan code (the d-pad is the one that has none): the key code's name it is.
+    for (int i = 0; i < 4; i++) if (facekey && facekey[i] && facekey[i] == key) return pad_face_target[i];
     switch (key) {
-    case PAD_KEY_BUTTON_A: return labels ? DM_BTN_A : DM_BTN_B;
-    case PAD_KEY_BUTTON_B: return labels ? DM_BTN_B : DM_BTN_A;
-    case PAD_KEY_BUTTON_X: return coded ? (labels ? DM_BTN_X : DM_BTN_Y) : (labels ? DM_BTN_Y : DM_BTN_X);
-    case PAD_KEY_BUTTON_Y: return coded ? (labels ? DM_BTN_Y : DM_BTN_X) : (labels ? DM_BTN_X : DM_BTN_Y);
+    case PAD_KEY_BUTTON_A: return DM_BTN_B;
+    case PAD_KEY_BUTTON_B: return DM_BTN_A;
+    case PAD_KEY_BUTTON_X: return DM_BTN_X;
+    case PAD_KEY_BUTTON_Y: return DM_BTN_Y;
     case PAD_KEY_BUTTON_L1: return DM_BTN_L; case PAD_KEY_BUTTON_R1: return DM_BTN_R;
     case PAD_KEY_BUTTON_L2: return DM_BTN_ZL; case PAD_KEY_BUTTON_R2: return DM_BTN_ZR;
     case PAD_KEY_BUTTON_THUMBL: return DM_BTN_LS; case PAD_KEY_BUTTON_THUMBR: return DM_BTN_RS;
@@ -198,15 +177,6 @@ static inline uint64_t pad_default_bit(int scan, int key, int labels, int coded,
     }
 }
 
-// The face buttons' flip for a device without a table: the environment decides (DM_PAD_LABEL, or its first name
-// DM_PAD_XBOX), the default being the position.
-static inline int pad_env_labels(void) {
-    const char *e = getenv("DM_PAD_LABEL"); if (!e) e = getenv("DM_PAD_XBOX");
-    return e && atoi(e) ? 1 : 0;
-}
-// The same, read once (the environment does not change while the game runs).
-static inline int pad_env_labels_cached(void) { static int on = -1; if (on < 0) on = pad_env_labels(); return on; }
-
 // ---- the table ----
 static inline void pad_map_clear(pad_map_t *m) { memset(m, 0, sizeof *m); }
 
@@ -215,7 +185,7 @@ static inline pad_map_device *pad_map_device_mut(pad_map_t *m, int device) {
     if (m->n >= PAD_MAP_MAX_DEVICES) return NULL;
     pad_map_device *d = &m->devices[m->n++];
     memset(d, 0, sizeof *d);
-    d->device = device; d->labels = -1; d->player = 0; d->deadzone = -1; d->deadzone_right = -1; d->trigger = -1;   // -1: the environment decides
+    d->device = device; d->player = 0; d->deadzone = -1; d->deadzone_right = -1; d->trigger = -1;   // -1: the default
     return d;
 }
 
@@ -262,6 +232,28 @@ static inline int pad_map_pair(const char *line, const char *key, float *a, floa
     return 0;
 }
 
+// A comma-separated list of up to n integers ("face=307,304,305,308"); 1 when it was there.
+static inline int pad_map_ints(const char *line, const char *name, int *out, int n) {
+    const char *p = line;
+    size_t len = strlen(name);
+    while ((p = strstr(p, name)) != NULL) {
+        if ((p == line || p[-1] != ' ') || p[len] != '=') { p++; continue; }
+        p += len + 1;
+        int i = 0;
+        while (i < n) {
+            char *end = NULL;
+            long v = strtol(p, &end, 10);
+            if (end == p) break;
+            out[i++] = (int)v;
+            p = end;
+            if (*p != ',') break;
+            p++;
+        }
+        return i > 0;
+    }
+    return 0;
+}
+
 // The table from the app's text. A line that is not understood is skipped: a broken table is a table with fewer
 // entries, never a crash.
 static inline int pad_map_parse(pad_map_t *m, const char *spec) {
@@ -278,9 +270,8 @@ static inline int pad_map_parse(pad_map_t *m, const char *spec) {
             int device = atoi(line + 4);
             cur = pad_map_device_mut(m, device);
             if (!cur) continue;
-            cur->labels = pad_map_value(line, "labels", -1);
-            cur->coded = pad_map_value(line, "coded", 0);   // how it reports the face buttons (the app works it out)
-            cur->keylabels = pad_map_value(line, "keylabels", 0);  // 1: its key codes carry the printed legend
+            pad_map_ints(line, "face", cur->face, 4);        // the four face buttons' codes: top, right, bottom, left
+            pad_map_ints(line, "facekey", cur->facekey, 4);  // the same four, by key code (a pad that sends no scan code)
             cur->player = pad_map_value(line, "player", 0);   // 0: player 1 (the default), -1: set aside
             cur->deadzone = pad_map_float(line, "dz", -1);
             cur->deadzone_right = pad_map_float(line, "dzr", -1);   // the right stick's own (the left one's when it has none)
@@ -339,15 +330,7 @@ static inline uint64_t pad_map_key_bit(const pad_map_t *m, int device, int scan,
         const pad_map_binding *b = pad_map_find(d, "key", key);
         if (b) return b->target < 0 ? 0 : pad_button_bit(b->target);
     }
-    int labels = d ? (d->labels >= 0 ? d->labels : pad_env_labels_cached()) : pad_env_labels_cached();
-    return pad_default_bit(scan, key, labels, d ? d->coded : 0, d ? d->keylabels : 0);
-}
-
-// The face buttons' flip for a device: the table's, else the environment's.
-static inline int pad_map_labels(const pad_map_t *m, int device) {
-    const pad_map_device *d = pad_map_device_of(m, device);
-    if (!d || d->labels < 0) return pad_env_labels_cached();
-    return d->labels;
+    return pad_default_bit(scan, key, d ? d->face : NULL, d ? d->facekey : NULL);
 }
 
 // The player a device plays: 0 is player 1 (the default: a controller the table does not know plays player 1),

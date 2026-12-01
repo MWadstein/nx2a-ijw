@@ -144,15 +144,19 @@ fun EnvChecklistDialog(
                     // Explanation below this row: without it, "Not imported" alone does not tell the player whether they need to act.
                     if (firmware.isBlank()) FirmwareHint()
                     // Game profiles: the App does not ship them (hundreds of MB of shader tables); the player imports a copy.
+                    // The row is directional: a newer package than this build's is fine, an older one is not - its missing
+                    // game.tsv key or patches.py row is what makes a game crash after an update.
                     CheckLine(
                         stringResource(R.string.profiles_title),
                         when {
                             state.profilesCount > 0 && !state.profilesDiffer -> EnvCheck.Level.OK
-                            state.profilesCount > 0 -> EnvCheck.Level.HINT
+                            state.profilesCount > 0 && state.profilesNewer -> EnvCheck.Level.OK
                             else -> EnvCheck.Level.HINT
                         },
                         when {
                             state.profilesCount == 0 -> stringResource(R.string.profiles_not_imported)
+                            state.profilesOlder -> stringResource(R.string.profiles_older, state.profilesCount, state.profilesLabel)
+                            state.profilesNewer -> stringResource(R.string.profiles_newer, state.profilesCount, state.profilesLabel)
                             state.profilesDiffer -> stringResource(R.string.profiles_other_package, state.profilesCount, state.profilesLabel)
                             else -> stringResource(R.string.profiles_imported, state.profilesCount, state.profilesLabel)
                         },

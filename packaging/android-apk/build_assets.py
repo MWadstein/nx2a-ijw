@@ -106,7 +106,10 @@ def cut_profiles(games: Path, out: Path):
     spec = importlib.util.spec_from_file_location('profiles_zip', REPO / 'devtools/profiles_zip.py')
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    manifest, path = mod.cut(games, out / f'nx2a-profiles-r{mod.PROFILES_REVISION}-{mod.PROFILES_COMMIT[:8]}.zip')
+    manifest, path = mod.cut_named(games, out)
+    # the cache keeps one package: the name carries the digest, so a rebuilt one is a different file
+    for old in out.glob('nx2a-profiles-*.zip'):
+        if old != path: old.unlink()
     mod.write_manifest(manifest, out / 'profiles.json')
     print(f'   {manifest["count"]} game profile(s), {manifest["size"] / 2**20:.1f} MB, sha256 {manifest["sha256"][:16]}')
     return manifest, path

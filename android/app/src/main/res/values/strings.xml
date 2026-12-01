@@ -388,6 +388,8 @@
     <string name="profiles_not_imported">not imported: a game that is not ported yet needs a profile</string>
     <string name="profiles_imported">%1$d profile(s) imported (%2$s)</string>
     <string name="profiles_other_package">%1$d profile(s) imported (%2$s), not this build\'s package</string>
+    <string name="profiles_newer">%1$d profile(s) imported (%2$s), newer than this build\'s</string>
+    <string name="profiles_older">%1$d profile(s) imported (%2$s), older than this build\'s: import a newer package</string>
     <string name="profiles_import">Import zip</string>
     <string name="profiles_import_again">Import again</string>
     <string name="profiles_manage">Manage</string>

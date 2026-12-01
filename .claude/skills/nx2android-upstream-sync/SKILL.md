@@ -95,6 +95,10 @@ Work the attention list. Start from the upstream's version and put our hunks of 
 top; keep our `compact_bindings`, our profile keys, our progress semantics. Every hunk of ours
 that survives goes into the merge message.
 
+A sweep that changes `nxnative/dm/games/` (an upstream profile, a port of ours) bumps
+`PROFILES_REVISION` in `porter/revision.py`: the number orders the packages a player imports,
+and the import keeps a profile of an older revision (`docs/UPSTREAM_PROFILES.md`).
+
 ### 6. Audit the losses
 
 ```bash

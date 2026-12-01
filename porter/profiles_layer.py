@@ -102,16 +102,62 @@ def _entries(zf, source):
     return out
 
 
+def _date(rec):
+    """A receipt's package date (the day the package was cut), '' when it has none"""
+    return str((rec or {}).get('date') or '')[:10]
+
+
+def _newest(rec):
+    """The newest package date the layer holds: the receipt's, and the one the kept profiles came with"""
+    return max((d for d in (_date(rec), str((rec or {}).get('newest') or '')[:10]) if d), default='')
+
+
+def _older(package, held):
+    """Whether a package holds older profiles than the layer does.
+
+    The profiles revision is what orders them: it is bumped whenever the profiles change, an upstream sync and a fix made here alike
+    (porter/revision.py), so an r1 package cannot land on an r2 layer. Two packages of one revision are told apart by their date when
+    both carry one; a package whose revision the import cannot read is not called older either, since nothing then says which one is
+    the newer.
+    """
+    theirs = int((package or {}).get('revision') or 0)
+    ours = int((held or {}).get('revision') or 0)
+    if ours and theirs and theirs != ours: return theirs < ours
+    return bool(_date(package) and _newest(held) and _date(package) < _newest(held))
+
+
+def _revision(package, held):
+    """The newest revision the layer holds: the package's and the one it already had (a kept profile keeps its own)"""
+    theirs = int((package or {}).get('revision') or 0)
+    ours = int((held or {}).get('revision') or 0)
+    return max(theirs, ours) or PROFILES_REVISION
+
+
+def _commit(package, held):
+    """The upstream commit that goes with the newest revision"""
+    theirs = int((package or {}).get('revision') or 0)
+    ours = int((held or {}).get('revision') or 0)
+    if theirs < ours: return (held or {}).get('commit') or PROFILES_COMMIT
+    return (package or {}).get('commit') or PROFILES_COMMIT
+
+
 def import_zip(path):
     """Imports a profiles package into the layer. Returns the receipt it wrote.
 
     The package's files are checked before any of them is written: every profile folder has to hold a game.tsv, so a package that is not a
     profiles package changes nothing. The receipt records the package's digest, so the app can tell whether the player imported the package
     this build made (the app carries the same digest in its own manifest).
+
+    An import never replaces a profile with an older copy of it. A package of an older revision than the layer's (or, at one revision, one
+    whose date is older) keeps the layer's profiles of the games it carries and only writes the games the layer lacks: the package is then
+    older than the player's own layer, which happens when the app downloads the package of a release older than the build (a build ahead of
+    the releases, or a release from before the profile was fixed). Such a package used to put an older game.tsv and patches.py over the
+    player's, and a port then crashed or quietly lost a fix.
     """
     source = Path(path).expanduser()
     if not source.is_file(): raise LayerError(f'{source} is not a file')
     digest = hashlib.sha256(source.read_bytes()).hexdigest()
+    held = receipt()
     with zipfile.ZipFile(source) as zf:
         package = {}
         if RECEIPT in zf.namelist():
@@ -124,12 +170,19 @@ def import_zip(path):
             if not any(parts[0] == i and parts[-1] == 'game.tsv' for _, parts in entries):
                 raise LayerError(f'{source.name}: the profile {i} has no game.tsv')
         layer = layer_dir(); layer.mkdir(parents=True, exist_ok=True)
+        older = _older(package, held)
+        kept = [i for i in ids if older and (layer / i / 'game.tsv').is_file()]
         for info, parts in entries:
+            if parts[0] in kept: continue   # the layer's profile is the newer one: it stays
             dst = layer.joinpath(*parts)
             dst.parent.mkdir(parents=True, exist_ok=True)
             with zf.open(info) as f, open(dst, 'wb') as out: shutil.copyfileobj(f, out)
-    rec = {'revision': package.get('revision', PROFILES_REVISION), 'commit': package.get('commit', PROFILES_COMMIT),
-           'date': package.get('date', ''), 'imported_at': time.strftime('%Y-%m-%d'), 'count': len(ids), 'ids': ids,
-           'package': source.name, 'sha256': digest}
+    rec = {'revision': _revision(package, held), 'commit': _commit(package, held),
+           'date': package.get('date', ''), 'newest': max((d for d in (_date(package), _newest(held)) if d), default=''),
+           'imported_at': time.strftime('%Y-%m-%d'), 'count': len(ids), 'written': len(ids) - len(kept), 'kept': kept,
+           'ids': ids, 'package': source.name,
+           # The layer is the package only when nothing was kept: after a merge it holds profiles of two packages, so it
+           # is not this one and must not claim its digest (the revision says what it has).
+           'sha256': digest if not kept else ''}
     (layer / RECEIPT).write_text(json.dumps(rec, indent=2) + '\n', encoding='utf-8')
     return rec

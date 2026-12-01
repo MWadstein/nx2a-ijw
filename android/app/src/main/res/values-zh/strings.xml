@@ -387,6 +387,8 @@
     <string name="profiles_not_imported">没导入：还没移植的游戏需要档案</string>
     <string name="profiles_imported">已导入 %1$d 个档案（%2$s）</string>
     <string name="profiles_other_package">已导入 %1$d 个档案（%2$s），不是这个版本的档案包</string>
+    <string name="profiles_newer">已导入 %1$d 个档案（%2$s），比这个版本的档案新</string>
+    <string name="profiles_older">已导入 %1$d 个档案（%2$s），比这个版本的档案旧：请导入更新的档案包</string>
     <string name="profiles_import">导入 zip</string>
     <string name="profiles_import_again">再导入</string>
     <string name="profiles_manage">处理</string>

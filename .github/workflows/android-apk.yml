@@ -10,7 +10,7 @@
 #
 # The APK is the run's artifact (nx2android-android-apk), and a published release gets it as an asset named
 # after the version (nx2android-v0.3.0-alpha02.apk). The release carries three assets: the package of the
-# game profiles (nx2a-profiles-r<version>-<commit>.zip), which the app does not carry - the player imports it
+# game profiles (nx2a-profiles-r<revision>-<commit>-<digest>.zip), which the app does not carry - the player imports it
 # into their own folder (the app's environment check has the button) - the assistant's engine package
 # (pi-agent-r<version>.zip), which the app's settings page downloads (the APK carries only agent.json, naming
 # it), and the engine is never bundled in the app.

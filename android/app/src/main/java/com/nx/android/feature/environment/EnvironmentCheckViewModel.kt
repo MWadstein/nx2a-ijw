@@ -28,6 +28,8 @@ data class EnvironmentCheckUiState(
     val profilesCount: Int = 0,
     val profilesLabel: String = "",
     val profilesDiffer: Boolean = false,
+    val profilesNewer: Boolean = false,
+    val profilesOlder: Boolean = false,
     val importingProfiles: Boolean = false,
     val packageUpdate: ProfilesPackage.Update = ProfilesPackage.Update.Idle,
 )
@@ -52,6 +54,8 @@ class EnvironmentCheckViewModel @Inject constructor(
             profilesCount = checks.profilesCount,
             profilesLabel = checks.profilesLabel,
             profilesDiffer = checks.profilesDiffer,
+            profilesNewer = checks.profilesNewer,
+            profilesOlder = checks.profilesOlder,
             importingProfiles = checks.importingProfiles,
             packageUpdate = checks.packageUpdate,
         )

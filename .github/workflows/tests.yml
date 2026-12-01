@@ -1,6 +1,6 @@
-# The tests on every push and pull request, before a merge (docs/DEVELOPMENT_GUIDE.md, Tests). The release workflows (release-*.yml) run them again
-# before they build the bundles. The C harnesses need a POSIX compiler, which a Windows PC without one skips: here Linux runs them with gcc and with
-# clang (each finds other errors), macOS with Apple clang, Windows with MinGW gcc. The Android host is compiled with the NDK as a port compiles it.
+# The tests on every push and pull request, before a merge (docs/DEVELOPMENT_GUIDE.md, Tests). This line builds only the Android app and develops on
+# macOS and Windows, so those two are the hosts tested. The C harnesses need a POSIX compiler, which a Windows PC without one skips: here macOS runs
+# them with Apple clang, Windows with MinGW gcc. The Android host is compiled with the NDK as a port compiles it.
 name: Tests
 
 on:
@@ -21,8 +21,6 @@ jobs:
       fail-fast: false   # each job's failures stay visible
       matrix:
         include:
-          - { name: linux-gcc, runner: ubuntu-latest, cc: gcc }
-          - { name: linux-clang, runner: ubuntu-latest, cc: clang }
           - { name: macos, runner: macos-latest, cc: '' }
           - { name: windows, runner: windows-latest, cc: '' }
     name: unit (${{ matrix.name }})

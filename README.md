@@ -209,7 +209,7 @@ Every game the porter knows — the ones ported, the ones still in progress, and
 
 ### Route one: port on the phone (recommended)
 
-1. **Install the app**: download `nx2android-<version>.apk` from [Releases](https://github.com/MWadstein/nx2androidX/releases/latest) and install it with the system's own installer.
+1. **Install the app**: download `nx2androidX-<version>.apk` from [Releases](https://github.com/MWadstein/nx2androidX/releases/latest) and install it with the system's own installer.
 2. **First start**: walk the onboarding (storage access → environment → keys → done); the environment step downloads and unpacks about 700 MB.
 3. **Builds tab**: tap **Choose a game file**, pick the base game (the updates and the DLC next to it are taken along), then tap **Start a port**. The port runs in the background; the notification bar keeps the progress.
 4. **Library tab**: when the port is done the data pack is in the library — tap **Run** and play.

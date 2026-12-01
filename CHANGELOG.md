@@ -12,24 +12,17 @@ The release page has the APK and the full notes: <https://github.com/MWadstein/n
 
 ### The app (the APK)
 
-#### Before you update · 更新之前(必读)
+#### Before you update
 
-- (EN) This build has its own app id (`com.nx.nx2a.ijw`), so it installs
+- This build has its own app id (`com.nx.nx2a.ijw`), so it installs
   beside nx2android and nx2Arm instead of replacing either. Android treats
   it as a new app: your games, saves and settings do not move over. Saves
   in the external folder are untouched.
-- (中文) 这个版本有自己的应用 ID(`com.nx.nx2a.ijw`),所以它会与 nx2android
-  和 nx2Arm 并排安装,而不是覆盖它们。Android 把它当成新应用:游戏、存档和
-  设置不会迁移过来。外部文件夹里的存档不受影响。
-- (EN) The version is this line's own now: `1.0.0`, and its last digit is
+- The version is this line's own now: `1.0.0`, and its last digit is
   the working number that moves with each build (`1.0.1`, `1.0.2`, ...)
   until a major or minor change.
-- (中文) 版本号从此归这条线自己:`1.0.0`,最后一位是每次构建递增的工作号
-  (`1.0.1`、`1.0.2`……),直到需要升主版本或次版本。
-- (EN) Import the profiles package of this release once: it is the one this
+- Import the profiles package of this release once: it is the one this
   build was cut with, and the environment check reads green with it.
-- (中文) 请导入本版本的档案包一次:它就是构建本版所用的那一份,导入后环境
-  检查显示绿色。
 
 #### New
 

@@ -9,7 +9,7 @@
 # NX2A_KEYSTORE_B64), so it installs over an earlier one instead of beside it.
 #
 # The APK is the run's artifact (nx2android-android-apk), and a published release gets it as an asset named
-# after the version (nx2android-v0.3.0-alpha02.apk). The release carries three assets: the package of the
+# after the version (nx2androidX-v1.0.0.apk). The release carries three assets: the package of the
 # game profiles (nx2a-profiles-r<revision>-<commit>-<digest>.zip), which the app does not carry - the player imports it
 # into their own folder (the app's environment check has the button) - the assistant's engine package
 # (pi-agent-r<version>.zip), which the app's settings page downloads (the APK carries only agent.json, naming
@@ -122,8 +122,8 @@ jobs:
           else
             ver="v$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' android/app/build.gradle.kts)"
           fi
-          echo "name=nx2android-${ver}.apk" >> "$GITHUB_OUTPUT"
-          echo "name: nx2android-${ver}.apk"
+          echo "name=nx2androidX-${ver}.apk" >> "$GITHUB_OUTPUT"
+          echo "name: nx2androidX-${ver}.apk"
       - name: the APK
         run: ls -la android/app/build/outputs/apk/release/*.apk
       - uses: actions/upload-artifact@v7

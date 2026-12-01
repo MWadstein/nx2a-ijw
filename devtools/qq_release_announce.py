@@ -29,6 +29,9 @@ SANDBOX_API = 'https://sandbox.api.sgroup.qq.com'
 TOKEN_URL = 'https://bots.qq.com/app/getAppAccessToken'
 GITHUB_API = 'https://api.github.com'
 
+# This line's repository: the release page the announcement links to, and the default of --repo.
+REPO = os.environ.get('GITHUB_REPOSITORY') or 'MWadstein/nx2androidX'
+
 # The netdisk folder the releases are shared from: a folder's share link stays the same, so the link in the
 # announcement is a constant and every new version is simply added to the folder.
 QUARK_LINK = 'https://pan.quark.cn/s/683a51e3b989'
@@ -82,7 +85,7 @@ def access_token(app_id, app_secret, base):
 
 
 def release_body(repo, tag, token):
-    """the release's notes (the bilingual text the release page shows), the release's id, and whether the
+    """the release's notes (English only, the text the release page shows), the release's id, and whether the
     release is there at all"""
     headers = {'Accept': 'application/vnd.github+json'}
     if token:
@@ -171,7 +174,7 @@ def english_bullets(changelog, tag):
     return out
 
 
-def build_content(tag, bullets, links=True):
+def build_content(tag, bullets, links=True, repo=REPO):
     """the announcement: the version, the changelog's lines and the two links"""
     lines = [f'📱 nx2androidX {tag}', '']
     for label, text in bullets[:MAX_BULLETS]:
@@ -179,7 +182,7 @@ def build_content(tag, bullets, links=True):
     if bullets:
         lines.append('')
     if links:
-        lines.append(f'GitHub: https://github.com/zFitness/nx2androidX/releases/tag/{tag}')
+        lines.append(f'GitHub: https://github.com/{repo}/releases/tag/{tag}')
         lines.append(f'夸克网盘「{QUARK_NAME}」{QUARK_LINK} 提取码 {QUARK_CODE}')
         # Game profile packs: the App does not bundle profiles (hundreds of MB of shader tables); import them in "Environment Check" when porting a game that has not been ported yet.
         lines.append('游戏档案包（可选，移植未移植的游戏时在环境检查里导入）：见 release 附件 nx2a-profiles-*.zip')
@@ -232,7 +235,7 @@ def announce(args):
     if not bullets:
         bullets = [('release', 'a new version is out')]
 
-    content = build_content(tag, bullets)
+    content = build_content(tag, bullets, repo=repo)
     if args.dry_run:
         say('--- the announcement ---')
         say(content)
@@ -245,8 +248,8 @@ def announce(args):
     missing = [n for n, v in (('QQBOT_APP_ID', app_id), ('QQBOT_APP_SECRET', app_secret),
                               ('QQBOT_GROUP_OPENID', openids)) if not v]
     if missing:
-        say(f'{tag}: the secrets are missing ({", ".join(missing)}): nothing was announced')
-        return 1
+        say(f'{tag}: the secrets are missing ({", ".join(missing)}): nothing was announced, the step is skipped')
+        return 0
 
     token, err = access_token(app_id, app_secret, base)
     if not token:
@@ -259,7 +262,7 @@ def announce(args):
         if not sent and ('40054010' in detail or 'URL' in detail):
             # the bot may not send a URL: the announcement goes without it, so the group still hears of it
             say(f'{tag}: {openid}: the group refused the links ({detail}): the announcement goes without them')
-            sent, detail = send_group_message(openid, token, build_content(tag, bullets, links=False), base)
+            sent, detail = send_group_message(openid, token, build_content(tag, bullets, links=False, repo=repo), base)
         if sent:
             told.append(openid)
             say(f'{tag}: {openid}: the group was told ({detail})')
@@ -313,7 +316,7 @@ def main():
 
     a = sub.add_parser('announce', help='post the announcement to the group')
     a.add_argument('--tag', default=os.environ.get('GITHUB_REF_NAME', ''), help="the release's tag")
-    a.add_argument('--repo', default=os.environ.get('GITHUB_REPOSITORY') or 'zFitness/nx2androidX')
+    a.add_argument('--repo', default=REPO, help="the repository the release is in (this line's)")
     a.add_argument('--dry-run', action='store_true', help='print the announcement, send nothing')
     a.add_argument('--sandbox', action='store_true', help='the sandbox host (a bot that is not in production)')
     a.set_defaults(func=announce)

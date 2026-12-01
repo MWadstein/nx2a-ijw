@@ -27,13 +27,13 @@ object ProfilesPackage {
 
     /**
      * Whether a release is of this app's line. The repository's releases are shared with the nx2Arm line, and both
-     * write the same version tags: only the assets tell them apart - this line's carry nx2android-*.apk and
+     * write the same version tags: only the assets tell them apart - this line's carry nx2androidX-*.apk and
      * nx2a-profiles-*.zip, that one's carry nx2arm-*.
      */
     fun isThisLine(html: String): Boolean =
         packageNamesIn(html).isNotEmpty() || APK.containsMatchIn(html)
 
-    private val APK = Regex("""nx2android-[A-Za-z0-9._-]+\.apk""")
+    private val APK = Regex("""nx2androidX?-[A-Za-z0-9._-]+\.apk""")
 
     /** The names of the packages a release carries (the assets page says them), empty when it carries none */
     fun packageNamesIn(html: String): List<String> =

@@ -1,6 +1,7 @@
 """The GitHub side: which release is published, what it carries, and the files themselves."""
 import hashlib
 import json
+import os
 import subprocess
 import time
 from dataclasses import dataclass, field
@@ -8,7 +9,7 @@ from pathlib import Path
 
 from . import Asset
 
-REPO = 'zFitness/nx2androidX'
+REPO = os.environ.get('GITHUB_REPOSITORY') or 'MWadstein/nx2androidX'
 TIMEOUT = 1800
 
 
@@ -23,8 +24,9 @@ class Release:
 
     @property
     def apk(self):
-        """The APK of this release (its name carries the tag)."""
-        return next((a for a in self.assets if a.name == f'nx2android-{self.tag}.apk'), None)
+        """The APK of this release (its name carries the tag and the project's name)."""
+        names = (f'nx2androidX-{self.tag}.apk', f'nx2android-{self.tag}.apk')
+        return next((a for a in self.assets if a.name in names), None)
 
 
 def gh(args, timeout=TIMEOUT):

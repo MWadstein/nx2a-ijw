@@ -13,7 +13,7 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 
-REPO = "zFitness/nx2androidX"
+REPO = "MWadstein/nx2androidX"
 
 
 def sh(*args):

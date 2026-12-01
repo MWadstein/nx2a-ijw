@@ -116,6 +116,12 @@ class FakeTarget(Target):
 class WaitingForTheFiles(unittest.TestCase):
     """A release is published before the build that its tag started attaches the files"""
 
+    def test_the_apk_is_found_under_this_line_s_name(self):
+        old = release.Release('v1', [Asset(name='nx2android-v1.apk', size=1)])
+        new = release.Release('v1', [Asset(name='nx2androidX-v1.apk', size=1)])
+        self.assertIsNotNone(old.apk)
+        self.assertIsNotNone(new.apk, "the built APK carries the project's name, nx2androidX")
+
     def test_a_release_that_carries_the_apk_is_not_waited_for(self):
         r = release.Release('v1', [Asset(name='nx2android-v1.apk', size=1)])
         original = release.by_tag

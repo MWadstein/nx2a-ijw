@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,7 +32,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.SportsEsports
-import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -45,6 +46,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,6 +61,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nx.android.R
@@ -69,13 +72,14 @@ import com.nx.android.input.PadMapping
 import com.nx.android.input.PadAssignment
 import com.nx.android.input.PadTestInput
 import com.nx.android.input.PadTestState
+import kotlinx.coroutines.launch
 import kotlin.math.min
 
 /**
  * Gamepad centre: physical pads connected to the phone, visible and touchable.
  *
  * Layout: the pad list on the left, what it looks like right now on the right (buttons, sticks, triggers),
- * remapping behind the button on the left (a separate page).
+ * the face-button layout and the calibration under it.
  *
  * While it is open the game keeps running, but pad input is muted (it does not reach the game) — and the panel shows exactly those muted inputs.
  * The panel is the app's own Compose overlay, not the host's pause menu.
@@ -85,6 +89,7 @@ fun PadCenterScreen(
     controller: PadCenterController,
     onClose: () -> Unit,
     onVibrate: ((GamepadScan.Info) -> Unit)? = null,
+    onLayoutAgain: ((GamepadScan.Info) -> Unit)? = null,
     assignment: PadAssignment = PadAssignment(),
     modifier: Modifier = Modifier,
 ) {
@@ -151,6 +156,7 @@ fun PadCenterScreen(
                 compact = compact,
                 assignment = assignment,
                 onVibrate = vibrate,
+                onLayoutAgain = onLayoutAgain,
             )
         }
     }
@@ -166,8 +172,11 @@ private fun ColumnScope.PhysicalControllerPage(
     compact: Boolean,
     assignment: PadAssignment,
     onVibrate: (GamepadScan.Info) -> Unit,
+    onLayoutAgain: ((GamepadScan.Info) -> Unit)?,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var centering by remember { mutableStateOf(-1) }   // -1 done, 0 the left stick is being measured, 1 the right one
     if (devices.isEmpty()) {
         Column(
             Modifier.weight(1f).fillMaxWidth(),
@@ -320,6 +329,7 @@ private fun ColumnScope.PhysicalControllerPage(
                         state, compact,
                         fitScale(available, diagramWidth(compact)),
                         selected?.let { controller.profile(it).labels } ?: false,
+                        selected?.let { controller.calibrationOf(it) } ?: PadCalibration(),
                     )
                 }
             }
@@ -344,8 +354,12 @@ private fun ColumnScope.PhysicalControllerPage(
 
             if (selected != null) {
                 val profile = controller.profile(selected)
+                // A new rest position or dead zone redraws the readout at once (the stick need not move first)
+                LaunchedEffect(selected.id, profile.calibration) {
+                    PadTestInput.recalibrate(selected.id, profile.calibration)
+                }
                 Spacer(Modifier.height(20.dp))
-                // Face buttons: which physical button it follows is decided by the binding on the remap page (this only handles calibration and vibration)
+                // Face buttons: by position or by printed label, chosen below (this section only handles calibration and vibration)
                 Text(
                     stringResource(R.string.pad_center_calibration),
                     style = MaterialTheme.typography.labelLarge,
@@ -356,16 +370,74 @@ private fun ColumnScope.PhysicalControllerPage(
                     profile.calibration.deadzone,
                     PadCalibration.DEADZONE_RANGE,
                 ) { value -> controller.setCalibration(selected, profile.calibration.copy(deadzone = value)) }
+                // The right stick has its own dead zone, on the same 0..0.5 range as the left: the two are
+                // independent, so a worn right stick is numbed without touching the left one and the other way round.
+                CalibrationSlider(
+                    stringResource(R.string.pad_center_deadzone_right),
+                    profile.calibration.deadzoneRight,
+                    PadCalibration.DEADZONE_RANGE,
+                ) { value -> controller.setCalibration(selected, profile.calibration.copy(deadzoneRight = value)) }
                 CalibrationSlider(
                     stringResource(R.string.pad_center_trigger),
                     profile.calibration.trigger,
                     PadCalibration.TRIGGER_RANGE,
                 ) { value -> controller.setCalibration(selected, profile.calibration.copy(trigger = value)) }
-                Spacer(Modifier.height(4.dp))
-                OutlinedButton(onClick = { onVibrate(selected) }, shape = RoundedCornerShape(6.dp)) {
-                    Icon(Icons.Filled.Vibration, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.pad_center_vibrate))
+
+                // A stick that no longer rests in the middle: measure where it does rest and take that off every value
+                // (the host does the same). A widish dead zone only numbs it; this removes the offset.
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    stringResource(R.string.pad_center_center_sticks),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Color(0xFFA9A9B2),
+                )
+                Text(
+                    stringResource(R.string.pad_center_center_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NxPalette.Unbuilt,
+                )
+                Spacer(Modifier.height(6.dp))
+                fun rawStick(id: Int, right: Boolean): Pair<Float, Float>? {
+                    val reading = PadTestInput.states.value[id] ?: return null
+                    return if (right) reading.rawRightX to reading.rawRightY else reading.rawLeftX to reading.rawLeftY
+                }
+                fun center(stick: Int) {
+                    centering = stick
+                    scope.launch {
+                        runCatching { controller.centerStick(selected, stick) { rawStick(selected.id, stick == 1) } }
+                        centering = -1
+                    }
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedButton(onClick = { center(0) }, enabled = centering < 0, shape = RoundedCornerShape(6.dp)) {
+                        Text(stringResource(R.string.pad_center_center_left))
+                    }
+                    OutlinedButton(onClick = { center(1) }, enabled = centering < 0, shape = RoundedCornerShape(6.dp)) {
+                        Text(stringResource(R.string.pad_center_center_right))
+                    }
+                    if (centering >= 0) {
+                        Text(
+                            stringResource(R.string.pad_center_center_waiting),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = NxPalette.Brand,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (onLayoutAgain != null) {
+                        // Ask the four-point question again (a controller whose buttons were confirmed wrong, or one
+                        // that reports differently since a firmware update).
+                        WideButton(stringResource(R.string.pad_center_layout_again)) { onLayoutAgain(selected) }
+                        // Everything this controller has: layout, reporting mode and calibration.
+                        WideButton(stringResource(R.string.pad_center_reset_defaults)) { controller.forget(selected) }
+                    }
+                    WideButton(stringResource(R.string.pad_center_vibrate)) { onVibrate(selected) }
                 }
             }
         }
@@ -539,6 +611,7 @@ internal fun ControllerDiagram(
     compact: Boolean,
     scale: Float,
     labels: Boolean,
+    calibration: PadCalibration = PadCalibration(),
 ) {
     if (compact) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy((20 * scale).dp)) {
@@ -547,8 +620,10 @@ internal fun ControllerDiagram(
                 FaceButtons(state?.pressed.orEmpty(), scale, labels)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                StickIndicator("L", state?.leftX ?: 0f, state?.leftY ?: 0f, scale)
-                StickIndicator("R", state?.rightX ?: 0f, state?.rightY ?: 0f, scale)
+                StickIndicator("L", state?.leftX ?: 0f, state?.leftY ?: 0f, scale,
+                    calibration, false, state?.rawLeftX ?: 0f, state?.rawLeftY ?: 0f)
+                StickIndicator("R", state?.rightX ?: 0f, state?.rightY ?: 0f, scale,
+                    calibration, true, state?.rawRightX ?: 0f, state?.rawRightY ?: 0f)
             }
         }
     } else {
@@ -558,8 +633,10 @@ internal fun ControllerDiagram(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Dpad(state?.pressed.orEmpty(), scale)
-            StickIndicator("L", state?.leftX ?: 0f, state?.leftY ?: 0f, scale)
-            StickIndicator("R", state?.rightX ?: 0f, state?.rightY ?: 0f, scale)
+            StickIndicator("L", state?.leftX ?: 0f, state?.leftY ?: 0f, scale,
+                calibration, false, state?.rawLeftX ?: 0f, state?.rawLeftY ?: 0f)
+            StickIndicator("R", state?.rightX ?: 0f, state?.rightY ?: 0f, scale,
+                calibration, true, state?.rawRightX ?: 0f, state?.rawRightY ?: 0f)
             FaceButtons(state?.pressed.orEmpty(), scale, labels)
         }
     }
@@ -633,7 +710,18 @@ internal fun TestButton(
 }
 
 @Composable
-private fun StickIndicator(label: String, x: Float, y: Float, scale: Float) {
+private fun StickIndicator(
+    label: String,
+    x: Float,
+    y: Float,
+    scale: Float,
+    calibration: PadCalibration,
+    right: Boolean,
+    rawX: Float,
+    rawY: Float,
+) {
+    val deadzone = if (right) calibration.deadzoneRight else calibration.deadzone
+    val rest = if (right) calibration.centerRight else calibration.centerLeft
     val description = stringResource(R.string.pad_center_stick_state, label, (x * 100).toInt(), (y * 100).toInt())
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -651,8 +739,42 @@ private fun StickIndicator(label: String, x: Float, y: Float, scale: Float) {
             drawCircle(NxPalette.Unbuilt, radius, center, style = Stroke(2.dp.toPx()))
             drawLine(NxPalette.Surface, Offset(center.x - radius, center.y), Offset(center.x + radius, center.y), 1.dp.toPx())
             drawLine(NxPalette.Surface, Offset(center.x, center.y - radius), Offset(center.x, center.y + radius), 1.dp.toPx())
-            drawCircle(NxPalette.Brand, size.minDimension * 0.12f, Offset(center.x + x * radius, center.y + y * radius))
+            // The dead zone, as a share of the gate's radius: a push that stays inside this circle reaches nothing.
+            // It is drawn in the stick's own space, around its measured rest position, because the game's value has no
+            // width there — the push leaves the zone at 0, so the dot is always at the middle while the raw one is inside.
+            val restPoint = Offset(center.x + (rest?.x ?: 0f) * radius, center.y + (rest?.y ?: 0f) * radius)
+            if (deadzone > 0f) {
+                drawCircle(Color(0xFFA9A9B2).copy(alpha = 0.55f), deadzone * radius, restPoint, style = Stroke(1.5.dp.toPx()))
+            }
+            if (rest != null && rest.moves) {
+                drawCircle(Color(0xFFA9A9B2).copy(alpha = 0.7f), 2.dp.toPx(), restPoint)
+            }
+            // Where the stick really is, when it is not where the game sees it (inside the zone, or held past the rim)
+            val rawPoint = Offset(center.x + rawX * radius, center.y + rawY * radius)
+            val dotPoint = Offset(center.x + x * radius, center.y + y * radius)
+            if ((rawPoint - dotPoint).getDistance() > radius * 0.03f) {
+                drawCircle(NxPalette.Brand.copy(alpha = 0.75f), 5.dp.toPx(), rawPoint, style = Stroke(1.2.dp.toPx()))
+            }
+            drawCircle(NxPalette.Brand, size.minDimension * 0.12f, dotPoint)
         }
+    }
+}
+
+/** A button in a row of three: it fills its third and wraps its text instead of pushing the row off the panel. */
+@Composable
+private fun RowScope.WideButton(label: String, onClick: () -> Unit) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = Modifier.weight(1f),
+        shape = RoundedCornerShape(6.dp),
+        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+        )
     }
 }
 

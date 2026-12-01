@@ -177,6 +177,69 @@ static void roles(void) {
     assert(pad_map_ztrig(&map, 5) == 1 && pad_map_rxstick(&map, 5) == 1);
 }
 
+static void players(void) {
+    pad_map_t map;
+    // a player value the host cannot address plays player 1 (the front end's arrays are DM_PLAYERS long)
+    assert(pad_map_parse(&map, "v1\ndev 3 labels=0 player=9\n") == 1);
+    assert(pad_map_player(&map, 3) == 0);
+
+    // the players a new table releases: the table before, the table after
+    pad_map_t before, after;
+    assert(pad_map_parse(&before, "v1\ndev 3 labels=0\ndev 7 labels=0 player=2\n") == 2);
+    // the same table again: nothing was taken away
+    assert(pad_map_parse(&after, "v1\ndev 3 labels=0\ndev 7 labels=0 player=2\n") == 2);
+    assert(pad_map_release_mask(&before, &after) == 0);
+    // device 3 moved to player 2 and device 7 was set aside: both players it left are released
+    assert(pad_map_parse(&after, "v1\ndev 3 labels=0 player=1\ndev 7 labels=0 player=-1\n") == 2);
+    assert(pad_map_release_mask(&before, &after) == ((1u << 0) | (1u << 1) | (1u << 2)));
+    // a controller that went away (a Bluetooth drop) releases the player it played
+    assert(pad_map_parse(&after, "v1\ndev 3 labels=0\n") == 1);
+    assert(pad_map_release_mask(&before, &after) == (1u << 2));
+    // a controller that only appeared holds nothing yet
+    assert(pad_map_release_mask(&after, &before) == 0);
+}
+
+static void sticks(void) {
+    pad_map_t map;
+    // a device with its own right dead zone and both rest positions measured
+    assert(pad_map_parse(&map, "v1\ndev 3 labels=0 dz=0.1 dzr=0.3 cl=0.04,-0.02 cr=-0.1,0.0\n") == 1);
+    assert(pad_map_deadzone_stick(&map, 3, 0) > 0.099f && pad_map_deadzone_stick(&map, 3, 0) < 0.101f);
+    assert(pad_map_deadzone_stick(&map, 3, 1) > 0.299f && pad_map_deadzone_stick(&map, 3, 1) < 0.301f);
+    float x, y;
+    assert(pad_map_center(&map, 3, 0, &x, &y) == 1 && x > 0.039f && x < 0.041f && y > -0.021f && y < -0.019f);
+    assert(pad_map_center(&map, 3, 1, &x, &y) == 1 && x < -0.09f);
+
+    // a device without dzr: the right stick shares the left one's dead zone
+    assert(pad_map_parse(&map, "v1\ndev 4 labels=0 dz=0.2\n") == 1);
+    assert(pad_map_deadzone_stick(&map, 4, 0) > 0.199f && pad_map_deadzone_stick(&map, 4, 0) < 0.201f);
+    assert(pad_map_deadzone_stick(&map, 4, 1) > 0.199f && pad_map_deadzone_stick(&map, 4, 1) < 0.201f);
+    // a device the table does not know: the defaults, and no rest position
+    assert(pad_map_deadzone_stick(&map, 9, 0) == PAD_DEFAULT_DEADZONE);
+    assert(pad_map_deadzone_stick(&map, 9, 1) == PAD_DEFAULT_DEADZONE);
+    assert(pad_map_center(&map, 9, 0, &x, &y) == 0 && x == 0 && y == 0);
+
+    // the stick's value: a radial dead zone that keeps the direction and starts at 0 at its edge
+    float sx = 0, sy = 0;
+    pad_map_stick(&sx, &sy, 0, 0, 0.2f);
+    assert(sx == 0 && sy == 0);                       // at rest: nothing
+    sx = 0.2f; sy = 0; pad_map_stick(&sx, &sy, 0, 0, 0.2f);
+    assert(sx == 0 && sy == 0);                       // right at the edge: nothing yet (no jump to the width)
+    sx = 0.6f; sy = 0; pad_map_stick(&sx, &sy, 0, 0, 0.2f);
+    assert(sx > 0.499f && sx < 0.501f && sy == 0);    // half of what is left of the travel
+    sx = 1; sy = 0; pad_map_stick(&sx, &sy, 0, 0, 0.2f);
+    assert(sx > 0.999f && sx < 1.001f);               // the rim stays the rim
+    sx = 0.5f; sy = 0.5f; pad_map_stick(&sx, &sy, 0, 0, 0.1f);   // a diagonal stays one
+    assert(fabsf(sx - sy) < 1e-6f && sx > 0.4f && sx < 0.5f);
+    // the measured rest position is taken off first
+    sx = 0.1f; sy = 0.1f; pad_map_stick(&sx, &sy, 0.1f, 0.1f, 0.2f);
+    assert(sx == 0 && sy == 0);
+
+    // the trigger's own threshold rides in the table
+    assert(pad_map_parse(&map, "v1\ndev 5 labels=0 tr=0.3\n") == 1);
+    assert(pad_map_trigger(&map, 5) > 0.299f && pad_map_trigger(&map, 5) < 0.301f);
+    assert(pad_map_trigger(&map, 6) == PAD_DEFAULT_TRIGGER);
+}
+
 static void broken(void) {
     pad_map_t map;
     // a broken table is a table with fewer entries, never a crash
@@ -189,6 +252,8 @@ int main(void) {
     table();
     axes();
     roles();
+    players();
+    sticks();
     broken();
     printf("pad_map ok\n");
     return 0;
@@ -207,7 +272,7 @@ class PadMapTest(unittest.TestCase):
             src.write_text(HARNESS)
             exe = Path(d) / 'harness'
             build = subprocess.run(
-                ['cc', '-std=gnu11', '-I', str(HDR.parent), '-I', str(DM), '-o', str(exe), str(src)],
+                ['cc', '-std=gnu11', '-I', str(HDR.parent), '-I', str(DM), '-o', str(exe), str(src), '-lm'],
                 capture_output=True, timeout=120)
             self.assertEqual(build.returncode, 0, build.stderr.decode('utf-8', 'replace'))
             run = subprocess.run([str(exe)], capture_output=True, timeout=60)

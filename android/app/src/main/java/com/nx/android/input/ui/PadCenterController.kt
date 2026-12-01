@@ -16,6 +16,8 @@ import com.nx.android.input.PadMapping
 import com.nx.android.input.PadProfileKey
 import com.nx.android.input.PadProfileStore
 import com.nx.android.input.PadTestInput
+import com.nx.android.input.StickCenter
+import kotlinx.coroutines.delay
 import java.io.File
 
 /**
@@ -227,9 +229,59 @@ class PadCenterController(
         )
     }
 
+    /** This controller's calibration (the factory one when the player never changed it). */
+    fun calibrationOf(info: GamepadScan.Info): PadCalibration =
+        profiles[info.profileKey]?.calibration ?: PadCalibration()
+
     /** This controller's dead zone (the oscilloscope shows the copy received by the game: offsets inside the dead zone count as 0). */
-    fun deadzoneOf(info: GamepadScan.Info): Float =
-        profiles[info.profileKey]?.calibration?.deadzone ?: PadCalibration.DEFAULT_DEADZONE
+    fun deadzoneOf(info: GamepadScan.Info): Float = calibrationOf(info).deadzone
+
+    /**
+     * Where a stick rests: [read] gives its current raw value, sampled for about a second while the player lets go
+     * of it; the middle of the readings is kept (noise on a still stick averages out).
+     *
+     * The result is taken off every value before the dead zone (the host does the same, `pad_map_stick`), so a stick
+     * that no longer returns to the middle stops pushing the game on its own instead of only being numbed by a wide
+     * dead zone. A stick that does sit in the middle clears its saved position.
+     *
+     * @param stick 0 for the left stick, 1 for the right one.
+     */
+    suspend fun centerStick(info: GamepadScan.Info, stick: Int, read: suspend () -> Pair<Float, Float>?): Boolean {
+        val seen = mutableListOf<Pair<Float, Float>>()
+        repeat(12) {
+            read()?.let { seen.add(it) }
+            delay(80)
+        }
+        if (seen.isEmpty()) return false
+        val xs = seen.map { it.first }.sorted()
+        val ys = seen.map { it.second }.sorted()
+        val middle = StickCenter(xs[xs.size / 2], ys[ys.size / 2])
+        val rest = middle.takeIf { it.moves }
+        val calibration = calibrationOf(info)
+        val next = if (stick == 0) calibration.copy(centerLeft = rest) else calibration.copy(centerRight = rest)
+        AppLog.line("pad: stick ${stick + 1} rests at ${middle.x}, ${middle.y} (${seen.size} readings)")
+        return save(profile(info).copy(calibration = next))
+    }
+
+    /**
+     * Forget this controller's settings: the face-button layout, how it reports and the calibration all go back to
+     * the factory ones, and the first-play layout question is asked again the next time it is connected.
+     */
+    fun forget(info: GamepadScan.Info): Boolean {
+        val key = info.profileKey
+        val gone = profiles[key] ?: return true
+        val next = profiles - key
+        if (gone.persistent && !PadProfileKey.isTemporaryKey(key) &&
+            !store.save(next.filterValues { it.persistent && !PadProfileKey.isTemporaryKey(it.key) })
+        ) {
+            AppLog.line("[RED] pad: could not save profile $key")
+            return false
+        }
+        profiles = next
+        PadTestInput.clearPressed()
+        onChanged(profiles)
+        return true
+    }
 
     /** Save the profile: write persistent profiles to disk, keep session profiles only in memory; then notify the outside world (push the new table in-game). */
     private fun save(profile: PadProfileStore.Profile): Boolean {

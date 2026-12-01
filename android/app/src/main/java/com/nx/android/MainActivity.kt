@@ -185,6 +185,8 @@ class MainActivity : ComponentActivity() {
     private var layoutPromptDismissDeviceId = -1
     private var layoutPromptDismissKeyCode = 0
     private var layoutPromptDismissScanCode = 0
+    // The question was asked from the gamepad centre: there is no launch behind it, and answering returns there.
+    private var layoutPromptFromCenter = false
 
     /** The assistant's full chat page is open (the portrait one)? The one copy: AppRoot's entry writes it,
      *  the orientation collector in onCreate reads it. The side panel does not count — it is landscape. */
@@ -233,6 +235,7 @@ class MainActivity : ComponentActivity() {
                 agentGate = agentGate,
         onInstallAgent = { agentInstaller.install() },
                 padCenterOpen = padCenterOpen, onPadCenter = { padCenterOpen = it },
+                onLayoutAgain = { replaceLayoutPrompt(it) },
                 agentFullOpen = agentFullOpen, onAgentFull = { agentFullOpen = it },
                 crash = crash, onCrashHandled = { crash = null },
                 driverFallback = driverFallback, onDriverFallbackHandled = { driverFallback = null },
@@ -248,6 +251,7 @@ class MainActivity : ComponentActivity() {
                             },
                             onConfirm = { confirmPadLayout(device) },
                             onCancel = ::cancelLayoutPrompt,
+                            fromCenter = layoutPromptFromCenter,
                         )
                     }
                 }
@@ -528,6 +532,7 @@ class MainActivity : ComponentActivity() {
         } else {
             pendingLaunch = PendingLaunch(ported, name, rebuild)
             PadTestInput.start()
+            layoutPromptFromCenter = false
             showLayoutPrompt(unconfirmed.first())
         }
     }
@@ -539,6 +544,19 @@ class MainActivity : ComponentActivity() {
         cancelLayoutPromptHold()
         padController.select(device.id)
         PadTestInput.clearPressed()
+    }
+
+    /** Ask a controller's four-point question again, from the gamepad centre (the answer it saves replaces the old one). */
+    private fun replaceLayoutPrompt(device: GamepadScan.Info) {
+        layoutPromptFromCenter = true
+        padCenterOpen = false
+        GamepadScan.refreshNow(this)
+        // The centre stops the oscilloscope when it leaves the composition: start it again after that, or the question sees no press.
+        lifecycleScope.launch {
+            delay(150)
+            PadTestInput.start()
+            showLayoutPrompt(device)
+        }
     }
 
     private fun advanceLayoutPromptStep(event: KeyEvent) {
@@ -585,6 +603,11 @@ class MainActivity : ComponentActivity() {
         layoutPromptStep = 0
         layoutPromptPrintCoded = null
         PadTestInput.stop()
+        // Asked from the centre, answered: back to the centre, where the new answer is already shown.
+        if (layoutPromptFromCenter) {
+            layoutPromptFromCenter = false
+            padCenterOpen = true
+        }
     }
 
     private fun beginLayoutPromptHold(action: PadLayoutHold, event: KeyEvent) {
@@ -813,15 +836,15 @@ class MainActivity : ComponentActivity() {
         if (layoutPromptDevice != null && isGamepad(e.deviceId)) {
             if (e.deviceId == layoutPromptDevice?.id) {
                 val info = GamepadScan.devices.value.firstOrNull { it.id == e.deviceId }
-                val deadzone = info?.let { padController.deadzoneOf(it) } ?: PadCalibration.DEFAULT_DEADZONE
-                PadTestInput.onMotion(e, deadzone)
+                val calibration = info?.let { padController.calibrationOf(it) } ?: PadCalibration()
+                PadTestInput.onMotion(e, calibration)
             }
             return true
         }
         if (padCenterOpen) {
             val info = GamepadScan.devices.value.firstOrNull { it.id == e.deviceId }
-            val deadzone = info?.let { padController.deadzoneOf(it) } ?: PadCalibration.DEFAULT_DEADZONE
-            PadTestInput.onMotion(e, deadzone)
+            val calibration = info?.let { padController.calibrationOf(it) } ?: PadCalibration()
+            PadTestInput.onMotion(e, calibration)
             return true
         }
         // Joystick as a D-pad: D-pad hat takes priority, with the left stick as a fallback. Edge-triggered—emit once when fully deflected, and return to center before moving another step,

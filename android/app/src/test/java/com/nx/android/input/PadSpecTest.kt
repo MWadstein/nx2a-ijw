@@ -23,7 +23,7 @@ class PadSpecTest {
         val lines = text.trim().lines()
         assertEquals("v1", lines[0])
         assertEquals("dev 3 labels=1 coded=0 player=1 dz=0.15 tr=0.55", lines[1])
-        assertTrue(lines.contains("dev 7 labels=0 coded=0 player=0 dz=0.12 tr=0.5"))
+        assertTrue(lines.contains("dev 7 labels=0 coded=0 player=0 dz=0 tr=0"))
     }
 
     @Test
@@ -33,7 +33,7 @@ class PadSpecTest {
         ))
         assertTrue(!text.contains("bind"))
         assertTrue(!text.contains("unbind"))
-        assertEquals("dev 1 labels=0 coded=0 player=0 dz=0.12 tr=0.5", text.trim().lines()[1])
+        assertEquals("dev 1 labels=0 coded=0 player=0 dz=0 tr=0", text.trim().lines()[1])
     }
 
     @Test
@@ -44,8 +44,8 @@ class PadSpecTest {
             PadSpec.Device(deviceId = 6, labels = false),
         ))
         val lines = text.trim().lines()
-        assertEquals("dev 5 labels=1 coded=1 player=0 dz=0.12 tr=0.5", lines[1])
-        assertEquals("dev 6 labels=0 coded=0 player=0 dz=0.12 tr=0.5", lines[2])
+        assertEquals("dev 5 labels=1 coded=1 player=0 dz=0 tr=0", lines[1])
+        assertEquals("dev 6 labels=0 coded=0 player=0 dz=0 tr=0", lines[2])
     }
 
     @Test
@@ -56,8 +56,34 @@ class PadSpecTest {
             PadSpec.Device(deviceId = 4, labels = false),
         ))
         val lines = text.trim().lines()
-        assertEquals("dev 2 labels=0 coded=0 player=0 dz=0.12 tr=0.5 ztrig=1 rxstick=1", lines[1])
-        assertEquals("dev 3 labels=0 coded=0 player=0 dz=0.12 tr=0.5 ztrig=1", lines[2])
-        assertEquals("dev 4 labels=0 coded=0 player=0 dz=0.12 tr=0.5", lines[3])   // No glyphs means no new keys: byte-for-byte identical to the old table.
+        assertEquals("dev 2 labels=0 coded=0 player=0 dz=0 tr=0 ztrig=1 rxstick=1", lines[1])
+        assertEquals("dev 3 labels=0 coded=0 player=0 dz=0 tr=0 ztrig=1", lines[2])
+        assertEquals("dev 4 labels=0 coded=0 player=0 dz=0 tr=0", lines[3])   // No glyphs means no new keys: byte-for-byte identical to the old table.
+    }
+
+    @Test
+    fun `each stick's dead zone and rest position ride in the dev line`() {
+        val text = PadSpec.build(listOf(
+            PadSpec.Device(
+                deviceId = 8,
+                labels = false,
+                calibration = PadCalibration(
+                    deadzone = 0.1f,
+                    deadzoneRight = 0.3f,
+                    centerLeft = StickCenter(0.04f, -0.02f),
+                    centerRight = StickCenter(0f, 0.05f),
+                ),
+            ),
+            PadSpec.Device(deviceId = 9, labels = false, calibration = PadCalibration(deadzone = 0.1f)),
+        ))
+        val lines = text.trim().lines()
+        assertEquals("dev 8 labels=0 coded=0 player=0 dz=0.1 dzr=0.3 cl=0.04,-0.02 cr=0,0.05 tr=0", lines[1])
+        // Nothing set: no new keys — the right stick shares the left dead zone and neither rests off the middle.
+        assertEquals("dev 9 labels=0 coded=0 player=0 dz=0.1 tr=0", lines[2])
+        // The two zones are independent, so the right one may be smaller than the left.
+        val smaller = PadSpec.build(listOf(
+            PadSpec.Device(deviceId = 10, labels = false, calibration = PadCalibration(deadzone = 0.3f, deadzoneRight = 0.05f)),
+        ))
+        assertEquals("dev 10 labels=0 coded=0 player=0 dz=0.3 dzr=0.05 tr=0", smaller.trim().lines()[1])
     }
 }

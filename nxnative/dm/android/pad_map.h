@@ -7,7 +7,7 @@
 // host has no JSON parser):
 //
 //   v1
-//   dev 3 labels=1 coded=1 dz=0.15 tr=0.55 player=1 ztrig=1 rxstick=1
+//   dev 3 labels=1 coded=1 dz=0.15 dzr=0.2 cl=0.02,-0.01 tr=0.55 player=1 ztrig=1 rxstick=1
 //   bind scan:305 a
 //   unbind scan:314
 //   dev 7 labels=0 dz=0.12 tr=0.5
@@ -18,6 +18,12 @@
 //
 // The "player" of a device is which player it plays: 0 is player 1 (the default, so a table without it behaves
 // as it always did), 1..7 are players 2..8, and -1 means the player set that controller aside (it does nothing).
+//
+// The sticks: a stick nobody touched has no dead zone at all (the default is 0: every push reaches the game).
+// "dz" is the left stick's dead zone and "dzr" the right one's (a stick of its own: a worn right stick
+// can be numbed without numbing the left; a file that states only "dz" gives that zone to both sticks). "cl=x,y" and "cr=x,y" are the
+// two sticks' rest positions, as the app measured them (a stick that no longer returns to 0 at rest): taken off
+// every value before the dead zone, so "stick centring" is the app's capture, not a host setting.
 //
 // The default dictionary is what the game sees when the player changed nothing: the Switch's layout by position
 // (X on top, Y on the left, A on the right, B at the bottom). The position comes from the scan code, which is the
@@ -33,6 +39,7 @@
 #ifndef DM_PAD_MAP_H
 #define DM_PAD_MAP_H
 
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -71,8 +78,8 @@ enum { PAD_N = sizeof pad_buttons / sizeof pad_buttons[0] };
 #define PAD_DISABLED "__disabled__"
 
 // The defaults: the stick's dead zone and the trigger's threshold (what the host uses today).
-#define PAD_DEFAULT_DEADZONE 0.12f
-#define PAD_DEFAULT_TRIGGER 0.5f
+#define PAD_DEFAULT_DEADZONE 0.0f
+#define PAD_DEFAULT_TRIGGER 0.0f
 
 // The Android axis ids the event carries (MotionEvent's): the event's axis array is X Y Z RZ LTRIGGER RTRIGGER HAT_X HAT_Y BRAKE GAS RX RY.
 enum {
@@ -94,8 +101,11 @@ typedef struct {
     int labels;          // 1: the face buttons by their label, 0: by their position
     int coded;           // 1: the controller reports its face buttons by their print (the code names are the prints)
     int player;          // 0: player 1, 1..7: players 2..8, -1: set aside (the controller does nothing)
-    float deadzone;      // < 0: the default
+    float deadzone;      // the left stick's; < 0: the default
+    float deadzone_right; // the right stick's; < 0: the left stick's
     float trigger;       // < 0: the default
+    float center[2][2];  // each stick's rest position (x, y; the left one first) as the app measured it
+    int centered[2];     // 1: that stick's rest position was measured (its centre is taken off every value)
     int ztrig;           // 1: this device's analog triggers live on Z/RZ (they are one-directional there), not on LTRIGGER/RTRIGGER
     int rxstick;         // 1: this device's right stick lives on RX/RY, not on Z/RZ
     int nbindings;
@@ -176,7 +186,7 @@ static inline pad_map_device *pad_map_device_mut(pad_map_t *m, int device) {
     if (m->n >= PAD_MAP_MAX_DEVICES) return NULL;
     pad_map_device *d = &m->devices[m->n++];
     memset(d, 0, sizeof *d);
-    d->device = device; d->labels = -1; d->player = 0; d->deadzone = -1; d->trigger = -1;   // -1: the environment decides
+    d->device = device; d->labels = -1; d->player = 0; d->deadzone = -1; d->deadzone_right = -1; d->trigger = -1;   // -1: the environment decides
     return d;
 }
 
@@ -206,6 +216,23 @@ static inline float pad_map_float(const char *line, const char *key, float fallb
     return fallback;
 }
 
+// The two numbers of a "key=x,y" pair ("cl=0.02,-0.01"): 1 when it is there and both are numbers.
+static inline int pad_map_pair(const char *line, const char *key, float *a, float *b) {
+    size_t n = strlen(key);
+    for (const char *p = line; (p = strstr(p, key)); p += n) {
+        if (p != line && p[-1] != ' ') continue;
+        if (p[n] != '=') continue;
+        char *end = NULL;
+        float x = (float)strtod(p + n + 1, &end);
+        if (!end || *end != ',') return 0;
+        float y = (float)strtod(end + 1, &end);
+        if (!end || (*end && *end != ' ')) return 0;
+        *a = x; *b = y;
+        return 1;
+    }
+    return 0;
+}
+
 // The table from the app's text. A line that is not understood is skipped: a broken table is a table with fewer
 // entries, never a crash.
 static inline int pad_map_parse(pad_map_t *m, const char *spec) {
@@ -226,6 +253,9 @@ static inline int pad_map_parse(pad_map_t *m, const char *spec) {
             cur->coded = pad_map_value(line, "coded", 0);   // how it reports the face buttons (the app works it out)
             cur->player = pad_map_value(line, "player", 0);   // 0: player 1 (the default), -1: set aside
             cur->deadzone = pad_map_float(line, "dz", -1);
+            cur->deadzone_right = pad_map_float(line, "dzr", -1);   // the right stick's own (the left one's when it has none)
+            cur->centered[0] = pad_map_pair(line, "cl", &cur->center[0][0], &cur->center[0][1]);   // the sticks' rest positions
+            cur->centered[1] = pad_map_pair(line, "cr", &cur->center[1][0], &cur->center[1][1]);
             cur->trigger = pad_map_float(line, "tr", -1);
             cur->ztrig = pad_map_value(line, "ztrig", 0);     // the axis roles: the app works them out from the device's own ranges;
             cur->rxstick = pad_map_value(line, "rxstick", 0); // a device without them plays the way it always did
@@ -294,13 +324,60 @@ static inline int pad_map_labels(const pad_map_t *m, int device) {
 // 1..7 are players 2..8, -1 means the player set that controller aside (it does nothing).
 static inline int pad_map_player(const pad_map_t *m, int device) {
     const pad_map_device *d = pad_map_device_of(m, device);
-    return d ? d->player : 0;
+    if (!d) return 0;
+    if (d->player < 0) return -1;
+    return d->player < DM_PLAYERS ? d->player : 0;   // a player the host cannot address plays player 1
+}
+
+// The players a new table takes a controller away from (bit p: player p + 1): a controller that was moved to
+// another player, set aside or unplugged cannot send the key-up its held keys need, so the player it left would
+// keep them pressed forever. The front end clears these players' state when a new table arrives; a controller
+// that only appeared changed nothing (there is nothing held yet).
+static inline uint32_t pad_map_release_mask(const pad_map_t *before, const pad_map_t *after) {
+    uint32_t m = 0;
+    for (int i = 0; i < before->n; i++) {
+        int id = before->devices[i].device, was = before->devices[i].player, now = -2;   // -2: gone from the table
+        for (int j = 0; j < after->n; j++) if (after->devices[j].device == id) { now = after->devices[j].player; break; }
+        if (now == was) continue;
+        if (was >= 0 && was < DM_PLAYERS) m |= 1u << was;
+        if (now >= 0 && now < DM_PLAYERS) m |= 1u << now;
+    }
+    return m;
 }
 
 // The stick's dead zone and the trigger's threshold for a device (the defaults when it has none).
 static inline float pad_map_deadzone(const pad_map_t *m, int device) {
     const pad_map_device *d = pad_map_device_of(m, device);
     return d && d->deadzone >= 0 ? d->deadzone : PAD_DEFAULT_DEADZONE;
+}
+// One stick's dead zone: the right one has its own when the app set it, the left one's otherwise.
+static inline float pad_map_deadzone_stick(const pad_map_t *m, int device, int right) {
+    const pad_map_device *d = pad_map_device_of(m, device);
+    if (!d) return PAD_DEFAULT_DEADZONE;
+    if (right && d->deadzone_right >= 0) return d->deadzone_right;
+    return d->deadzone >= 0 ? d->deadzone : PAD_DEFAULT_DEADZONE;
+}
+// One stick's rest position (1 when the app measured one): the front end takes it off every value.
+static inline int pad_map_center(const pad_map_t *m, int device, int right, float *x, float *y) {
+    const pad_map_device *d = pad_map_device_of(m, device);
+    int i = right ? 1 : 0;
+    if (!d || !d->centered[i]) { if (x) *x = 0; if (y) *y = 0; return 0; }
+    if (x) *x = d->center[i][0];
+    if (y) *y = d->center[i][1];
+    return 1;
+}
+
+// A stick's value for the game: the rest position the app measured is taken off first (a stick that no longer
+// returns to 0 at rest), then a radial dead zone — the push's direction is kept and what is left of the travel is
+// stretched back to the full range, so the value leaves the dead zone at 0 instead of jumping to its width, and a
+// diagonal stays a diagonal. A square-gated controller's corner (1, 1) comes out past 1; the front end's stick_xy
+// clamps its magnitude to the Switch's round gate.
+static inline void pad_map_stick(float *x, float *y, float cx, float cy, float dz) {
+    float vx = *x - cx, vy = *y - cy;
+    float m = sqrtf(vx * vx + vy * vy);
+    if (dz >= 1 || m <= dz) { *x = 0; *y = 0; return; }
+    float k = (m - dz) / ((1 - dz) * m);
+    *x = vx * k; *y = vy * k;
 }
 static inline float pad_map_trigger(const pad_map_t *m, int device) {
     const pad_map_device *d = pad_map_device_of(m, device);
@@ -316,7 +393,6 @@ static inline int pad_map_rxstick(const pad_map_t *m, int device) {
     const pad_map_device *d = pad_map_device_of(m, device);
     return d ? d->rxstick : 0;
 }
-
 // The bit an analog axis carries: the player's own binding for that half of the axis, else nothing (the triggers
 // and the hat are the front end's own business).
 static inline uint64_t pad_map_axis_bit(const pad_map_t *m, int device, int axis, float value) {

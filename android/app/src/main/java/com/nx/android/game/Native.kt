@@ -49,8 +49,8 @@ object Native {
 
     /**
      * Physical-controller mapping table: row-oriented text pushed from the controller center to the host (pad_map.h reads it).
-     * One section per device: face-button labels, stick dead zones (dz), trigger thresholds (tr), followed by its bindings.
-     * Pushed once at game startup and again whenever the player changes the bindings.
+     * One section per device: face-button labels, its calibration (dz, tr) and its axis roles, in the line format pad_map.h reads.
+     * Pushed at game startup, when a controller comes or goes, and whenever the player changes the profile in the gamepad center.
      */
     @JvmStatic external fun padMapping(spec: String)
 

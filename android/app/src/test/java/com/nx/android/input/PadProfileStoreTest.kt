@@ -3,6 +3,7 @@ package com.nx.android.input
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -123,6 +124,47 @@ class PadProfileStoreTest {
             assertTrue(profile.layoutConfirmed)   // An old profile chose by-label, treated as already confirmed
             assertFalse(profile.printCoded)   // An old profile has no such bit: positional reporting (which is what the vast majority of pads do)
             assertEquals("", profile.name)   // No name in the profile means empty
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `the calibration keeps each stick and its rest position`() {
+        val dir = Files.createTempDirectory("nx2a-pad").toFile()
+        try {
+            val store = store(dir)
+            val calibration = PadCalibration(
+                deadzone = 0.1f,
+                deadzoneRight = 0.35f,
+                trigger = 0.6f,
+                centerLeft = StickCenter(0.05f, -0.03f),
+                centerRight = StickCenter(-0.02f, 0.04f),
+            )
+            store.save(mapOf("device:abc" to PadProfileStore.Profile(key = "device:abc", calibration = calibration)))
+            val loaded = store.load().profiles.getValue("device:abc").calibration
+            assertEquals(0.1f, loaded.deadzone, 0.0001f)
+            assertEquals(0.35f, loaded.deadzoneRight, 0.0001f)
+            assertEquals(0.05f, loaded.centerLeft!!.x, 0.0001f)
+            assertEquals(-0.03f, loaded.centerLeft!!.y, 0.0001f)
+            assertEquals(-0.02f, loaded.centerRight!!.x, 0.0001f)
+            assertEquals(0.04f, loaded.centerRight!!.y, 0.0001f)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `a calibration written before the sticks were separate still reads`() {
+        val dir = Files.createTempDirectory("nx2a-pad").toFile()
+        try {
+            val old = """{"schemaVersion":1,"pads":{"device:abc":{"name":"Pad","persistent":true,"labels":false,"layoutConfirmed":true,"printCoded":false,"calibration":{"deadzone":0.2,"trigger":0.6}}}}"""
+            val calibration = store(dir).decode(old).getValue("device:abc").calibration
+            assertEquals(0.2f, calibration.deadzone, 0.0001f)
+            assertEquals(0.2f, calibration.deadzoneRight, 0.0001f)   // the right stick shares the left one's
+            assertEquals(0.6f, calibration.trigger, 0.0001f)
+            assertNull(calibration.centerLeft)
+            assertNull(calibration.centerRight)
         } finally {
             dir.deleteRecursively()
         }

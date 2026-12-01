@@ -11,6 +11,9 @@ import java.io.File
  * by printed label), the dead zone, and trigger thresholds.
  * It is **not game-specific**: switching games keeps the same profile.
  *
+ * The calibration records each stick's own dead zone and rest position; a file written before they existed still
+ * reads (the right stick shares the left one's dead zone, and no rest position is measured).
+ *
  * If it is corrupted: treat the entire profile as absent (returning to the factory mapping), and move the bad file aside for reference—the controller center can still open normally.
  */
 class PadProfileStore(private val file: File) {
@@ -56,10 +59,15 @@ class PadProfileStore(private val file: File) {
                     .put("labels", profile.labels)
                     .put("layoutConfirmed", profile.layoutConfirmed)
                     .put("printCoded", profile.printCoded)
-                if (profile.calibration.configured) {
-                    entry.put("calibration", JSONObject()
-                        .put("deadzone", profile.calibration.deadzone.toDouble())
-                        .put("trigger", profile.calibration.trigger.toDouble()))
+                val calibration = profile.calibration
+                if (calibration.configured) {
+                    val json = JSONObject()
+                        .put("deadzone", calibration.deadzone.toDouble())
+                        .put("trigger", calibration.trigger.toDouble())
+                    if (calibration.deadzoneRight != calibration.deadzone) json.put("deadzoneRight", calibration.deadzoneRight.toDouble())
+                    calibration.centerLeft?.let { json.put("centerLeft", JSONObject().put("x", it.x.toDouble()).put("y", it.y.toDouble())) }
+                    calibration.centerRight?.let { json.put("centerRight", JSONObject().put("x", it.x.toDouble()).put("y", it.y.toDouble())) }
+                    entry.put("calibration", json)
                 }
                 pads.put(key, entry)
             }
@@ -113,9 +121,13 @@ class PadProfileStore(private val file: File) {
         for (key in pads.keys()) {
             val entry = pads.optJSONObject(key) ?: continue
             val calibration = entry.optJSONObject("calibration")?.let {
+                val deadzone = it.optDouble("deadzone", PadCalibration.DEFAULT_DEADZONE.toDouble()).toFloat()
                 PadCalibration(
-                    deadzone = it.optDouble("deadzone", PadCalibration.DEFAULT_DEADZONE.toDouble()).toFloat(),
+                    deadzone = deadzone,
+                    deadzoneRight = it.optDouble("deadzoneRight", deadzone.toDouble()).toFloat(),
                     trigger = it.optDouble("trigger", PadCalibration.DEFAULT_TRIGGER.toDouble()).toFloat(),
+                    centerLeft = center(it.optJSONObject("centerLeft")),
+                    centerRight = center(it.optJSONObject("centerRight")),
                 )
             } ?: PadCalibration()
             val labels = entry.optBoolean("labels", false)
@@ -130,6 +142,12 @@ class PadProfileStore(private val file: File) {
             )
         }
         return out
+    }
+
+    private fun center(json: JSONObject?): StickCenter? {
+        if (json == null) return null
+        val point = StickCenter(json.optDouble("x", 0.0).toFloat(), json.optDouble("y", 0.0).toFloat())
+        return if (point.moves) point else null
     }
 
     private fun readTextOrNull(target: File): String? =

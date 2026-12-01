@@ -62,6 +62,9 @@ internal fun PadLayoutPrompt(
     isLast: Boolean,
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
+    // Asked from the gamepad centre: there is no game behind the question, so the last step says "Done" (and the
+    // centre comes back) instead of "Play".
+    fromCenter: Boolean = false,
 ) {
     val states by PadTestInput.states.collectAsState()
     val state = states[device.id]
@@ -75,8 +78,11 @@ internal fun PadLayoutPrompt(
     val density = LocalDensity.current
     val layoutNote = stringResource(R.string.pad_layout_prompt_layout_note)
     val holdHelp = stringResource(
-        if (isLast) R.string.pad_layout_prompt_hold_help
-        else R.string.pad_layout_prompt_hold_help_next,
+        if (isLast) {
+            if (fromCenter) R.string.pad_layout_prompt_hold_help_done else R.string.pad_layout_prompt_hold_help
+        } else {
+            R.string.pad_layout_prompt_hold_help_next
+        },
     )
     val noteStyle = MaterialTheme.typography.bodySmall.copy(
         fontSize = MaterialTheme.typography.bodySmall.fontSize * 1.5f,
@@ -220,7 +226,15 @@ internal fun PadLayoutPrompt(
                 TextButton(onClick = onCancel) { Text(stringResource(R.string.common_cancel)) }
                 Spacer(Modifier.width(8.dp))
                 TextButton(onClick = onConfirm, enabled = ready) {
-                    Text(stringResource(if (isLast) R.string.pad_layout_prompt_play else R.string.pad_layout_prompt_next))
+                    Text(
+                        stringResource(
+                            if (isLast) {
+                                if (fromCenter) R.string.common_done else R.string.pad_layout_prompt_play
+                            } else {
+                                R.string.pad_layout_prompt_next
+                            },
+                        ),
+                    )
                 }
             }
         }

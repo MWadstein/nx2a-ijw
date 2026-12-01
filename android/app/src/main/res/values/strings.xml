@@ -650,8 +650,16 @@
     <string name="pad_center_bluetooth">Bluetooth settings</string>
     <string name="pad_center_scope">What the controller is doing</string>
     <string name="pad_center_calibration">Calibration</string>
-    <string name="pad_center_deadzone">Stick dead zone</string>
-    <string name="pad_center_trigger">Trigger threshold</string>
+    <string name="pad_center_deadzone">Left stick dead zone</string>
+    <string name="pad_center_deadzone_right">Right stick dead zone</string>
+    <string name="pad_center_trigger">Analog trigger threshold</string>
+    <string name="pad_center_center_sticks">Center the sticks</string>
+    <string name="pad_center_center_hint">Let go of a stick and measure where it rests; a stick that no longer returns to the middle stops pushing on its own.</string>
+    <string name="pad_center_center_left">Center the left stick</string>
+    <string name="pad_center_center_right">Center the right stick</string>
+    <string name="pad_center_center_waiting">Do not touch the stick</string>
+    <string name="pad_center_layout_again">Set the layout again</string>
+    <string name="pad_center_reset_defaults">Reset to defaults</string>
     <string name="pad_layout_title">Face buttons</string>
     <string name="pad_layout_position">By position (Switch)</string>
     <string name="pad_layout_label">By label (Xbox)</string>
@@ -667,6 +675,7 @@
     <string name="pad_layout_prompt_ready_text">Test the four face buttons.</string>
     <string name="pad_layout_prompt_layout_note">These buttons represent the Switch controller layout.</string>
     <string name="pad_layout_prompt_hold_help">Hold the right button for 1 second to play. Hold the bottom button for 1 second to cancel.</string>
+    <string name="pad_layout_prompt_hold_help_done">Hold the right button for 1 second to save. Hold the bottom button for 1 second to cancel.</string>
     <string name="pad_layout_prompt_hold_help_next">Hold the right button for 1 second to set up the next controller. Hold the bottom button for 1 second to cancel.</string>
     <string name="pad_layout_prompt_play">Play</string>
     <string name="pad_layout_prompt_next">Next</string>
@@ -676,7 +685,7 @@
     <string name="pad_report_label">By label</string>
     <string name="pad_report_detect">Detect</string>
     <string name="pad_report_hint">Press the button printed Y on the controller</string>
-    <string name="pad_center_vibrate">Test the vibration</string>
+    <string name="pad_center_vibrate">Vibration Test</string>
     <string name="pad_center_no_vibration">no vibration motor</string>
     <string name="pad_center_events">Events</string>
     <string name="pad_center_physical">Physical controller</string>

@@ -649,8 +649,16 @@
     <string name="pad_center_bluetooth">蓝牙设置</string>
     <string name="pad_center_scope">手柄此刻的动作</string>
     <string name="pad_center_calibration">校准</string>
-    <string name="pad_center_deadzone">摇杆死区</string>
-    <string name="pad_center_trigger">扳机阈值</string>
+    <string name="pad_center_deadzone">左摇杆死区</string>
+    <string name="pad_center_deadzone_right">右摇杆死区</string>
+    <string name="pad_center_trigger">模拟扳机阈值</string>
+    <string name="pad_center_center_sticks">摇杆居中</string>
+    <string name="pad_center_center_hint">松开摇杆，测量它静止时的位置；不再回到中心的摇杆便不会再自己推动画面。</string>
+    <string name="pad_center_center_left">左摇杆居中</string>
+    <string name="pad_center_center_right">右摇杆居中</string>
+    <string name="pad_center_center_waiting">不要碰摇杆</string>
+    <string name="pad_center_layout_again">重新设置布局</string>
+    <string name="pad_center_reset_defaults">恢复默认</string>
     <string name="pad_layout_title">面键</string>
     <string name="pad_layout_position">按位置（NS）</string>
     <string name="pad_layout_label">按印字（Xbox）</string>
@@ -666,6 +674,7 @@
     <string name="pad_layout_prompt_ready_text">可测试四个面键。</string>
     <string name="pad_layout_prompt_layout_note">这些按钮代表 Switch 手柄布局。</string>
     <string name="pad_layout_prompt_hold_help">长按右侧键 1 秒即可开始；长按下方键 1 秒即可取消。</string>
+    <string name="pad_layout_prompt_hold_help_done">按住右键 1 秒保存。按住下键 1 秒取消。</string>
     <string name="pad_layout_prompt_hold_help_next">长按右侧键 1 秒可设置下一只手柄；长按下方键 1 秒即可取消。</string>
     <string name="pad_layout_prompt_play">开始游戏</string>
     <string name="pad_layout_prompt_next">下一只</string>

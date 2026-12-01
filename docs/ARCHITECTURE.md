@@ -421,8 +421,8 @@ takes effect at once, without restarting the game. One game has one pair (like t
 **The gamepad center** (`com.nx.android.input/`, the app's side; `nxnative/dm/android/pad_map.h`, the host's side):
 a physical controller is a controller, not a game, so what the player changes about it is kept **per controller**
 (`files/pads/profiles.json`, keyed by the controller's fingerprint: its descriptor, its vendor and model and its axes'
-capabilities, hashed; two controllers of the same model get a session of their own). The profile holds the stick's
-dead zone, the trigger's threshold, whether the face buttons follow their **position** (the Switch's layout: the
+capabilities, hashed; two controllers of the same model get a session of their own). The profile holds each stick's
+own dead zone (the two are independent), the analog trigger's threshold, whether the face buttons follow their **position** (the Switch's layout: the
 bottom button is B, the right one A — the default, and what the host did before) or their **label** (an Xbox
 controller's A is the game's A), and whether the player explicitly confirmed that layout. The label belongs to the
 controller, not to the game, so the choice is per controller and not per game. Controllers without a durable
@@ -436,8 +436,14 @@ keep their own tables. The host looks the event's device up, applies that contro
 (the physical scan code first, the key code as the fallback), and falls back to the default dictionary — unchanged
 for a controller nobody touched. The key events carry the scan code (`dm_java_event`'s `key_scan`, from
 `KeyEvent.getScanCode()`), which lets one mapping table follow the same controller across phones. The calibration is
-per controller too: the dead zone is applied when the axis event comes in, the trigger's threshold when the button
-is derived from it.
+per controller too, and per stick: the rest position the app measured is taken off the axis first, then a radial
+dead zone (the push's direction kept, what is left of the travel stretched back to the full range: the value leaves
+the dead zone at 0 instead of jumping to its width, and a diagonal stays a diagonal — `pad_map_stick`), and the
+analog trigger's threshold is applied when the button is derived from it. A trigger that reports travel owns its own key:
+the key presses ZL/ZR only while the travel is at rest (a digital trigger, or one switched to digital), and once the
+travel is moving the threshold alone decides — otherwise the key would fire at the first touch and the threshold
+would do nothing. The centre's panel runs the same arithmetic, so the sticks and the triggers it draws are the ones
+the game receives.
 
 The face buttons are recognised by **one choice per controller**: by position (the Switch's four
 places: X on top, Y on the left, A on the right, B at the bottom) or by label (the A/B/X/Y the
@@ -446,7 +452,9 @@ default), stored per controller in its profile. The gamepad-center preview redra
 choice and lights the button the game receives, so the player can check it by pressing. Before a new controller's
 first game, the library asks the player to press the top, right, bottom and left face buttons in turn; those presses
 are confirmed as the Switch positions X/A/B/Y. The four unlabeled face positions stay visible and each taught
-position lights as its press completes. The first top press also identifies whether the controller reports
+position lights as its press completes. The centre also offers the question again ("set the layout again") and
+"reset to defaults", which returns its layout, report mode and calibration to the factory ones and asks the
+question again the next time it is connected. The first top press also identifies whether the controller reports
 by position or by its printed letters, so a controller that swaps the top and left codes still calibrates correctly.
 The final held press is cleared before the ready view, and the taught positions return to their idle color so live
 button presses remain visible. The prompt keeps the same narrow width and shows the same four-button style with

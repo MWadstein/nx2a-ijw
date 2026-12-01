@@ -239,6 +239,8 @@ fun AppRoot(
     agentGate: AgentGate,
     padCenterOpen: Boolean,
     onPadCenter: (Boolean) -> Unit,
+    /** Ask the four-point layout question again from the gamepad centre (null: the centre offers no such action). */
+    onLayoutAgain: ((GamepadScan.Info) -> Unit)? = null,
     // the assistant's full chat page: the portrait room (the activity turns the screen portrait for it);
     // the quick surface — the top bar's icon and the side panel — lives inside MainScreen and needs no orientation
     agentFullOpen: Boolean = false,
@@ -302,6 +304,7 @@ fun AppRoot(
                         agentGate = agentGate,
                         padCenterOpen = padCenterOpen,
                         onPadCenter = onPadCenter,
+                        onLayoutAgain = onLayoutAgain,
                         agentFullOpen = agentFullOpen,
                         onAgentFull = onAgentFull,
                         onInstallAgent = onInstallAgent,
@@ -527,6 +530,8 @@ fun MainScreen(
     agentGate: AgentGate,
     padCenterOpen: Boolean,
     onPadCenter: (Boolean) -> Unit,
+    /** Ask the four-point layout question again from the gamepad centre (null: the centre offers no such action). */
+    onLayoutAgain: ((GamepadScan.Info) -> Unit)? = null,
     agentFullOpen: Boolean = false,
     onAgentFull: (Boolean) -> Unit = {},
     onInstallAgent: () -> Unit = {},
@@ -732,6 +737,7 @@ fun MainScreen(
             PadCenterScreen(
                 controller = padController,
                 onClose = { onPadCenter(false) },
+                onLayoutAgain = onLayoutAgain,
                 // Who plays as whom: one global config (shared by all games; when the library page is visible there is no game running anyway)
                 assignment = remember { PadPlayers(padCtx, PadPlayers.GLOBAL).load() },
             )

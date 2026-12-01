@@ -7,8 +7,12 @@ package com.nx.android.input
  *
  * ```
  * v1
- * dev 3 labels=1 coded=1 dz=0.15 tr=0.55 player=1
+ * dev 3 labels=1 coded=1 dz=0.15 dzr=0.2 cl=0.02,-0.01 cr=0.1,0 tr=0.55 player=1
  * ```
+ *
+ * `dz` is the left stick's dead zone, `dzr` the right stick's own (the left one's when it has none), and `cl`/`cr`
+ * the sticks' measured rest positions (taken off before the dead zone); all three are written only when the player
+ * has changed them.
  *
  * A device is identified by its Android input device ID: the host looks up the same table using the event's device, so two controllers of the same model are mapped independently.
  * player is the player number: 0 means player 1 (also the default when omitted), 1~3 mean players 2~4, and -1 means idle (its input is ignored).
@@ -35,7 +39,11 @@ object PadSpec {
                 .append(" coded=").append(if (device.printCoded) 1 else 0)
                 .append(" player=").append(device.player)
                 .append(" dz=").append(format(device.calibration.deadzone))
-                .append(" tr=").append(format(device.calibration.trigger))
+            val calibration = device.calibration
+            if (calibration.deadzoneRight != calibration.deadzone) out.append(" dzr=").append(format(calibration.deadzoneRight))
+            calibration.centerLeft?.let { out.append(" cl=").append(format(it.x)).append(',').append(format(it.y)) }
+            calibration.centerRight?.let { out.append(" cr=").append(format(it.x)).append(',').append(format(it.y)) }
+            out.append(" tr=").append(format(calibration.trigger))
             if (device.zTrig) out.append(" ztrig=1")
             if (device.rxStick) out.append(" rxstick=1")
             out.append('\n')

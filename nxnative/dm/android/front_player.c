@@ -44,6 +44,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/timerfd.h>
 #include <unistd.h>
 
 void front_run(void (*guest)(void)) { guest(); }   // no window: the guest runs on the calling thread (the adb shell's dmhost)
@@ -193,6 +194,14 @@ static void stick_xy(float x, float y, int32_t *ox, int32_t *oy) {
     if (m > 1.0f) { x /= m; y /= m; }
     *ox = axis(x); *oy = axis(y);
 }
+// One stick as the event brings it, made the value the player and the game expect: the app's resting position
+// for this stick taken off, then its own dead zone (pad_map.h: pad_map_stick). The right stick has its own dead
+// zone, so a worn right stick is numbed without touching the left one.
+static void stick_in(int device, int right, float *x, float *y) {
+    float cx, cy;
+    pad_map_center(&g_map, device, right, &cx, &cy);
+    pad_map_stick(x, y, cx, cy, pad_map_deadzone_stick(&g_map, device, right));
+}
 static uint64_t g_shake_btn;   // DM_BTN_SHAKE while the device is being shaken (below); input thread only
 static uint32_t g_mask = 1;    // the players with a controller (bit p = player p + 1; player 1 always)
 static int g_hap_dev[DM_PLAYERS]; static uint32_t g_hap_known;   // the controller whose motor plays each player (-1: the device's own body)
@@ -260,24 +269,34 @@ static void pad_publish(void) {
     dm_pad_players(g_mask);
 }
 
+static void defer_clear(int p);   // defined with the trigger grace below
+
 // The player's own table for the controllers (the app's gamepad center pushes it: pad_map.h's line format).
 void dm_pad_mapping_set(const char *spec) {
+    static pad_map_t before;   // the table the previous push left: a controller's player is compared against it
+    before = g_map;
     int n = pad_map_parse(&g_map, spec);
+    // A controller that moved to another player, was set aside or unplugged cannot send the key-up its held keys
+    // need: that player keeps nothing pressed (a controller that only appeared changed nothing).
+    uint32_t release = pad_map_release_mask(&before, &g_map);
+    for (int p = 0; p < DM_PLAYERS; p++) if (release >> p & 1) {
+        g_btn[p] = 0; g_axis_btn[p] = 0; memset(g_ax[p], 0, sizeof g_ax[p]); defer_clear(p);
+        LOG("[input] player %d's controller moved or went away: its keys are released", p + 1);
+    }
     haptics_devices();   // the motors follow the table: a controller that went away leaves its player to the device's body
     LOG("[input] the controllers' table: %d device(s)", n);
     for (int i = 0; i < g_map.n; i++) {
         int p = g_map.devices[i].player;
         LOG("[input]   the input device %d plays %s", g_map.devices[i].device, p < 0 ? "nobody (it sits out)" : p == 0 ? "player 1" : "another player");
     }
-    // the table changed: a controller that went away leaves its player with nothing pressed (the keys it held
-    // are released now, not at the next key event)
+    // the players with a controller changed: the mask follows (a player that lost its controller keeps nothing pressed)
     pad_publish();
 }
 
 // Everything the controller holds is released: the gamepad center mutes the input while it is open, so a key the
 // player held when it opened (and released while it was open) must not stay pressed in the game.
 void dm_pad_release_all(void) {
-    for (int p = 0; p < DM_PLAYERS; p++) { g_btn[p] = 0; g_axis_btn[p] = 0; memset(g_ax[p], 0, sizeof g_ax[p]); }
+    for (int p = 0; p < DM_PLAYERS; p++) { g_btn[p] = 0; g_axis_btn[p] = 0; memset(g_ax[p], 0, sizeof g_ax[p]); defer_clear(p); }
     for (int p = 0; p < DM_PLAYERS; p++) dm_pad_set_player(p, 0, 0, 0, 0, 0);
     LOG("[input] the controller's keys are all released");
 }
@@ -511,6 +530,108 @@ int front_text_input(const char *title, const char *sub, const char *guide, cons
     return ok;
 }
 
+// A trigger whose travel is above this is moving: its own key no longer presses it (a digital trigger never reads it).
+#define TRIGGER_REST 0.02f
+
+// A trigger's key waits this long before it counts. A controller that reports both — its key at the first touch and
+// the travel a moment later — would otherwise flash the button before the threshold takes over: the travel arrives
+// inside this window, cancels the key, and the threshold alone owns the press. A digital trigger sends no travel,
+// so its key presses when the window ends (the app's controller preview waits the same way).
+#define TRIGGER_GRACE_MS 50
+
+static pthread_mutex_t g_defer_mu = PTHREAD_MUTEX_INITIALIZER;
+static struct { uint64_t bit; int64_t due; int dev; } g_defer[DM_PLAYERS];   // a trigger key waiting out its grace, per player
+static int g_defer_fd = -1;                                                  // the timer that ends it, on the input thread's looper
+
+// A trigger that pressed by its key alone (the grace ended with no travel behind it) is digital: its next press
+// does not wait. A travel sample that arrives later — the pad switched back, or another controller took its place —
+// clears the mark, so the next press waits again. The cost of the grace is then only the first press after a
+// controller connects or changes mode, not every press.
+static pthread_mutex_t g_kind_mu = PTHREAD_MUTEX_INITIALIZER;
+static struct { int dev; unsigned bits; } g_kind[PAD_MAP_MAX_DEVICES];   // 1 = left trigger, 2 = right
+
+static unsigned kind_bit(uint64_t bit) { return bit == DM_BTN_ZL ? 1u : bit == DM_BTN_ZR ? 2u : 0u; }
+
+static int kind_digital(int dev, uint64_t bit) {
+    unsigned want = kind_bit(bit);
+    if (!want) return 0;
+    int on = 0;
+    pthread_mutex_lock(&g_kind_mu);
+    for (int i = 0; i < PAD_MAP_MAX_DEVICES; i++) if (g_kind[i].dev == dev) { on = (g_kind[i].bits & want) != 0; break; }
+    pthread_mutex_unlock(&g_kind_mu);
+    return on;
+}
+
+static void kind_set(int dev, uint64_t bit, int on) {
+    unsigned want = kind_bit(bit);
+    if (!want) return;
+    pthread_mutex_lock(&g_kind_mu);
+    int i = 0;
+    for (; i < PAD_MAP_MAX_DEVICES; i++) if (g_kind[i].dev == dev || g_kind[i].dev == 0) break;
+    if (i == PAD_MAP_MAX_DEVICES) i = 0;   // no slot free: the first one starts over (a table of pads is at most 8)
+    g_kind[i].dev = dev;
+    if (on) g_kind[i].bits |= want; else g_kind[i].bits &= ~want;
+    pthread_mutex_unlock(&g_kind_mu);
+}
+
+static int64_t now_ms(void) {
+    struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
+    return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+
+static void defer_arm(int64_t due) {
+    if (g_defer_fd < 0) return;
+    struct itimerspec t; memset(&t, 0, sizeof t);
+    int64_t ms = due - now_ms(); if (ms < 0) ms = 0;
+    t.it_value.tv_sec = (time_t)(ms / 1000);
+    t.it_value.tv_nsec = (long)(ms % 1000) * 1000000L;
+    timerfd_settime(g_defer_fd, 0, &t, NULL);   // one deadline at a time is enough: presses come one after another
+}
+
+// The grace is over: a trigger key still held with no travel behind it is a digital trigger's, and it presses.
+static int on_defer(int fd, int events, void *data) {
+    (void)events; (void)data;
+    uint64_t ticks; while (read(fd, &ticks, sizeof ticks) > 0) { }
+    int64_t now = now_ms(), next = 0;
+    pthread_mutex_lock(&g_defer_mu);
+    for (int p = 0; p < DM_PLAYERS; p++) {
+        if (!g_defer[p].bit) continue;
+        if (g_defer[p].due > now) { if (!next || g_defer[p].due < next) next = g_defer[p].due; continue; }
+        g_btn[p] |= g_defer[p].bit;
+        kind_set(g_defer[p].dev, g_defer[p].bit, 1);   // no travel came: this controller's trigger is digital
+        g_defer[p].bit = 0;
+    }
+    pthread_mutex_unlock(&g_defer_mu);
+    if (next) defer_arm(next);
+    pad_publish();
+    return 1;
+}
+
+/** 1 when the press waits for the timer, 0 when there is no timer yet and it has to press now. */
+static int defer_start(int p, int dev, uint64_t bit) {
+    if (g_defer_fd < 0) return 0;
+    pthread_mutex_lock(&g_defer_mu);
+    g_defer[p].bit |= bit;
+    g_defer[p].dev = dev;
+    g_defer[p].due = now_ms() + TRIGGER_GRACE_MS;
+    int64_t due = g_defer[p].due;
+    pthread_mutex_unlock(&g_defer_mu);
+    defer_arm(due);
+    return 1;
+}
+
+static void defer_cancel(int p, uint64_t bit) {
+    pthread_mutex_lock(&g_defer_mu);
+    g_defer[p].bit &= ~bit;
+    pthread_mutex_unlock(&g_defer_mu);
+}
+
+static void defer_clear(int p) {
+    pthread_mutex_lock(&g_defer_mu);
+    g_defer[p].bit = 0;
+    pthread_mutex_unlock(&g_defer_mu);
+}
+
 // ---- input: the keys and the controllers ----
 // The touches are the app's now: it works out what every touch hit (its own hit test) and tells the host what the game should see
 // (dm_pad_input). The host only takes the physical controller's input.
@@ -536,6 +657,22 @@ static int handle_event(const dm_java_event *e) {
         }
         atomic_store(&g_pad_in, e->device);   // a controller is in use: the app hides the gamepad
         if (p < 0) return 1;
+        // A trigger that reports travel owns its own key: while the travel moves the axis and the threshold decide,
+        // at rest the key does (a digital trigger, or one switched to digital - the mode can change at any time).
+        // A press waits out TRIGGER_GRACE_MS first, so a controller that sends both does not flash the key.
+        if (bit == DM_BTN_ZL || bit == DM_BTN_ZR) {
+            int moving = (bit == DM_BTN_ZL ? g_ax[p][4] : g_ax[p][5]) > TRIGGER_REST;
+            if (!down) {   // released, maybe before the grace ended: it never presses
+                defer_cancel(p, bit);
+                if (g_btn[p] & bit) { g_btn[p] &= ~bit; pad_publish(); }
+                return 1;
+            }
+            if (moving || e->key_repeat != 0) return 1;
+            haptics_device(p, e->device);
+            if (kind_digital(e->device, bit)) { g_btn[p] |= bit; pad_publish(); return 1; }   // it never sends travel
+            if (!defer_start(p, e->device, bit)) { g_btn[p] |= bit; pad_publish(); }          // no timer yet: press at once
+            return 1;
+        }
         haptics_device(p, e->device);   // this controller's motor is this player's
         if (down) g_btn[p] |= bit; else if (e->key_action == AKEY_EVENT_ACTION_UP) g_btn[p] &= ~bit;
         pad_publish(); return 1;
@@ -547,16 +684,16 @@ static int handle_event(const dm_java_event *e) {
         if (p < 0) return 1;
         haptics_device(p, e->device);   // this controller's motor is this player's
         float *ax = g_ax[p];
-        float dz = pad_map_deadzone(&g_map, e->device);   // the stick's dead zone: the device's own (the default when it has none)
         int ztrig = pad_map_ztrig(&g_map, e->device);     // the app's read of this device's axes: its triggers are one-directional Z/RZ
         int rxstick = pad_map_rxstick(&g_map, e->device); // and its right stick is on RX/RY (a device with no roles plays the old way)
         // The left stick always comes from X/Y; the right one from RX/RY when the device is that kind, from Z/RZ
-        // otherwise (a Z/RZ-trigger device without RX/RY has no right stick we know of: it stays at rest).
-        for (int i = 0; i < 2; i++) { float v = e->axis[i]; ax[i] = (v > -dz && v < dz) ? 0 : v; }
+        // otherwise (a Z/RZ-trigger device without RX/RY has no right stick we know of: it stays at rest). Each
+        // stick's own dead zone and its measured rest position are applied here (pad_map.h, the app's calibration).
+        { float x = e->axis[0], y = e->axis[1]; stick_in(e->device, 0, &x, &y); ax[0] = x; ax[1] = y; }
         if (rxstick) {
-            for (int i = 0; i < 2; i++) { float v = e->axis[10 + i]; ax[2 + i] = (v > -dz && v < dz) ? 0 : v; }
+            float x = e->axis[10], y = e->axis[11]; stick_in(e->device, 1, &x, &y); ax[2] = x; ax[3] = y;
         } else if (!ztrig) {
-            for (int i = 0; i < 2; i++) { float v = e->axis[2 + i]; ax[2 + i] = (v > -dz && v < dz) ? 0 : v; }
+            float x = e->axis[2], y = e->axis[3]; stick_in(e->device, 1, &x, &y); ax[2] = x; ax[3] = y;
         } else {
             ax[2] = 0; ax[3] = 0;
         }
@@ -594,6 +731,13 @@ static int handle_event(const dm_java_event *e) {
         }
         ab |= pad_map_axis_bit(&g_map, e->device, PAD_AXIS_HAT_X, ax[6]);
         ab |= pad_map_axis_bit(&g_map, e->device, PAD_AXIS_HAT_Y, ax[7]);
+        // a trigger's own key stops counting while its travel moves: below the threshold the axis presses nothing,
+        // so the button follows the travel, not the pad's first touch (a press still waiting out its grace is
+        // dropped too: the travel got here first, which is the point of the grace)
+        if (ax[4] > TRIGGER_REST) { defer_cancel(p, DM_BTN_ZL); kind_set(e->device, DM_BTN_ZL, 0); }
+        if (ax[5] > TRIGGER_REST) { defer_cancel(p, DM_BTN_ZR); kind_set(e->device, DM_BTN_ZR, 0); }
+        if (ax[4] > TRIGGER_REST && ax[4] <= tr) g_btn[p] &= ~DM_BTN_ZL;
+        if (ax[5] > TRIGGER_REST && ax[5] <= tr) g_btn[p] &= ~DM_BTN_ZR;
         g_axis_btn[p] = ab;
         pad_publish(); return 1;
     }
@@ -723,6 +867,11 @@ static void shake_start(void) {
 }
 static void *input_thread(void *a) {
     (void)a; crash_thread_init(); g_ilooper = ALooper_prepare(0);
+    g_defer_fd = timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK | TFD_CLOEXEC);
+    if (g_defer_fd >= 0) {
+        if (ALooper_addFd(g_ilooper, g_defer_fd, 4, ALOOPER_EVENT_INPUT, on_defer, NULL) != 1)
+            LOG("[RED] front end: the trigger grace timer could not join the input loop");
+    } else LOG("[RED] front end: no timer for the trigger grace");
     shake_start();
     for (;;) ALooper_pollOnce(-1, NULL, NULL, NULL);
     return NULL;

@@ -34,8 +34,11 @@ Installed runtimes need rebuilding so the loading overlay and the thread-safe wa
 14: the sweep of upstream main at 043a781c8 changed the shared host and Vulkan core: the vertex SPIR-V patches, the
 texture cache and command-queue fixes, and the HID, Oodle and software-keyboard host fixes. No new JNI surface, but
 an installed runtime was built before these, so every pack's runtime is rebuilt on the next launch after this update.
+15: the host waits 50 ms before a trigger's own key counts: a controller that reports both its key and its travel no longer
+flashes ZL/ZR at the first touch, and the threshold alone owns the press (the app's controller preview waits the same way).
+Installed runtimes need rebuilding for the game to behave like the preview.
 """
-PLAYER_API_REVISION = 14
+PLAYER_API_REVISION = 15
 
 # The game profiles the player imports (a package of nxnative/dm/games/<title ID>/ folders) into their own folder: what the package was cut from.
 # PROFILES_REVISION orders the profiles a package holds: it is bumped whenever they change, a sync of upstream's profiles and a fix made here

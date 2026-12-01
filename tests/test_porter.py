@@ -1076,6 +1076,8 @@ class FpsLocker(unittest.TestCase):   # porter/fpslocker.py: FPSLocker-Warehouse
             self.assertEqual({p.build_id for p in pres.values()}, {self.BID, other})
             pre = pres.pop(self.BID, None)                               # the NSO's ID picks its own, whatever the rows named
             self.assertIsNotNone(pre); self.assertEqual(pre.take(), 'hello')
+            for p in pres.values():                                      # every thread joins before the fake server goes away
+                p.take()
         self.assertEqual(opened.call_count, 2)
         self.assertTrue((d / f'{self.BID[:16].upper()}.yaml').is_file())
         self.assertTrue((d / f'{other[:16].upper()}.yaml').is_file())

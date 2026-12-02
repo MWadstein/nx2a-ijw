@@ -29,7 +29,7 @@ object Drivers {
      * Why a driver was refused. A code, not a sentence: the words for it live in the app's own resources
      * (see `ui/Failures.kt`).
      */
-    enum class Refusal { NO_DRIVER, NO_LIBRARY, NOT_A_DRIVER, BAD_ELF, WRONG_ABI }
+    enum class Refusal { NO_DRIVER, NO_LIBRARY, NOT_A_DRIVER, BAD_ELF, WRONG_ABI, NOT_LOADABLE }
 
     /** A driver that was refused: the reason. */
     class Refused(val refusal: Refusal) : IOException(refusal.name)

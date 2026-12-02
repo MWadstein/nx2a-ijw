@@ -3,6 +3,7 @@ package com.nx.android.feature.gamedetail
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
 import android.net.Uri
+import com.nx.android.data.drivers.DriverProbe
 import com.nx.android.data.saves.SaveIo
 import com.nx.android.domain.playback.RunOptionsRepository
 import com.nx.android.domain.playback.RunOptionsSnapshot
@@ -17,7 +18,9 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
@@ -29,8 +32,9 @@ class GameDetailViewModelTest {
         val options = FakeRunOptionsRepository()
         val store = ViewModelStore()
         try {
-            val first = GameDetailViewModel(SavedStateHandle(), FakeSaveRepository(), FakeSaveIo(), options)
-            val second = GameDetailViewModel(SavedStateHandle(), FakeSaveRepository(), FakeSaveIo(), options)
+            val probe = FakeDriverProbe()
+            val first = GameDetailViewModel(SavedStateHandle(), FakeSaveRepository(), FakeSaveIo(), options, probe)
+            val second = GameDetailViewModel(SavedStateHandle(), FakeSaveRepository(), FakeSaveIo(), options, probe)
             store.put("detail-one", first)
             store.put("detail-two", second)
             val firstPack = File("/games/one")
@@ -57,6 +61,44 @@ class GameDetailViewModelTest {
             store.clear()
             advanceUntilIdle()
             Dispatchers.resetMain()
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `a driver is written only after the probe accepts it`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val options = FakeRunOptionsRepository()
+        val probe = FakeDriverProbe()
+        try {
+            val viewModel = GameDetailViewModel(SavedStateHandle(), FakeSaveRepository(), FakeSaveIo(), options, probe)
+            viewModel.open(TITLE_ONE, File("/games/one"))
+            advanceUntilIdle()
+
+            probe.outcome = DriverProbe.Outcome.NO_VULKAN_13
+            viewModel.selectDriver("/drivers/bad.so")
+            advanceUntilIdle()
+            assertNull(viewModel.uiState.value.runOptions?.driver)
+            assertTrue(viewModel.uiState.value.driverProbeFailed)
+            assertEquals(listOf(File("/drivers/bad.so")), probe.probed)
+
+            viewModel.acknowledgeDriverProbeFailed()
+            probe.outcome = DriverProbe.Outcome.OK
+            viewModel.selectDriver("/drivers/good.so")
+            advanceUntilIdle()
+            assertEquals("/drivers/good.so", viewModel.uiState.value.runOptions?.driver)
+            assertFalse(viewModel.uiState.value.driverProbeFailed)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    private class FakeDriverProbe : DriverProbe {
+        var outcome = DriverProbe.Outcome.OK
+        val probed = mutableListOf<File>()
+        override suspend fun probe(library: File): DriverProbe.Outcome {
+            probed += library
+            return outcome
         }
     }
 

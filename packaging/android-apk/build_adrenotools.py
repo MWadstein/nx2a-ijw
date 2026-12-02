@@ -12,6 +12,11 @@ The phone cannot build them (the NDK's clang++ is an x86_64 program, and the ARM
 compiler), so it is built here, like nx_extract (build_nx_extract.py), and shipped: the loader in the app's native
 library folder (--jni-out), the hooks in the app's assets, where the porter takes them for the data pack.
 
+The app also probes a driver before it accepts one (the :probe process, vkprobe.c): that probe loads the driver
+through the loader, so it needs the loader and the four hooks in the app's native library folder too - Android
+requires the hooks to be loaded from there. This script therefore also copies the hooks into --jni-out and builds
+libvkprobe.so there, next to the loader.
+
     python3 build_adrenotools.py [--out <dir>] [--jni-out <dir>] [--ndk <dir>]
 
 The output is libadrenotools.so and its four hooks (libhook_impl.so, libmain_hook.so, libfile_redirect_hook.so,
@@ -28,6 +33,9 @@ DEFAULT_OUT = Path(__file__).resolve().parent / '.cache' / 'assets' / 'tool' / '
 DEFAULT_JNI_OUT = Path(__file__).resolve().parent / '.cache' / 'jniLibs' / 'arm64-v8a'
 API = '31'                       # the API the host is built for (dm/android/build.py --api)
 LOADER = 'libadrenotools.so'     # the one the host dlopens by name: it goes into the app's native library folder
+PROBE = 'libvkprobe.so'          # the app's driver probe (:probe process): the native library folder too
+HOOKS = ['libhook_impl.so', 'libmain_hook.so', 'libfile_redirect_hook.so', 'libgsl_alloc_hook.so']
+VULKAN_HEADERS = REPO / 'nxnative' / 'dm' / 'third_party' / 'vulkan-headers' / 'include'
 
 
 def copy_prebuilt(src, out, jni):
@@ -41,7 +49,9 @@ def copy_prebuilt(src, out, jni):
     if not (src / LOADER).is_file() and (nested / LOADER).is_file():
         src = nested
     libs = sorted(src.glob('lib*.so'))
-    if not (src / LOADER).is_file() or len(libs) != 5:
+    needed = [LOADER, PROBE] + HOOKS
+    if not (src / LOADER).is_file() or any(not (src / n).is_file() for n in needed):
+        # an older prebuilt (from before the probe) does not hold everything the app needs: build it instead
         return False
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True, exist_ok=True)
@@ -50,8 +60,9 @@ def copy_prebuilt(src, out, jni):
         (out / lib.name).chmod(0o755)
         print(f'   {lib.name:32} {lib.stat().st_size / 1024:8.0f} KB')
     jni.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(out / LOADER, jni / LOADER)
-    print(f'>> {LOADER} from {src} (no NDK needed)')
+    for name in needed:
+        shutil.copy2(out / name, jni / name)
+    print(f'>> {LOADER}, its hooks and {PROBE} from {src} (no NDK needed)')
     return True
 
 
@@ -120,10 +131,27 @@ def main():
         if strip.is_file():
             subprocess.run([str(strip), '--strip-unneeded', str(o)], capture_output=True, text=True)
         print(f'   {name:32} {o.stat().st_size / 1024:8.0f} KB')
-    # the loader alone goes into the app's native library folder: the host dlopens it by name, and that folder is
-    # the one the linker searches (the app's private host folder is not on any of its paths)
+    # The driver probe: the app's own :probe process loads it and asks the loader about a driver. It needs the
+    # loader and the hooks in the app's native library folder (Android requires the hooks to be loaded from there).
     jni.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(out / LOADER, jni / LOADER)
+    probe_src = REPO / 'packaging' / 'android-apk' / 'vkprobe.c'
+    o = jni / PROBE
+    cmd = [str(bin_ / 'clang')] + flags + [f'-I{VULKAN_HEADERS}', str(probe_src), '-o', str(o), f'-Wl,-soname,{PROBE}'] + link
+    r = subprocess.run(cmd, capture_output=True, text=True, errors='replace')
+    if r.returncode:
+        print(r.stdout[-4000:]); print(r.stderr[-4000:])
+        print(f'>> {PROBE} did not build: the app could not test a driver before accepting it')
+        return r.returncode
+    strip = bin_ / 'llvm-strip'
+    if strip.is_file():
+        subprocess.run([str(strip), '--strip-unneeded', str(o)], capture_output=True, text=True)
+    print(f'   {PROBE:32} -> {jni} ({o.stat().st_size / 1024:.0f} KB, the app\'s driver probe)')
+
+    # the loader goes into the app's native library folder: the host dlopens it by name, and that folder is
+    # the one the linker searches (the app's private host folder is not on any of its paths). Its hooks go with
+    # it, for the probe (the game process takes them from the payload, as before).
+    for name in [LOADER] + HOOKS:
+        shutil.copy2(out / name, jni / name)
     print(f'   {LOADER:32} -> {jni} ({((jni / LOADER).stat().st_size / 1024):.0f} KB, the app\'s native library folder)')
     return 0
 

@@ -686,4 +686,14 @@ name**, and the Android linker looks a bare name up in `LD_LIBRARY_PATH`, in the
 namespace's default library paths — the app's native library folder is the only one of those the app controls (the
 app's private host folder, where the host itself lives, is none of them, so a loader copied there is never found).
 Its four hooks travel with the host instead: the host hands the loader the folder it sits in, and the loader looks
-the hooks up there.
+the hooks up there — and the same four sit beside the loader in the app's native library folder, because that is the
+only folder Android lets the app's own probe load them from.
+
+A driver is **probed before it is kept or chosen** (`data/drivers/DriverProbe.kt`, built from
+`packaging/android-apk/vkprobe.c` by `build_adrenotools.py`): the probe loads the library the way the host will
+(adrenotools, then `vkGetInstanceProcAddr`, a Vulkan instance and a physical device that reports Vulkan 1.3) and
+runs in a **process of its own** (`DriverProbeService`, `android:process=":probe"`), so a driver that is broken, cut
+short or built for another GPU crashes that process and not the app. An import or download the probe refuses is
+deleted again (`Drivers.Refusal.NOT_LOADABLE`); a driver picked for a game is written into `env.txt` only after it
+passes, and a failed pick leaves the game on the driver it had and says so. The ELF check in `Drivers.install`
+stays: it is cheap, and it names a wrong-CPU file before a 20-second process is started.

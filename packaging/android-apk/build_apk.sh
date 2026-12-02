@@ -85,7 +85,9 @@ fi
 
 # The Vulkan driver loader: the host dlopens it by name, so it goes into the app's own native library folder
 # (the one the Android linker searches). Its four hooks go into the app's assets, where the porter takes them
-# for the data pack (the host hands the loader the folder it sits in, and the loader looks the hooks up there).
+# for the data pack (the host hands the loader the folder it sits in, and the loader looks the hooks up there);
+# the same hooks go beside the loader in the native library folder, where the app's driver probe (:probe)
+# loads them from - Android requires that folder for them. The probe library itself is built there too.
 # The phone has no C++ compiler, so it is built here. Not part of the payload: the app needs it either way.
 echo ">> the Vulkan driver loader"
 "$py" "$here/build_adrenotools.py" --out "$cache/assets/tool/tools/adrenotools" --jni-out "$cache/jniLibs/arm64-v8a" \
@@ -115,9 +117,11 @@ echo ">> the Vulkan driver loader in the APK"
 import sys, zipfile
 with zipfile.ZipFile(sys.argv[1]) as z:
     names = set(z.namelist())
-for name in ('lib/arm64-v8a/libadrenotools.so',):
+for name in ('lib/arm64-v8a/libadrenotools.so', 'lib/arm64-v8a/libvkprobe.so',
+             'lib/arm64-v8a/libhook_impl.so', 'lib/arm64-v8a/libmain_hook.so',
+             'lib/arm64-v8a/libfile_redirect_hook.so', 'lib/arm64-v8a/libgsl_alloc_hook.so'):
     if name not in names:
-        sys.exit(f"android-apk: the APK is missing {name}: the named Vulkan driver would fall back to the device's")
+        sys.exit(f"android-apk: the APK is missing {name}: a named Vulkan driver would not load, or could not be probed")
 PY
 
 echo

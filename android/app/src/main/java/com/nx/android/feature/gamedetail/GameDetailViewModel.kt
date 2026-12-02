@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import com.nx.android.data.drivers.DriverProbe
 import com.nx.android.data.saves.SaveIo
 import com.nx.android.domain.saves.SaveRepository
 import com.nx.android.domain.playback.RunOptionsRepository
@@ -23,6 +24,8 @@ data class GameDetailUiState(
     val runOptionsFailure: Throwable? = null,
     /** The row named a driver that no longer exists; the app put the device driver back and owes a toast. */
     val driverResetNotice: Boolean = false,
+    /** A picked driver did not load in the probe; the game keeps the driver it had and owes a toast. */
+    val driverProbeFailed: Boolean = false,
 )
 
 @HiltViewModel
@@ -31,6 +34,7 @@ class GameDetailViewModel @Inject constructor(
     val saveRepository: SaveRepository,
     val saveIo: SaveIo,
     private val runOptionsRepository: RunOptionsRepository,
+    private val driverProbe: DriverProbe,
 ) : ViewModel() {
     private val mutableUiState = MutableStateFlow(
         GameDetailUiState(savedStateHandle[KEY_TITLE_ID]),
@@ -68,14 +72,47 @@ class GameDetailViewModel @Inject constructor(
         mutableUiState.value = mutableUiState.value.copy(driverResetNotice = false)
     }
 
-    fun selectLanguage(language: String?) = updateRunOptions(language, mutableUiState.value.runOptions?.driver)
+    /** The panel has shown the "driver did not load" toast; do not repeat it on recomposition. */
+    fun acknowledgeDriverProbeFailed() {
+        mutableUiState.value = mutableUiState.value.copy(driverProbeFailed = false)
+    }
 
-    fun selectDriver(driver: String?) = updateRunOptions(mutableUiState.value.runOptions?.language, driver)
+    fun selectLanguage(language: String?) {
+        updateRunOptions(language, mutableUiState.value.runOptions?.driver)
+    }
 
-    private fun updateRunOptions(language: String?, driver: String?) {
-        val pack = activePack ?: return
+    /**
+     * A driver is not written into the game's options until it has proved it loads. The probe runs in its own
+     * process (a driver that crashes costs that one), and one that fails leaves the game on the driver it had
+     * and says so, rather than breaking every launch from then on.
+     */
+    fun selectDriver(driver: String?) {
+        val current = mutableUiState.value.runOptions?.driver
+        if (driver == null || driver == current) {
+            updateRunOptions(mutableUiState.value.runOptions?.language, driver)
+            return
+        }
         val titleId = mutableUiState.value.titleId ?: return
         runOptionsJob?.cancel()
+        runOptionsJob = viewModelScope.launch {
+            val outcome = driverProbe.probe(File(driver))
+            if (mutableUiState.value.titleId != titleId) return@launch
+            if (outcome != DriverProbe.Outcome.OK) {
+                mutableUiState.value = mutableUiState.value.copy(driverProbeFailed = true)
+                return@launch
+            }
+            writeRunOptions(mutableUiState.value.runOptions?.language, driver)
+        }
+    }
+
+    private fun updateRunOptions(language: String?, driver: String?) {
+        runOptionsJob?.cancel()
+        writeRunOptions(language, driver)
+    }
+
+    private fun writeRunOptions(language: String?, driver: String?) {
+        val pack = activePack ?: return
+        val titleId = mutableUiState.value.titleId ?: return
         runOptionsJob = viewModelScope.launch {
             runCatching { runOptionsRepository.update(pack, language, driver) }.fold(
                 onSuccess = { snapshot ->

@@ -51,7 +51,7 @@ class DriverRepositoryImplTest {
             if (installed.none { it.shipped }) installed += shipped
             return true
         }
-        override fun install(file: File): Result<Driver> = if (failInstall) {
+        override suspend fun install(file: File): Result<Driver> = if (failInstall) {
             Result.failure(IllegalArgumentException("invalid driver"))
         } else {
             Result.success(imported.also { installed.removeAll { old -> old.id == it.id }; installed += it })

@@ -167,6 +167,7 @@ fun GameDetailRoute(lib: LibraryState, port: PortState,
     }
     GameDetailScreen(lib, port, e, installedDrivers, viewModel.saveRepository, viewModel.saveIo,
         uiState, viewModel::selectLanguage, viewModel::selectDriver, viewModel::acknowledgeDriverReset,
+        viewModel::acknowledgeDriverProbeFailed,
         actions, onGoBuilds, onRequest, onClose,
         navActive = navActive, onOpenAgent = onOpenAgent, agentVisible = agentVisible)
 }
@@ -177,6 +178,7 @@ private fun GameDetailScreen(lib: LibraryState, port: PortState,
                         saveIo: SaveIo, detailState: GameDetailUiState,
                         onSelectLanguage: (String?) -> Unit, onSelectDriver: (String?) -> Unit,
                         onDriverResetConsumed: () -> Unit,
+                        onDriverProbeFailedConsumed: () -> Unit,
                         actions: AppActions, onGoBuilds: () -> Unit,
                         onRequest: (PickerRequest) -> Unit, onClose: () -> Unit,
                         navActive: Boolean = false, onOpenAgent: () -> Unit = {},
@@ -591,7 +593,8 @@ private fun GameDetailScreen(lib: LibraryState, port: PortState,
                         Spacer(Modifier.height(8.dp))
                         RunOptions(installedDrivers, detailState.runOptions,
                             detailState.runOptionsFailure, onSelectLanguage, onSelectDriver,
-                            detailState.driverResetNotice, onDriverResetConsumed, actions.onToast)
+                            detailState.driverResetNotice, onDriverResetConsumed,
+                            detailState.driverProbeFailed, onDriverProbeFailedConsumed, actions.onToast)
                         Spacer(Modifier.height(10.dp))
                         SaveRows(ported, e.label, saveRepository, saveIo, actions.onToast)
                         Spacer(Modifier.height(6.dp))
@@ -881,14 +884,23 @@ private fun RunOptions(
     onSelectDriver: (String?) -> Unit,
     driverResetNotice: Boolean = false,
     onDriverResetConsumed: () -> Unit = {},
+    driverProbeFailed: Boolean = false,
+    onDriverProbeFailedConsumed: () -> Unit = {},
     onToast: (String) -> Unit = {},
 ) {
     val systemDriver = stringResource(R.string.driver_system_default)
     val resetMessage = stringResource(R.string.driver_reset_to_system)
+    val probeFailedMessage = stringResource(R.string.driver_probe_failed)
     LaunchedEffect(driverResetNotice) {
         if (driverResetNotice) {
             onToast(resetMessage)
             onDriverResetConsumed()
+        }
+    }
+    LaunchedEffect(driverProbeFailed) {
+        if (driverProbeFailed) {
+            onToast(probeFailedMessage)
+            onDriverProbeFailedConsumed()
         }
     }
     if (options != null) {

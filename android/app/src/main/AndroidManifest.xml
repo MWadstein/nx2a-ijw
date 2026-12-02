@@ -72,6 +72,14 @@
             android:name=".PortService"
             android:exported="false" />
 
+        <!-- The Vulkan driver probe: a process of its own, because a driver that is broken, cut short or built
+             for another GPU can crash whoever opens it. It loads the driver the way the host will and reports a
+             code; nothing else runs there. -->
+        <service
+            android:name=".data.drivers.DriverProbeService"
+            android:process=":probe"
+            android:exported="false" />
+
         <!-- The player: one game at a time, in a process of its own — a crash (or the game's own exit, which
              ends the process) takes the game down, not the app or a port that is running.
              Games run in a separate process with a single system-wide instance (singleTask, in the same task as the library page):

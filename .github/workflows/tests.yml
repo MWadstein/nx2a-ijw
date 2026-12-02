@@ -1,6 +1,7 @@
 # The tests on every push and pull request, before a merge (docs/DEVELOPMENT_GUIDE.md, Tests). This line builds only the Android app and develops on
-# macOS and Windows, so those two are the hosts tested. The C harnesses need a POSIX compiler, which a Windows PC without one skips: here macOS runs
-# them with Apple clang, Windows with MinGW gcc. The Android host is compiled with the NDK as a port compiles it.
+# macOS, where the suite is run locally before a commit (Apple clang builds the C harnesses). The Windows job runs it where a Mac cannot: its paths,
+# locales and MinGW gcc. The Android host is compiled with the NDK as a port compiles it. There is no macOS job: GitHub's hosted macOS runners (arm64)
+# went unacquired for 15 minutes on four pushes in a row, so that row only ever turned the run red, over a suite the Mac already runs.
 name: Tests
 
 on:
@@ -17,14 +18,8 @@ concurrency:
 
 jobs:
   unit:
-    strategy:
-      fail-fast: false   # each job's failures stay visible
-      matrix:
-        include:
-          - { name: macos, runner: macos-latest, cc: '' }
-          - { name: windows, runner: windows-latest, cc: '' }
-    name: unit (${{ matrix.name }})
-    runs-on: ${{ matrix.runner }}
+    name: unit (windows)
+    runs-on: windows-latest
     defaults:
       run:
         shell: bash
@@ -34,10 +29,6 @@ jobs:
         with:
           python-version: '3.14'
       - run: python -m pip install -r requirements.txt
-      - name: cc is ${{ matrix.cc }}   # the harnesses call cc
-        if: matrix.cc != ''
-        run: |
-          mkdir -p "$RUNNER_TEMP/cc" && ln -sf "$(command -v ${{ matrix.cc }})" "$RUNNER_TEMP/cc/cc" && echo "$RUNNER_TEMP/cc" >> "$GITHUB_PATH"
       - run: cc --version || true
       - run: python -m unittest discover tests
 

@@ -16,13 +16,11 @@ import java.io.File
 /** Platform file and network boundary used by the repository. */
 interface DriverStore {
     fun list(): List<Driver>
-    fun ensureShipped(): Boolean
 
     /** Install a driver, then prove it loads: a driver the probe refuses is removed again and reported as failed. */
     suspend fun install(file: File): Result<Driver>
     suspend fun download(release: DriverRelease, onProgress: (Float) -> Unit): Result<Driver>
     fun remove(id: String): Boolean
-    fun shippedArchivePresent(): Boolean
 }
 
 @Singleton
@@ -31,7 +29,6 @@ class ContextDriverStore @Inject constructor(
     private val probe: DriverProbe,
 ) : DriverStore {
     override fun list(): List<Driver> = Drivers.list(context)
-    override fun ensureShipped(): Boolean = Drivers.ensureShipped(context)
     override suspend fun install(file: File): Result<Driver> =
         Drivers.install(context, file, Build.SUPPORTED_ABIS).verified()
     override suspend fun download(
@@ -39,7 +36,6 @@ class ContextDriverStore @Inject constructor(
         onProgress: (Float) -> Unit,
     ): Result<Driver> = DriverCatalog.download(context, release, onProgress, Build.SUPPORTED_ABIS).verified()
     override fun remove(id: String): Boolean = Drivers.remove(context, id)
-    override fun shippedArchivePresent(): Boolean = Drivers.shippedArchivePresent(context)
 
     /**
      * An installed driver is only a candidate: the file check in [Drivers.install] proves it is an ELF for this

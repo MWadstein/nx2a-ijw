@@ -54,17 +54,13 @@ class DriverViewModelTest {
         private val mutableDrivers = MutableStateFlow(emptyList<Driver>())
         override val drivers: StateFlow<List<Driver>> = mutableDrivers
         override val releases = listOf(release)
-        override val shippedRelease = release
         override suspend fun refresh(): List<Driver> = drivers.value
-        override suspend fun ensureShipped(): Boolean = true
-        override suspend fun builtIn(): Driver? = null
         override suspend fun install(file: File): Result<Driver> = Result.failure(UnsupportedOperationException())
         override suspend fun download(release: DriverRelease, onProgress: (Float) -> Unit): Result<Driver> {
             onProgress(0.5f)
             return Result.failure(IllegalStateException("download failed"))
         }
         override suspend fun remove(id: String): Boolean = false
-        override suspend fun shippedArchivePresent(): Boolean = false
     }
 
     private companion object {

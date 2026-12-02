@@ -39,9 +39,6 @@ object DriverCatalog {
             DriverNote.GPU_7XX_ONE_UI, BASE + "Turnip_v27.0.0-R2-Oneui.zip"),
     )
 
-    /** The built-in driver (in assets; no network required). */
-    val SHIPPED = RELEASES.first { it.file == "Turnip_Gen8_V39.zip" }
-
     /**
      * Download and install a driver. Progress ranges from 0 to 1. The download goes into a .part file in the cache, and it counts only once installed—
      * a failed installation will not leave half a driver in the App's directory.

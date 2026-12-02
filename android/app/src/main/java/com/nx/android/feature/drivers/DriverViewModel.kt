@@ -22,8 +22,6 @@ sealed interface DriverOperationMessage {
 data class DriverUiState(
     val installed: List<Driver> = emptyList(),
     val releases: List<DriverRelease> = emptyList(),
-    val shippedReleaseFile: String = "",
-    val shippedFileAvailable: Boolean = false,
     val workingFile: String? = null,
     val progress: Float = 0f,
     val message: DriverOperationMessage? = null,
@@ -36,21 +34,17 @@ class DriverViewModel @Inject constructor(
     private val workingFile = MutableStateFlow<String?>(null)
     private val progress = MutableStateFlow(0f)
     private val message = MutableStateFlow<DriverOperationMessage?>(null)
-    private val shippedFileAvailable = MutableStateFlow(false)
 
     val uiState: StateFlow<DriverUiState> = combine(
-        repository.drivers, workingFile, progress, message, shippedFileAvailable,
-    ) { installed, working, amount, result, shippedAvailable ->
-        DriverUiState(installed, repository.releases, repository.shippedRelease.file, shippedAvailable, working, amount, result)
+        repository.drivers, workingFile, progress, message,
+    ) { installed, working, amount, result ->
+        DriverUiState(installed, repository.releases, working, amount, result)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DriverUiState(
-        releases = repository.releases, shippedReleaseFile = repository.shippedRelease.file,
+        releases = repository.releases,
     ))
 
     init {
-        viewModelScope.launch {
-            repository.refresh()
-            shippedFileAvailable.value = repository.shippedArchivePresent()
-        }
+        viewModelScope.launch { repository.refresh() }
     }
 
     fun download(release: DriverRelease) {

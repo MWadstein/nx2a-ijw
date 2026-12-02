@@ -119,13 +119,14 @@ fun StatusDot(color: Color, size: Dp = 10.dp) {
     Box(Modifier.size(size).background(color, CircleShape))
 }
 
-/** A small line of muted text */
+/** A small line of muted text (an error colour when it has to be noticed) */
 @Composable
-fun Hint(text: String, modifier: Modifier = Modifier, size: TextUnit = 12.sp) {
+fun Hint(text: String, modifier: Modifier = Modifier, size: TextUnit = 12.sp,
+         color: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
     Text(
         text,
         style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = color,
         fontSize = size,
         modifier = modifier,
     )

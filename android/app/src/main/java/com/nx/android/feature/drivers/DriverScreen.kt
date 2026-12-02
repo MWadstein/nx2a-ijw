@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nx.android.R
+import com.nx.android.domain.drivers.Driver
 import com.nx.android.domain.drivers.DriverRelease
 import com.nx.android.domain.drivers.DriverNote
 import com.nx.android.core.ui.LocalAppLocale
@@ -75,7 +76,6 @@ fun DriverScreen(
                     for (release in state.releases) {
                         val installed = state.installed.any { it.name == release.metaName }
                         val working = state.workingFile == release.file
-                        val shipped = release.file == state.shippedReleaseFile
                         Row(verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                             StatusDot(if (installed) NxPalette.Ready else NxPalette.Unbuilt)
@@ -84,13 +84,9 @@ fun DriverScreen(
                                 Hint(stringResource(release.note.toResource()), size = 11.sp)
                             }
                             if (installed) {
-                                Hint(if (shipped) locale.str(R.string.driver_builtin)
-                                    else locale.str(R.string.driver_installed_short), size = 11.sp)
+                                Hint(locale.str(R.string.driver_installed_short), size = 11.sp)
                             } else if (working) {
                                 Hint("…", size = 11.sp)
-                            } else if (shipped) {
-                                Hint(if (state.shippedFileAvailable) locale.str(R.string.driver_installed_next_start)
-                                    else locale.str(R.string.driver_not_in_package), size = 11.sp)
                             } else {
                                 QuietButton(locale.str(R.string.driver_download), onClick = { onDownload(release) })
                             }

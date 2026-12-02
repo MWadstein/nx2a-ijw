@@ -1,6 +1,7 @@
 package com.nx.android.data.playback
 
 import com.nx.android.core.di.IoDispatcher
+import com.nx.android.domain.drivers.DriverDefaults
 import com.nx.android.domain.drivers.DriverRepository
 import com.nx.android.domain.playback.RunOptionsRepository
 import com.nx.android.domain.playback.RunOptionsSnapshot
@@ -21,6 +22,7 @@ import kotlinx.coroutines.withContext
 class RunOptionsRepositoryImpl @Inject constructor(
     @IoDispatcher private val io: CoroutineDispatcher,
     private val driverRepository: DriverRepository,
+    private val defaults: DriverDefaults,
 ) : RunOptionsRepository {
     private val locks = ConcurrentHashMap<String, Mutex>()
 
@@ -41,12 +43,11 @@ class RunOptionsRepositoryImpl @Inject constructor(
     private fun lock(pack: File): Mutex = locks.computeIfAbsent(pack.canonicalPath) { Mutex() }
 
     /**
-     * The default driver: a game whose driver was never picked runs on the app's built-in one. The row is written
-     * once — from then on the player's own choice is what the row says, the device's own driver included (an empty
-     * row). No built-in driver (an app built without it, or it could not be unpacked) leaves the row as it is.
+     * The row as the player left it. A game whose driver was never picked has no row: the host then runs on the
+     * device's own driver, and the launch window says so. The player's own choice is what the row says, the
+     * device's own driver included (an empty row).
      */
     private suspend fun snapshot(pack: File): RunOptionsSnapshot {
-        applyDefaultDriver(pack)
         val current = PackEnvStore.current(pack)
         val stale = !current.second.isNullOrEmpty() && !driverAvailable(pack, current.second!!)
         if (stale) PackEnvStore.set(pack, current.first, "")   // a deleted driver's path must not survive
@@ -56,6 +57,8 @@ class RunOptionsRepositoryImpl @Inject constructor(
             language = current.first,
             driver = if (stale) "" else current.second,
             driverResetToSystem = stale,
+            // what a game with no row of its own will actually run on
+            defaultDriver = defaults.driver(),
         )
     }
 
@@ -69,12 +72,6 @@ class RunOptionsRepositoryImpl @Inject constructor(
                 runCatching { installed.library.canonicalPath == File(value).canonicalPath }.getOrDefault(false)
         }
         else PackEnvStore.drivers(pack).contains(value)
-
-    private suspend fun applyDefaultDriver(pack: File) {
-        if (PackEnvStore.current(pack).second != null) return
-        val builtIn = driverRepository.builtIn() ?: return
-        PackEnvStore.ensureDriverDefault(pack, builtIn.library.absolutePath)
-    }
 }
 
 @Module

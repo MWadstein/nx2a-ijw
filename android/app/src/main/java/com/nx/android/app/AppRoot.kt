@@ -254,6 +254,9 @@ fun AppRoot(
     onDriverFallbackHandled: () -> Unit = {},
     /** Export one title's port archive (the one selected on the library page) */
     onExportGamespec: ((String) -> Unit)? = null,
+    /** Ask for the driver page from outside this tree (the first-launch notice, drawn by the activity) */
+    openDriverPage: Boolean = false,
+    onDriverPageOpened: () -> Unit = {},
 ) {
     NxTheme {
         // UI language: the whole tree reads the same resources; when the player changes language in settings this follows
@@ -263,6 +266,12 @@ fun AppRoot(
             var buildLogId by remember { mutableStateOf("") }
             var envCheckOpen by remember { mutableStateOf(false) }
             var ossNotice by rememberSaveable { mutableStateOf(false) }
+            LaunchedEffect(openDriverPage) {
+                if (openDriverPage) {
+                    driversOpen = true
+                    onDriverPageOpened()
+                }
+            }
             val ctx = LocalContext.current
             val onboardingViewModel: OnboardingViewModel = hiltViewModel()
             val onboardingUiState by onboardingViewModel.uiState.collectAsStateWithLifecycle()

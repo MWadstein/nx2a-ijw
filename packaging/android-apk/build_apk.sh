@@ -15,7 +15,7 @@ set -euo pipefail
 cd -- "$(dirname -- "$0")/../.."
 root=$PWD
 here=$root/packaging/android-apk
-# Worktrees are cheap, but each one would otherwise download its own NDK, rootfs and drivers.
+# Worktrees are cheap, but each one would otherwise download its own NDK and rootfs.
 # One cache shared by all worktrees of a checkout is the intended default for local builds.
 cache=${NX2A_CACHE:-$here/.cache}
 variant=${1:-debug}

@@ -34,13 +34,6 @@ object Drivers {
     /** A driver that was refused: the reason. */
     class Refused(val refusal: Refusal) : IOException(refusal.name)
 
-    /** The driver bundled with the app (in assets): installable without a network */
-    const val SHIPPED_ASSET = "drivers/Turnip_Gen8_V39.zip"
-    const val SHIPPED_NAME = "Turnip Gen8 V39"
-
-    /** The marker for a bundled driver: it lives in the folder, so the app's own ones cannot be deleted */
-    private const val SHIPPED_MARK = ".shipped"
-
     /** Where drivers are installed: the app's private directory, one folder per driver */
     fun root(context: Context) = File(context.filesDir, "drivers").apply { mkdirs() }
 
@@ -100,8 +93,7 @@ object Drivers {
         val meta = parseMeta(runCatching { File(dir, META).readText() }.getOrDefault("")) ?: return null
         val lib = File(dir, meta.library)
         if (!lib.isFile) return null
-        return Driver(dir.name, meta.name, meta.version, meta.vendor, lib,
-            shipped = File(dir, SHIPPED_MARK).isFile)
+        return Driver(dir.name, meta.name, meta.version, meta.vendor, lib)
     }
 
     /**
@@ -142,30 +134,6 @@ object Drivers {
         Driver(id, m.name, m.version, m.vendor, File(dst, m.library))
     }
 
-    /** Install the driver bundled with the app (in assets, no network needed) */
-    fun installShipped(context: Context): Result<Driver> = runCatching {
-        context.assets.open(SHIPPED_ASSET).use { install(context, it).getOrThrow() }
-    }
-
-    /** Whether this build has the bundled driver in it (builds without that version simply do not) */
-    fun shippedArchivePresent(context: Context): Boolean =
-        runCatching { context.assets.open(SHIPPED_ASSET).close(); true }.getOrDefault(false)
-
-    /**
-     * Put the bundled driver in place: if the folder is gone, unpack it from assets again.
-     *
-     * It is part of the app, not the player's data: there is no "install" step and it cannot be deleted (the install button the player does not press).
-     * Checked once on every app start — only a file check, and nothing happens if it is already there.
-     */
-    fun ensureShipped(context: Context): Boolean {
-        val root = root(context)
-        if (root.listFiles()?.any { it.isDirectory && File(it, SHIPPED_MARK).isFile } == true) return true
-        val r = installShipped(context)
-        val driver = r.getOrNull() ?: return false
-        File(File(root, driver.id), SHIPPED_MARK).writeText("")
-        return true
-    }
-
     /**
      * Install a file the player picked: a driver archive (the AdrenoTools format), or a driver library itself.
      * Anything else cannot be installed.
@@ -190,11 +158,10 @@ object Drivers {
         Driver(dir.name, name, "", "", File(dir, file.name))
     }
 
-    /** Delete a driver: it is deleted only once its folder is gone. The bundled one cannot be deleted (it is not the player's data) */
+    /** Delete a driver: it is deleted only once its folder is gone */
     fun remove(context: Context, id: String): Boolean {
         val dir = File(root(context), id)
         if (!dir.isDirectory) return false
-        if (File(dir, SHIPPED_MARK).isFile) return false
         return dir.deleteRecursively()
     }
 }

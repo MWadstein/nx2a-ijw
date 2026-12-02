@@ -88,7 +88,9 @@ class GameDetailViewModel @Inject constructor(
      */
     fun selectDriver(driver: String?) {
         val current = mutableUiState.value.runOptions?.driver
-        if (driver == null || driver == current) {
+        // Only an installed driver (an absolute path this app keeps) has to prove it loads: the device's own driver
+        // (an empty row) is always there, and a driver the pack carries (a bare name) is the pack's own file.
+        if (driver.isNullOrBlank() || !File(driver).isAbsolute || driver == current) {
             updateRunOptions(mutableUiState.value.runOptions?.language, driver)
             return
         }

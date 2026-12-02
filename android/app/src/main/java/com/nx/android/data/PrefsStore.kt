@@ -71,6 +71,11 @@ class PrefsStore private constructor(
         const val OB_COMPLETED = "ob.completed"
         // the open-source notice: the player has seen it (once is enough)
         const val OSS_NOTICE_SHOWN = "oss.notice.shown"
+
+        /** The driver a game that never picked one runs on: an installed driver's library path, empty for the device's own. */
+        const val DEFAULT_DRIVER = "driver.default"
+        // the Vulkan driver notice: shown before the first game a player starts (once is enough)
+        const val DRIVER_NOTICE_SHOWN = "driver.notice.shown"
         // the port: the interruption marker and the history
         const val PORT_RUNNING = "port.running"
         const val PLAYER_LAST_START = "player.lastStart"

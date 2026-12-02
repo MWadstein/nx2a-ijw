@@ -667,14 +667,15 @@ drivers the player picks are **the app's**, not the pack's: they live in the app
 directory to `libadrenotools`, which loads the library from it in a linker namespace of its own — so a driver may
 live anywhere the app can read. One folder per driver because every Turnip build's library is called
 `libvulkan_freedreno.so`. The app downloads the drivers (fixed addresses, no release listing: the GitHub API
-allows 60 requests an hour per address and a phone shares its address), ships one of them in its assets
-(`drivers/Turnip_Gen8_V39.zip`, unpacked into the app's own folder by the app itself when it starts — no network,
-no click — and marked as the built-in one, so it is the app's own and not the player's to remove) and imports any
-other from the device's files.
+allows 60 requests an hour per address and a phone shares its address) and imports any other from the device's
+files. The app ships no driver: a game runs on the device's own driver until the player picks one, and the launch
+window says so. Settings → Driver also has a default driver (`driver.default` in the prefs): a game whose own row is
+absent runs on it, and the launcher passes it as the `DM_VK_DRIVER` row, which the pack's env.txt overrides only when
+the game has a row of its own (the device's own driver included, as an empty row).
 
 In the Android app, `domain/drivers/` owns the driver model and `DriverRepository` contract. `data/drivers/`
-owns the app-private directory, archive parsing, fixed download catalogue, import, removal and built-in driver
-setup. `feature/drivers/` owns the download route, screen, `DriverViewModel` and its UI state. Hilt binds one
+owns the app-private directory, archive parsing, fixed download catalogue, import, removal and the probe that
+proves a driver loads before it is kept. `feature/drivers/` owns the download route, screen, `DriverViewModel` and its UI state. Hilt binds one
 application-scoped repository; Activity and feature entry points inject that same instance. Settings
 subscribes to its driver flow for the installed list and sends import/removal actions to the repository. The
 library's run options receive that same list from the app root, so all three surfaces observe one source of

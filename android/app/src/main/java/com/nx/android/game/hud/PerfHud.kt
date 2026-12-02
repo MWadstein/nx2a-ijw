@@ -24,8 +24,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.nx.android.R
 import com.nx.android.data.AppVersion
+import com.nx.android.data.PrefsStore
 import com.nx.android.data.drivers.Drivers
 import com.nx.android.data.playback.PackEnvStore
 import com.nx.android.game.hud.HostSample
@@ -59,7 +62,7 @@ fun HudOverlay(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        if (enabled) PerfHud(fields, fahrenheit, engineLabel, chargingText)
+        if (enabled) PerfHud(fields, fahrenheit, engineLabel, chargingText, packPath)
         if (deviceLine) DeviceLine(packPath)
     }
 }
@@ -70,8 +73,20 @@ private fun PerfHud(
     fahrenheit: Boolean,
     engineLabel: () -> String?,
     chargingText: String,
+    packPath: String?,
 ) {
     val ctx = LocalContext.current
+    // The device's own driver has no name to show anywhere else: say it here, where a performance question is asked
+    val systemDriver = remember(packPath) {
+        if (packPath.isNullOrEmpty()) true else {
+            val named = runCatching { PackEnvStore.current(File(packPath)).second }.getOrNull()
+            // no row of its own: the app's default driver is what runs, unless there is none (or it is gone)
+            if (named != null) named.isBlank() else {
+                val appDefault = PrefsStore(ctx).str(PrefsStore.DEFAULT_DRIVER)
+                appDefault.isBlank() || !File(appDefault).isFile
+            }
+        }
+    }
     var sample by remember { mutableStateOf<HudSample?>(null) }
     // the host's counters: the base of the frame rate's difference, kept across a change of the fields
     var prevHost by remember { mutableStateOf<HostSample?>(null) }
@@ -112,6 +127,11 @@ private fun PerfHud(
         horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (systemDriver) {
+            Text(stringResource(R.string.hud_driver_system), color = NxPalette.Danger,
+                textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall,
+                fontFamily = FontFamily.Monospace)
+        }
         lines.forEach { line ->
             val parts = line.parts
             if (parts == null) {

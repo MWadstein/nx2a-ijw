@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Opacity
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.QueryStats
@@ -164,6 +165,7 @@ fun GameDrawer(
     onHudFields: (Set<HudField>) -> Unit,
     hudFahrenheit: () -> Boolean,
     onHudFahrenheit: (Boolean) -> Unit,
+    driver: () -> String,
     pads: () -> List<GamepadScan.Info>,
     players: () -> PadAssignment,
     onPlayers: (PadAssignment) -> Unit,
@@ -267,7 +269,7 @@ fun GameDrawer(
                                     DrawerTab.PERF -> PerfRows(ratePin, { pin -> ratePin = pin.fps; onRatePin(pin) }, rateSupported,
                                         turboSupported, turboMode, { mode -> turboMode = mode; onGpuTurbo(mode) })
                                     DrawerTab.HUD -> HudRows(hudStats, onHudStats, hudDevice, onHudDevice,
-                                        hudFields, onHudFields, hudFahrenheit, onHudFahrenheit)
+                                        hudFields, onHudFields, hudFahrenheit, onHudFahrenheit, driver)
                                     DrawerTab.FRAMEGEN -> if (settings == null) HintRow(stringResource(R.string.drawer_no_framegen))
                                         else FrameGenRows(settings, status)
                                     DrawerTab.CONTROLS -> ControlRows(padShown, onPadShown, padOpacity, onPadOpacity,
@@ -497,6 +499,14 @@ internal fun ActionRow(
     }
 }
 
+/** A row: icon + title + a read-only value (nothing to press) */
+@Composable
+private fun ValueRow(icon: ImageVector, title: String, value: String) {
+    DrawerRow(icon, title) {
+        Text(value, style = MaterialTheme.typography.bodyMedium, color = NxPalette.Cream, fontWeight = FontWeight.Bold)
+    }
+}
+
 /** HUD page: on-screen information (performance HUD and device information line) */
 @Composable
 private fun HudRows(
@@ -504,6 +514,7 @@ private fun HudRows(
     hudDevice: () -> Boolean, onHudDevice: (Boolean) -> Unit,
     hudFields: () -> Set<HudField>, onHudFields: (Set<HudField>) -> Unit,
     hudFahrenheit: () -> Boolean, onHudFahrenheit: (Boolean) -> Unit,
+    driver: () -> String,
 ) {
     GroupLabel(stringResource(R.string.drawer_group_info))
     var stats by remember { mutableStateOf(hudStats()) }
@@ -517,6 +528,8 @@ private fun HudRows(
     ToggleRow(Icons.Filled.Info, stringResource(R.string.hud_device), stringResource(R.string.drawer_hud_device_hint), device) {
         device = it; onHudDevice(it)
     }
+    // Which Vulkan driver the game runs with: the device's own, or a custom one the player picked
+    ValueRow(Icons.Filled.Memory, stringResource(R.string.drawer_driver), driver())
     if (stats) {
         Text(stringResource(R.string.hud_fields), style = MaterialTheme.typography.bodyMedium)
         // Fields: chips (checked fields are displayed; unchecked fields are not sampled)

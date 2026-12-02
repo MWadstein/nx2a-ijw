@@ -712,11 +712,16 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
         loadPadProfiles()
         // the default driver: a game whose driver was never picked runs on the app's built-in one (the row goes
         // into the pack's env.txt, which the host reads). A driver the player picked is left alone.
-        applyDefaultDriver(File(pack))
         // A named driver that is not in this build silently falls back to the device's driver (gfx_vk_core.c).
         // Say so now: the opt-in HUD device line is easy to miss, and the log is too late to prevent surprise.
         val namedDriver = runCatching { PackEnvStore.current(File(pack)).second }.getOrNull()
-        if (!namedDriver.isNullOrBlank() && !loaderPresent(applicationInfo.nativeLibraryDir)) {
+        // The app's default driver: a game that never picked one of its own runs on it. The row goes into the
+        // launcher's env (setenv'd before the host starts, and so before env.txt is read); a game with a row of
+        // its own, the device's own (empty) included, has env.txt override it.
+        val defaultDriver = if (namedDriver == null) {
+            PrefsStore(this).str(PrefsStore.DEFAULT_DRIVER).takeIf { it.isNotBlank() && File(it).isFile }
+        } else null
+        if (!(namedDriver ?: defaultDriver).isNullOrBlank() && !loaderPresent(applicationInfo.nativeLibraryDir)) {
             toast(locale.str(R.string.driver_not_loaded))
         }
         // the performance HUD's own preferences: the two lines, the fields, the temperature's unit
@@ -745,7 +750,8 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
         // Motion-control settings also go to the host: enabled (defaults to whether the device has a gyroscope) and preserve flick direction (stored per game).
         val env = (fgSettings?.load()?.envLines(LosslessDll.ensure(this)?.absolutePath) ?: emptyArray()) +
             (motionSettings?.load(hasGyroscope(this))?.envLines() ?: emptyArray()) +
-            (cheatSettings?.envLine(cheatsDir()) ?: emptyArray()) + saveEnv
+            (cheatSettings?.envLine(cheatsDir()) ?: emptyArray()) + saveEnv +
+            (defaultDriver?.let { arrayOf("DM_VK_DRIVER=$it") } ?: emptyArray())
         if (!Native.start(pack, filesDir.path, titleId, resources.displayMetrics.densityDpi, env, this)) {
             endProcess()   // the save import asked to end: it happens at the next start
             return
@@ -1003,16 +1009,6 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
     }
 
-    /**
-     * The default driver: the app's built-in one (the driver it ships), written into the pack when the player
-     * never picked a driver for this game. The row is written once — a driver the player picked (the device's own
-     * one included) stays what it is.
-     */
-    private fun applyDefaultDriver(pack: File) {
-        val builtIn = Drivers.list(this).firstOrNull { it.shipped } ?: return
-        PackEnvStore.ensureDriverDefault(pack, builtIn.library.absolutePath)
-    }
-
     // ---- Performance HUD switches and fields (app preferences, the sole source of truth) ----
 
     private fun saveHudStats(on: Boolean) { hudStats = on; PrefsStore.game(this).put(PrefsStore.HUD_STATS, on) }
@@ -1156,6 +1152,20 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
                 onHudFields = { saveHudFields(it) },
                 hudFahrenheit = { hudFahrenheit },
                 onHudFahrenheit = { saveHudFahrenheit(it) },
+                // The driver this game runs with: its env.txt row names an installed one; no row is the device's own
+                driver = {
+                    val named = packPath?.let { p ->
+                        runCatching { PackEnvStore.current(File(p)).second }.getOrNull()
+                    }
+                    val appDefault = if (named == null) {
+                        PrefsStore(this@GameActivity).str(PrefsStore.DEFAULT_DRIVER)
+                            .takeIf { it.isNotBlank() && File(it).isFile }
+                    } else null
+                    val effective = named ?: appDefault
+                    if (effective.isNullOrBlank()) locale.str(R.string.driver_system_default)
+                    else runCatching { Drivers.list(this@GameActivity) }.getOrDefault(emptyList())
+                        .firstOrNull { it.library.absolutePath == effective }?.label ?: File(effective).name
+                },
                 // Player assignments: which gamepad is which player in this game (stores gamepad fingerprints).
                 pads = { GamepadScan.devices.value },
                 players = { padPlayers?.load() ?: PadAssignment() },

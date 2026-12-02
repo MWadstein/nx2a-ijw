@@ -873,7 +873,7 @@ private fun removeBlockedText(outcome: GameCleanup.Outcome): Int = when (outcome
 /**
  * Runtime configuration (data package env.txt, effective on the next run): game language and Vulkan driver, with options from the package's manifest.
  * Drivers come from two sources: one bundled with the data package (listed in drivers.txt, which the host looks up alongside it) and one the player installs in the App
- * (stored in the App's private directory and written to env.txt as an absolute path).
+ * (stored in the App's private directory and written to env.txt as an absolute path). The app ships no driver, so a game with no row runs on the device's own one and says so.
  */
 @Composable
 private fun RunOptions(
@@ -906,13 +906,20 @@ private fun RunOptions(
     if (options != null) {
         PickRow(stringResource(R.string.lib_section_language), options.languages, options.language,
             onSelect = onSelectLanguage, fallback = systemDriver)
+        // What the game will actually run on: its own row, or the app's default when it has none. A default
+        // driver that was deleted is no driver at all, so it is treated as the device's own.
+        val effectiveDriver = options.driver
+            ?: options.defaultDriver?.takeIf { path -> installed.any { it.library.absolutePath == path } }
         PickRow(stringResource(R.string.driver_section),
             options.driverChoices(installed.map { it.library.absolutePath to it.label })
-                .map { (value, name) -> value to (name ?: systemDriver) }, options.driver,
+                .map { (value, name) -> value to (name ?: systemDriver) }, effectiveDriver,
             // the device's own driver is an empty value, not the absence of the row: the app keeps that choice
-            // (an absent row is where the default driver goes)
-            onSelect = { value -> onSelectDriver(value) }, fallback = systemDriver,
-            hint = stringResource(R.string.driver_pick_hint))
+            onSelect = { value -> onSelectDriver(value) }, fallback = systemDriver)
+        // The device's own driver is in use: say it here, where the game is launched, not only in Settings
+        if (effectiveDriver.isNullOrEmpty()) {
+            Hint(stringResource(R.string.driver_system_in_use), size = 11.sp,
+                color = MaterialTheme.colorScheme.error)
+        }
     } else {
         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
     }

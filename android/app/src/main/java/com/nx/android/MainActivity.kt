@@ -34,6 +34,11 @@ import java.util.Date
 import java.util.Locale
 import javax.inject.Inject
 import androidx.activity.compose.setContent
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.stringResource
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -81,6 +86,7 @@ import com.nx.android.input.PadTestInput
 import com.nx.android.input.ui.PadCenterController
 import com.nx.android.input.ui.PadLayoutHold
 import com.nx.android.input.ui.PadLayoutPrompt
+import com.nx.android.core.ui.theme.NxPalette
 import com.nx.android.core.ui.ProvideAppLocale
 import com.nx.android.core.ui.nav.NavEdge
 import com.nx.android.core.ui.nav.NavKey
@@ -194,6 +200,11 @@ class MainActivity : ComponentActivity() {
      *  the orientation collector in onCreate reads it. The side panel does not count — it is landscape. */
     private var agentFullOpen by mutableStateOf(false)
 
+    /** The first-launch Vulkan driver notice: the launch it holds waits while the player reads it. */
+    private var driverNoticeLaunch by mutableStateOf<PendingLaunch?>(null)
+    /** A request for AppRoot to open the driver page (the notice's own button). */
+    private var driverPageRequest by mutableStateOf(false)
+
     /** Edge states for the joystick and D-pad hat: emit once when fully deflected, and reset only when centered. */
     private val hatEdge = NavEdge(HAT_THRESHOLD)
     private val stickEdge = NavEdge()
@@ -241,7 +252,30 @@ class MainActivity : ComponentActivity() {
                 agentFullOpen = agentFullOpen, onAgentFull = { agentFullOpen = it },
                 crash = crash, onCrashHandled = { crash = null },
                 driverFallback = driverFallback, onDriverFallbackHandled = { driverFallback = null },
-                onExportGamespec = { titleId -> exportGamespec(titleId) })
+                onExportGamespec = { titleId -> exportGamespec(titleId) },
+                openDriverPage = driverPageRequest,
+                onDriverPageOpened = { driverPageRequest = false })
+            driverNoticeLaunch?.let { launch ->
+                NxTheme {
+                    ProvideAppLocale(locale) {
+                        AlertDialog(
+                            onDismissRequest = { answerDriverNotice(launch, openDriverPage = false) },
+                            title = { Text(stringResource(R.string.driver_notice_title), fontWeight = FontWeight.Bold) },
+                            text = { Text(stringResource(R.string.driver_notice_body)) },
+                            confirmButton = {
+                                TextButton(onClick = { answerDriverNotice(launch, openDriverPage = false) }) {
+                                    Text(stringResource(R.string.driver_notice_ok), color = NxPalette.Building)
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { answerDriverNotice(launch, openDriverPage = true) }) {
+                                    Text(stringResource(R.string.driver_notice_open))
+                                }
+                            },
+                        )
+                    }
+                }
+            }
             layoutPromptDevice?.let { device ->
                 NxTheme {
                     ProvideAppLocale(locale) {
@@ -276,10 +310,7 @@ class MainActivity : ComponentActivity() {
         // The app brought another environment: it is built again, with a progress the player can see.
         // It happens here, at the app's start, before any port: a port that is running is never interrupted.
         envBuild.startIfNeeded()
-        lifecycleScope.launch {
-            drivers.ensureShipped()
-            drivers.refresh()
-        }
+        lifecycleScope.launch { drivers.refresh() }
         // Is there a new version? Check once on cold start and skip quietly if unavailable (skip the first launch until onboarding is complete).
         // It starts its own thread (coroutine), so it does not compete with the tool refresh above: a problem there (an uncaught exception will
         // kill the entire process) must not take this check down with it.
@@ -619,6 +650,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** The notice is answered: remember it, then start the game or open the driver page instead. */
+    private fun answerDriverNotice(launch: PendingLaunch, openDriverPage: Boolean) {
+        prefs.put(PrefsStore.DRIVER_NOTICE_SHOWN, true)
+        driverNoticeLaunch = null
+        if (openDriverPage) driverPageRequest = true
+        else launchStart(launch.ported, launch.name, launch.rebuild)
+    }
+
     private fun cancelLayoutPrompt() {
         pendingLaunch = null
         clearLayoutPrompt()
@@ -674,6 +713,11 @@ class MainActivity : ComponentActivity() {
     private fun launchStart(ported: Ported, name: String, rebuild: Boolean = false) {
         if (port.running) {
             toast(locale.str(R.string.runtime_busy))
+            return
+        }
+        // The first game a player starts: say what driver it will run on, once. The launch waits behind the notice.
+        if (!prefs.bool(PrefsStore.DRIVER_NOTICE_SHOWN)) {
+            driverNoticeLaunch = PendingLaunch(ported, name, rebuild)
             return
         }
         prefs.put(PrefsStore.PLAYER_LAST_START, System.currentTimeMillis().toString())

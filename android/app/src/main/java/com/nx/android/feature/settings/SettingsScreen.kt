@@ -12,15 +12,19 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,6 +51,7 @@ import com.nx.android.feature.storage.StorageSection
 import com.nx.android.agent.ui.AgentSettingsSection
 import com.nx.android.feature.updates.UpdateViewModel
 import com.nx.android.data.AppLocale
+import com.nx.android.data.PrefsStore
 import com.nx.android.domain.drivers.Driver
 import com.nx.android.domain.drivers.DriverRepository
 import com.nx.android.data.LosslessDll
@@ -264,6 +269,35 @@ private fun KeysRow(actions: AppActions, onRequest: (PickerRequest) -> Unit) {
     )
 }
 
+/** The default driver's choices: the device's own, then every installed driver. */
+@Composable
+private fun DefaultDriverPicker(
+    current: String,
+    drivers: List<Driver>,
+    onPick: (String?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val systemDriver = stringResource(R.string.driver_system_default)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.driver_default)) },
+        text = {
+            // The list is longer than the dialog on a player with several drivers: it scrolls, the title stays
+            Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                TextButton(onClick = { onPick(null) }) {
+                    Text(if (current.isBlank()) "✓ $systemDriver" else systemDriver)
+                }
+                for (d in drivers) {
+                    TextButton(onClick = { onPick(d.library.absolutePath) }) {
+                        Text(if (d.library.absolutePath == current) "✓ ${d.label}" else d.label)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_close)) } },
+    )
+}
+
 /**
  * Vulkan drivers: device-level drivers are installed, deleted and downloaded here. Which driver a game uses is up
  * to each game, chosen in the library drawer (written into the pack's env.txt).
@@ -275,23 +309,41 @@ private fun DriversSection(drivers: List<Driver>, repository: DriverRepository, 
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
-    // Installed drivers. The one bundled with the app is here too: it is part of the app, has no "install" step and cannot be deleted
+    // The default driver: every game that has not picked one of its own runs on it. A path whose driver was
+    // deleted is no default at all, so the row falls back to the device's own and the stale path is cleared.
+    val prefs = remember { PrefsStore(context) }
+    var preset by remember { mutableStateOf(prefs.str(PrefsStore.DEFAULT_DRIVER)) }
+    LaunchedEffect(drivers) {
+        if (preset.isNotBlank() && drivers.none { it.library.absolutePath == preset }) {
+            prefs.put(PrefsStore.DEFAULT_DRIVER, "")
+            preset = ""
+        }
+    }
+    var pickingDefault by remember { mutableStateOf(false) }
+    ActionRow(
+        title = stringResource(R.string.driver_default),
+        label = stringResource(R.string.driver_default_set),
+        note = drivers.firstOrNull { it.library.absolutePath == preset }?.label
+            ?: stringResource(R.string.driver_system_default),
+    ) { pickingDefault = true }
+    if (pickingDefault) {
+        DefaultDriverPicker(preset, drivers,
+            onPick = { path -> prefs.put(PrefsStore.DEFAULT_DRIVER, path.orEmpty()); preset = path.orEmpty(); pickingDefault = false },
+            onDismiss = { pickingDefault = false })
+    }
+
+    // Installed drivers
     for (d in drivers) {
         InfoRow(
             title = d.label,
             note = listOfNotNull(d.vendor.takeIf { it.isNotEmpty() }, d.library.name).joinToString(" · "),
-            leading = { StatusDot(NxPalette.Ready) },
             trailing = {
-                if (d.shipped) {
-                    Hint(stringResource(R.string.driver_builtin), size = 11.sp)
-                } else {
-                    QuietButton(stringResource(R.string.common_delete), {
-                        scope.launch {
-                            if (repository.remove(d.id)) actions.onToast(locale.str(R.string.driver_deleted, d.name))
-                            else actions.onToast(locale.str(R.string.driver_delete_failed))
-                        }
-                    })
-                }
+                QuietButton(stringResource(R.string.common_delete), {
+                    scope.launch {
+                        if (repository.remove(d.id)) actions.onToast(locale.str(R.string.driver_deleted, d.name))
+                        else actions.onToast(locale.str(R.string.driver_delete_failed))
+                    }
+                })
             },
         )
     }

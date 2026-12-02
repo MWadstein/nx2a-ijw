@@ -88,6 +88,18 @@ class GameDetailViewModelTest {
             advanceUntilIdle()
             assertEquals("/drivers/good.so", viewModel.uiState.value.runOptions?.driver)
             assertFalse(viewModel.uiState.value.driverProbeFailed)
+
+            // The device's own driver (an empty row) and a driver the pack carries (a bare name) need no probe
+            probe.probed.clear()
+            probe.outcome = DriverProbe.Outcome.NO_VULKAN_13
+            viewModel.selectDriver("")
+            advanceUntilIdle()
+            assertEquals("", viewModel.uiState.value.runOptions?.driver)
+            assertFalse(viewModel.uiState.value.driverProbeFailed)
+            viewModel.selectDriver("included.so")
+            advanceUntilIdle()
+            assertEquals("included.so", viewModel.uiState.value.runOptions?.driver)
+            assertTrue(probe.probed.isEmpty())
         } finally {
             Dispatchers.resetMain()
         }

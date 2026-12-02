@@ -21,7 +21,7 @@ fun cachedDir(name: String) = rootProject.layout.projectDirectory.dir(
     cacheRoot?.let { "$it/$name" } ?: "../packaging/android-apk/.cache/$name"
 )
 
-// The payload (the environment in one archive, the driver) is built by packaging/android-apk/build_assets.py;
+// The payload (the environment in one archive) is built by packaging/android-apk/build_assets.py;
 // the working tree the build stages the tool's tree in is .cache/assets, and the APK takes .cache/apk-assets.
 val assetsDir = cachedDir("apk-assets")
 
@@ -123,7 +123,7 @@ android {
             java.srcDir(revisionSources.get().asFile)
             // The list of the games the porter knows: copied into the assets by the task above
             assets.srcDir(gameListAssets.get().asFile)
-            // The payload (the environment in one archive, the driver): built by packaging/android-apk/build_assets.py.
+            // The payload (the environment in one archive): built by packaging/android-apk/build_assets.py.
             // -PnoPayload leaves it out: a quick build of the app itself, for a phone that already has the
             // environment unpacked (the unpacked tree is in the app's own folder, so it survives the update).
             if (assetsDir.asFile.exists()) {

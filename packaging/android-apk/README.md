@@ -36,7 +36,6 @@ The whole environment travels in **one gzip tar** in the APK's assets:
 | `assets/payload-stamp` | the SHA-256 of that archive: the version stamp, one number for the whole environment |
 | `assets/manifest.json` | what is in there (the payload's size, the Python modules) |
 | `assets/profiles.json` | the manifest of the game profiles — the profiles themselves are a separate artifact the player imports |
-| `assets/drivers/` | the Vulkan driver (Turnip) |
 
 The permissions travel with the tar, so there is no separate modes table.
 

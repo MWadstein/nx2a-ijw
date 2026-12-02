@@ -9,7 +9,6 @@ data class Driver(
     val version: String,
     val vendor: String,
     val library: File,
-    val shipped: Boolean = false,
 ) {
     val label: String get() = if (version.isBlank()) name else "$name · $version"
 }

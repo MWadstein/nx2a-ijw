@@ -136,7 +136,7 @@ static void run(int kind, int desc, unsigned count, unsigned before, int refuse,
     if (!setjmp(rejected_jump)) collect(b, n, want_count, want_type);
     assert(rejected == refuse);
 }
-static void collect_tbuf(dmsv_bind *bindings, int nbind, uint32_t want_count) {
+static void collect_tbuf(dmsv_bind *bindings, int nbind, uint32_t want_count, VkDescriptorType want_type) {
 ''' + declarations + r'''
     (void)bi;
     memset(bv, 0xa5, sizeof bv); views = bv; view_capacity = sizeof bv / sizeof *bv; view_mode = 1;
@@ -145,38 +145,41 @@ static void collect_tbuf(dmsv_bind *bindings, int nbind, uint32_t want_count) {
         const dmsv_bind *b = bindings + i;
         VkWriteDescriptorSet *wr = &w[nw]; memset(wr, 0, sizeof *wr); wr->descriptorCount = 1;
         switch (b->kind) {
-''' + cases + r'''
-        default: abort(); }
+''' + cases + fallback + r'''
+        abort();
     }
     assert(!expect_reject);
     assert(nw == (uint32_t)nbind && nbv == vprefix + want_count);
     const VkWriteDescriptorSet *last = &w[nw - 1];
-    assert(last->descriptorCount == want_count && last->descriptorType == VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER);
+    assert(last->descriptorCount == want_count && last->descriptorType == want_type);
     assert(last->pTexelBufferView == bv + vprefix);
+    for (uint32_t i = 0; i < want_count; i++) assert(last->pTexelBufferView[i] == VK_NULL_HANDLE);
     vprefix = nbv; untouched_view_tail();
 }
-static void run_tbuf(unsigned count, unsigned before, int refuse, unsigned want_count) {
+static void run_tbuf(int kind, int desc, unsigned count, unsigned before, int refuse,
+                     unsigned want_count, VkDescriptorType want_type) {
     dmsv_bind b[96]; int n = 0;
     for (unsigned left = before; left;) {
         unsigned take = left > 32 ? 32 : left;
         b[n++] = (dmsv_bind){.kind=RK_TEXD, .desc=RD_TBUF, .count=(uint16_t)take, .off=-1};
         left -= take;
     }
-    b[n++] = (dmsv_bind){.kind=RK_TEXD, .desc=RD_TBUF, .count=(uint16_t)count, .off=-1};
+    b[n++] = (dmsv_bind){.kind=(uint8_t)kind, .desc=(uint8_t)desc, .count=(uint16_t)count, .off=-1};
     vprefix = before; expect_reject = refuse; rejected = 0;
-    if (!setjmp(rejected_jump)) collect_tbuf(b, n, want_count);
+    if (!setjmp(rejected_jump)) collect_tbuf(b, n, want_count, want_type);
     assert(rejected == refuse);
 }
 int main(int argc, char **argv) {
     assert(argc == 2);
     int mode = atoi(argv[1]);
-    int kinds[] = {RK_TEX, RK_TEX_UBO, RK_TEX_C2A, RK_TEXD, RK_SAMPD, RK_IMG, RK_IMG_UBO, RK_UNKNOWN, RK_UNKNOWN};
-    int descs[] = {RD_SAMPLED, RD_SAMPLED, RD_SAMPLED, RD_IMAGE, RD_SAMPLER, RD_STORAGE, RD_STORAGE, RD_SAMPLED, RD_STORAGE};
+    int kinds[] = {RK_TEX, RK_TEX_UBO, RK_TEX_C2A, RK_TEXD, RK_SAMPD, RK_IMG, RK_IMG_UBO, RK_UNKNOWN, RK_UNKNOWN, RK_UNKNOWN, RK_UNKNOWN};
+    int descs[] = {RD_SAMPLED, RD_SAMPLED, RD_SAMPLED, RD_IMAGE, RD_SAMPLER, RD_STORAGE, RD_STORAGE, RD_SAMPLED, RD_STORAGE, RD_IMAGE, RD_SAMPLER};
     VkDescriptorType types[] = {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
         VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, VK_DESCRIPTOR_TYPE_SAMPLER,
         VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
-        VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE};
-    for (int i = 0; i < 9; i++) {
+        VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+        VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, VK_DESCRIPTOR_TYPE_SAMPLER};
+    for (int i = 0; i < 11; i++) {
         int scalar = i == 5 || i == 6;
         if (mode == 0) { // Exact boundary and non-full arrays preserve their full contents.
             run(kinds[i], descs[i], scalar ? 1 : 32, scalar ? 383 : 352, 0, scalar ? 1 : 32, types[i]);
@@ -197,10 +200,16 @@ int main(int argc, char **argv) {
         }
     }
     if (mode == 5) { // The texel buffer array: 32 fit (and exactly fill bv), 33 and a full bv are refused.
-        run_tbuf(32, 0, 0, 32);
-        run_tbuf(32, 96, 0, 32);
-        run_tbuf(33, 0, 1, 0);
-        run_tbuf(1, 128, 1, 0);
+        run_tbuf(RK_TEXD, RD_TBUF, 32, 0, 0, 32, VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER);
+        run_tbuf(RK_TEXD, RD_TBUF, 32, 96, 0, 32, VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER);
+        run_tbuf(RK_TEXD, RD_TBUF, 33, 0, 1, 0, VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER);
+        run_tbuf(RK_TEXD, RD_TBUF, 1, 128, 1, 0, VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER);
+        // Fallback unknown texel buffer arrays fill all elements and reject overflow cleanly.
+        run_tbuf(RK_UNKNOWN, RD_TBUF, 32, 0, 0, 32, VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER);
+        run_tbuf(RK_UNKNOWN, RD_TBUF, 0, 96, 0, 32, VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER);
+        run_tbuf(RK_UNKNOWN, RD_STORAGE_TBUF, 32, 96, 0, 32, VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER);
+        run_tbuf(RK_UNKNOWN, RD_TBUF, 32, 97, 1, 0, VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER);
+        run_tbuf(RK_UNKNOWN, RD_STORAGE_TBUF, 1, 128, 1, 0, VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER);
     }
     return 0;
 }

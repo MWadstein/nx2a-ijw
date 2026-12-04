@@ -115,7 +115,7 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
         {
             Operand handle = texOp.GetSource(0);
 
-            if (handle.AsgOp is not PhiNode || IsBindlessHandleAllowed(handle))
+            if (handle.AsgOp is not PhiNode || (IsBindlessHandleAllowed(handle) && (IsPooled(texOp) || PhiLeaves(handle).TrueForAll(IsC2Word))))
             {
                 return TableHandle.None;   // GenerateBindlessAccess takes it, as before (a choice among c[2] words: the dynamic handle arrays of tex_dyn_slots)
             }
@@ -445,13 +445,14 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
 
         private static bool IsBindlessHandleAllowed(Operand bindlessHandle)
         {
-            if (bindlessHandle.AsgOp is PhiNode phi)
+            if (bindlessHandle.AsgOp is PhiNode)
             {
-                for (int srcIndex = 0; srcIndex < phi.SourcesCount; srcIndex++)
+                // nxnative: inspect every leaf through nested phis (upstream skipped nested PhiNodes,
+                // letting phis that mixed an unrelated uniform word with BitwiseOr(c[2], c[2]) bypass
+                // TryTableHandle and fall back to GenerateBindlessAccess's 32-slot array).
+                foreach (Operand leaf in PhiLeaves(bindlessHandle))
                 {
-                    Operand phiSource = phi.GetSource(srcIndex);
-
-                    if (phiSource.AsgOp is not PhiNode && !IsBindlessAccessAllowed(phiSource))
+                    if (!IsBindlessAccessAllowed(leaf))
                     {
                         return false;
                     }

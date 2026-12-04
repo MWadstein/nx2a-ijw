@@ -26,6 +26,10 @@ class FragmentOutputMasks(unittest.TestCase):
 typedef struct {int is_int;} vkfmt_t;
 static const vkfmt_t formats[]={{0},{0},{1}};
 static const vkfmt_t *vk_fmt(unsigned f){return &formats[f];}
+enum { VK_BLEND_FACTOR_ZERO = 0, VK_BLEND_FACTOR_ONE = 1, VK_BLEND_OP_ADD = 0 };
+static int g_blend_copy = 1;
+static int bfac(int v){return v;}
+static int bop(int v){return v;}
 typedef struct {uint32_t out_locs;} shader;
 typedef struct {int w;} vkimg_t;
 static vkimg_t g_s0_image;

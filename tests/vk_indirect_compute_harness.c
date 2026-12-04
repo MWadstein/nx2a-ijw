@@ -20,7 +20,7 @@ VK_FNS(DEFINE) VK_DEV_FNS(DEFINE)
 /* SLOTS */
 static vkpool_t g_pool[MAXPOOL]; static int g_npool, g_pool_ord[MAXPOOL]; static uint32_t g_pool_gen;
 static pthread_rwlock_t g_pool_mu = PTHREAD_RWLOCK_INITIALIZER;
-static uint64_t g_set_epoch = 1, g_tex_gen, g_samp_gen, g_num_um, g_num_im, g_ubolog_key, g_tex_sseq;
+static uint64_t g_set_epoch = 1, g_tex_gen, g_samp_gen, g_num_um, g_num_im, g_num_fm, g_num_fh, g_ubolog_key, g_tex_sseq;
 static uint64_t g_c2h[6], g_sseqh[6], g_ssboh[6]; static int g_c2fast; static int g_c2_check; static uint64_t g_c2_checked, g_c2_bad;
 unsigned g_tbuf_copies;   /* (gfx_vk_tex.c: per-bind texel buffer copies) */
 static int g_x_nosetmemo, g_tracing, g_var_now, g_x_nosetc, g_x_nodrvc, g_x_setverify, g_x_nodispbar;
@@ -31,10 +31,10 @@ static int g_x_tracepass = -1, g_sub_pass, g_prof_on, g_prereset = 1;
 static uint64_t g_prof_ns[8], g_fence;
 static long long g_td_off = -1;
 static struct { uint64_t dispatches; } g_vkst;
-static nvn_hmap g_cpipes = {.klen = 24};
+static nvn_hmap g_cpipes = {.klen = 40};
 static pthread_mutex_t g_cpipe_mu = PTHREAD_MUTEX_INITIALIZER;
 static uint64_t tick(void) { return 0; }
-static VkPipeline compute_build(vkshader_t *s, uint64_t u, uint64_t i) { return (VkPipeline)2; }
+static VkPipeline compute_build(vkshader_t *s, uint64_t u, uint64_t i, uint64_t fm, uint64_t fh) { return (VkPipeline)2; }
 VkPipelineLayout vk_pipeline_layout(VkDescriptorSetLayout a[5], int n) { return (VkPipelineLayout)2; }
 static int mdi_log_now(void) { return 0; }
 typedef struct { int n; uint64_t k[8][3]; } crumb_t;
@@ -57,7 +57,7 @@ void vk_shader_c1(vkshader_t *s, VkBuffer *b, VkDeviceSize *o, VkDeviceSize *n) 
 VkBuffer vk_support_buffer(void) { abort(); }
 VkBuffer vk_zero_buffer(void) { abort(); }
 static void vk_cross(int k, uint64_t a, uint64_t n, const vkpool_t *p) { abort(); }
-static int tex_desc_for(int st, const dmsv_bind *b, uint64_t h, VkDescriptorImageInfo *i, int storage) { abort(); }
+static int tex_desc_for(int st, const dmsv_bind *b, uint64_t h, VkDescriptorImageInfo *i, int storage, int *fmode_out) { abort(); }
 VkSampler vk_samp_by_id(int id) { abort(); }
 VkSampler vk_dummy_sampler(void) { abort(); }
 vkimg_t *vk_tex_by_id(int id, const view_t **v, const tex_t **t) { abort(); }

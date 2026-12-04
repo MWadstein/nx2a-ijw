@@ -47,9 +47,9 @@ static void capture_red(const char *fmt, ...) {
         code += between(header, 'typedef struct vkimg vkimg_t;', 'vkimg_t *vk_tex(')
         code += between(header, 'typedef struct __attribute__((packed)) { uint8_t kind, desc, dim, flags;', '_Static_assert(sizeof(dmsv_bind)')
         code += r'''
-static struct { VkDevice dev; VkPhysicalDevice pd; } V;
+static struct { VkDevice dev; VkPhysicalDevice pd; int has_img_rw_nofmt; } V;
 static uint64_t g_wseq, g_tex_gen=1, g_set_epoch=1, g_x_logfs;
-static int g_var_now, g_tracing;
+static int g_var_now, g_tracing, g_img_float;
 static struct { struct { uint64_t key; } *sh[2]; } S;
 static vkimg_t image;
 static tex_t texture;
@@ -108,23 +108,23 @@ static void rejected(int arr) {
     if(v) fprintf(stderr,"cube rejection returned non-null type=%d layers=%u flags=%u\n",last_view.viewType,last_view.subresourceRange.layerCount,image.cflags);
     assert(!v); assert(view_calls==calls);
     dmsv_bind b={.dim=3,.flags=arr}; VkDescriptorImageInfo ii;
-    assert(tex_desc_for(1,&b,1,&ii,0)==0);
+    assert(tex_desc_for(1,&b,1,&ii,0,NULL)==0);
     assert(ii.imageView==dummy && dummy_dim==3 && dummy_arr==arr && !dummy_ms && !dummy_storage && !dummy_int);
     assert(ii.sampler==(VkSampler)(uintptr_t)99 && ii.imageLayout==VK_IMAGE_LAYOUT_GENERAL);
     assert(dummy_calls==1 && view_calls==calls);
     // Rejection never caches the incompatible real view (or a dummy as real).
-    tex_desc_for(1,&b,1,&ii,0); assert(dummy_calls==2 && lookup_calls==2 && view_calls==calls);
-    tex_desc_for(1,&b,1,&ii,1); assert(ii.imageView==dummy && dummy_storage==1 && dummy_dim==3 && dummy_arr==arr);
+    tex_desc_for(1,&b,1,&ii,0,NULL); assert(dummy_calls==2 && lookup_calls==2 && view_calls==calls);
+    tex_desc_for(1,&b,1,&ii,1,NULL); assert(ii.imageView==dummy && dummy_storage==1 && dummy_dim==3 && dummy_arr==arr);
 }
 static void accepted(int arr, unsigned base, unsigned count) {
     dmsv_bind b={.dim=3,.flags=arr}; VkDescriptorImageInfo ii;
-    tex_desc_for(1,&b,1,&ii,0);
+    tex_desc_for(1,&b,1,&ii,0,NULL);
     assert(ii.imageView && ii.imageView!=dummy && !dummy_calls);
     assert(last_view.viewType==(arr?VK_IMAGE_VIEW_TYPE_CUBE_ARRAY:VK_IMAGE_VIEW_TYPE_CUBE));
     assert(last_view.subresourceRange.baseArrayLayer==base && last_view.subresourceRange.layerCount==count);
     assert(last_view.image==image.img && (image.cflags&VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT));
     int calls=view_calls,lookups=lookup_calls; VkImageView saved=ii.imageView;
-    tex_desc_for(1,&b,1,&ii,0); assert(ii.imageView==saved && view_calls==calls && lookup_calls==lookups);
+    tex_desc_for(1,&b,1,&ii,0,NULL); assert(ii.imageView==saved && view_calls==calls && lookup_calls==lookups);
     assert(vk_tex_view(&texture,has_subview?&subview:NULL,3,arr,0,NULL)==saved && view_calls==calls);
 }
 int main(int argc, char **argv) {

@@ -109,8 +109,8 @@ android {
         // The version the release's tag carries, without the "v": v1.0.0 -> 1.0.0. The last digit is the working
         // number: it goes up on every build until a major or minor change is forced. The update check compares the
         // two, so the app can tell which release is newer than the one running.
-        versionCode = 25
-        versionName = "1.0.1"
+        versionCode = 26
+        versionName = "1.0.2"
         ndk { abiFilters += listOf("arm64-v8a") }
         // -PnxLsfg=false: the host the app builds is built without the frame generation (the lsfg/ folder): the host
         // is then smaller and the frame generation reports that it is not in this build. The default is the current

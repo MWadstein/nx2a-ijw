@@ -8,6 +8,74 @@ players on the released version are not pushed onto an alpha.
 
 The release page has the APK and the full notes: <https://github.com/MWadstein/nx2a-ijw/releases>.
 
+## v1.0.2 - 2026-12-04
+
+### The app (the APK)
+
+#### Before you update
+
+- This build installs over v1.0.1 directly (same project signing key).
+- The player API moved to revision 17 for the new four-point controller
+  button mapping. Existing games rebuild their runtime automatically the
+  first time each game starts; your saves are untouched.
+- The app no longer ships a bundled Vulkan driver. Games run on the
+  device's system driver until you import a custom driver and set a
+  default (or pick one per game).
+- Import this release's profiles package in the environment check if you
+  play FINAL FANTASY RESONANCE (international or Asian release).
+
+#### New
+
+**No bundled driver, clear active driver, and a default driver.** The app
+no longer carries a Turnip build: a game runs on the device's own driver
+until one is picked. The active driver is shown in the run options, the
+performance HUD, and the in-game drawer, and Settings -> Driver lets you
+choose a default driver (a per-game setting still wins).
+
+**Four-point button setup and per-stick calibration.** The gamepad center's
+layout and report-mode toggles are replaced by a single four-point prompt
+that learns top, right, bottom, and left directly from whichever pad
+presses first. Each stick now has its own circular dead zone with
+rest-position centering, and triggers wait 50 ms on digital keys so analog
+travel takes over cleanly.
+
+**Cut-short dumps named on the build card.** A truncated game file no
+longer clears the file list: the build card lists each unreadable entry
+and its missing bytes in red, and stays disabled until "Allow damaged
+files" is checked.
+
+#### Fixed
+
+- **Vulkan driver probing.** Importing or selecting a custom driver now
+  probes it against the system driver in an isolated process so a driver
+  that `libadrenotools` silently fell back from is rejected and removed.
+- **Vulkan compute storage images and particle rendering.** Added opt-in
+  floatized compute storage images (`DM_VK_IMG_FLOAT`), unblended copy
+  blending (`DM_VK_BLEND_COPY`) to prevent Adreno `ZERO * NaN` artifacts,
+  full fallback descriptor array initialization on Turnip, and nested-phi
+  handle resolution in bindless shader translation.
+- **Switch-mode controllers and unplugging.** Controllers in Switch mode
+  that report printed letters in their scan codes map face buttons
+  accurately, and unplugging or reassigning a controller immediately
+  releases any held buttons.
+- **Truncated dump checks.** The extractor and porter now ignore cuts in
+  unused metadata (`cnmt.nca`, `cnmt.xml`, tickets, certificates) while
+  reporting cuts in data the port actually reads.
+
+### Game profiles
+
+Two profiles changed since v1.0.1; all other profiles are unchanged.
+
+- **FINAL FANTASY RESONANCE** (`0100606026F12000`) — enabled
+  `android_dynamic_slots` and `DM_VK_IMG_FLOAT=1` to fix fire/particle
+  depth displacement and compute float storage image writes on Android.
+- **FINAL FANTASY RESONANCE (Asia)** (`0100B8A026F14000`) — enabled
+  `DM_VK_IMG_FLOAT=1` for compute float storage image writes on Android.
+
+### Community ports
+
+None in this release.
+
 ## v1.0.1 - 2026-12-01
 
 ### The app (the APK)

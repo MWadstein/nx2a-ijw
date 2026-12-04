@@ -94,7 +94,15 @@ class EnvCheckState @Inject constructor(
      */
     val chip: EnvCheck.Chip
         get() = if (!known) EnvCheck.Chip.CHECKING
-        else EnvCheck.chip(envReady, keysOk, if (phantomKnown) phantom else null, firmwareImported, profilesCount > 0, preparing)
+        else EnvCheck.chip(
+            envReady,
+            keysOk,
+            if (phantomKnown) phantom else null,
+            firmwareImported,
+            profilesCount > 0,
+            preparing,
+            profilesMismatch = EnvCheck.profilesLevel(profilesCount, profilesDiffer, profilesNewer) != EnvCheck.Level.OK,
+        )
 
     /** The doctor is running */
     var running by mutableStateOf(false); private set

@@ -30,6 +30,16 @@ object EnvCheck {
     data class Row(val name: String, val level: Level, val detail: String, val fix: String = "")
 
     /**
+     * Whether the imported game profiles are ready for this build.
+     *
+     * A matching package or a newer one is ready (green); no package, an older package, or a different
+     * package that is not newer than this build's needs attention (yellow) — shared by the checklist row
+     * and the top bar's chip so the two never disagree.
+     */
+    fun profilesLevel(count: Int, differ: Boolean, newer: Boolean): Level =
+        if (count > 0 && (!differ || newer)) Level.OK else Level.HINT
+
+    /**
      * The chip's verdict: the environment and the keys are the two things it always looks at, and Android's
      * limit on the app's child processes is the third - a hint, not a failure, so it only colours a chip that
      * would otherwise be green.
@@ -38,14 +48,14 @@ object EnvCheck {
      * system data needs it), so a missing one is amber, not red - the app works without it.
      *
      * The game profiles are a fifth, and the same kind of hint: the app does not carry them (they are half a
-     * gigabyte of shader tables), so a player who has not imported a package has none of them - and a port
-     * without a profile is a blind guess. The chip says so instead of staying green: a player who updated the
-     * app has to learn that something is missing.
+     * gigabyte of shader tables), so a player who has not imported a package—or whose imported package is
+     * older or does not match this build—gets an amber chip instead of staying green.
      *
      * @param phantom the limit's state, null when it has not been read yet: the chip must not flash amber
      *   while the answer is still on its way
      * @param firmwareImported whether the machine's firmware has been imported
      * @param profilesImported whether the player has imported a package of game profiles
+     * @param profilesMismatch whether the imported package is older or does not match this build's package
      */
     fun chip(
         envReady: Boolean,
@@ -54,11 +64,12 @@ object EnvCheck {
         firmwareImported: Boolean = true,
         profilesImported: Boolean = true,
         preparing: Boolean = false,
+        profilesMismatch: Boolean = false,
     ): Chip = when {
         preparing -> Chip.PREPARING
         !envReady || !keysOk -> Chip.NOT_READY
         !firmwareImported -> Chip.HINT
-        !profilesImported -> Chip.HINT
+        !profilesImported || profilesMismatch -> Chip.HINT
         phantom == PhantomCheck.Status.ON || phantom == PhantomCheck.Status.UNKNOWN -> Chip.HINT
         else -> Chip.READY
     }

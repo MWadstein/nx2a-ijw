@@ -132,6 +132,26 @@ class EnvCheckTest {
     }
 
     @Test
+    fun `the chip is a hint when the imported game profiles do not match this build`() {
+        assertEquals(
+            EnvCheck.Chip.HINT,
+            EnvCheck.chip(envReady = true, keysOk = true, profilesImported = true, profilesMismatch = true),
+        )
+        assertEquals(
+            EnvCheck.Chip.NOT_READY,
+            EnvCheck.chip(envReady = false, keysOk = true, profilesImported = true, profilesMismatch = true),
+        )
+    }
+
+    @Test
+    fun `profilesLevel is ok only when imported and matching or newer`() {
+        assertEquals(EnvCheck.Level.HINT, EnvCheck.profilesLevel(count = 0, differ = false, newer = false))
+        assertEquals(EnvCheck.Level.OK, EnvCheck.profilesLevel(count = 203, differ = false, newer = false))
+        assertEquals(EnvCheck.Level.OK, EnvCheck.profilesLevel(count = 203, differ = true, newer = true))
+        assertEquals(EnvCheck.Level.HINT, EnvCheck.profilesLevel(count = 203, differ = true, newer = false))
+    }
+
+    @Test
     fun `a row that passed is ok`() {
         val r = rows("""[{"name": "Python", "ok": true, "detail": "3.13.5", "required": true}]""").first()
         assertEquals(EnvCheck.Level.OK, r.level)

@@ -148,11 +148,7 @@ fun EnvChecklistDialog(
                     // game.tsv key or patches.py row is what makes a game crash after an update.
                     CheckLine(
                         stringResource(R.string.profiles_title),
-                        when {
-                            state.profilesCount > 0 && !state.profilesDiffer -> EnvCheck.Level.OK
-                            state.profilesCount > 0 && state.profilesNewer -> EnvCheck.Level.OK
-                            else -> EnvCheck.Level.HINT
-                        },
+                        EnvCheck.profilesLevel(state.profilesCount, state.profilesDiffer, state.profilesNewer),
                         when {
                             state.profilesCount == 0 -> stringResource(R.string.profiles_not_imported)
                             state.profilesOlder -> stringResource(R.string.profiles_older, state.profilesCount, state.profilesLabel)

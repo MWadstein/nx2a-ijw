@@ -81,6 +81,8 @@ int g_ubd_heap = 1;   // DM_VK_UBD_HEAP=0 (live): a deferred uniform update keep
 int g_pool_slots = 1;   // DM_VK_POOL_SLOTS=0 (live): gfx_vk_core.c vk_pool_of looks in the last four pools it found alone, without its 512 page slots (as before them)
 int g_x_inflkeep;   // DM_VK_UBD_KEEP=1 (live): every landed uniform update stays listed until its submission completes, as before (gfx_vk_core.c vk_ubd_land), for A/B runs
 static int g_fdz = 1;  // DM_VK_FDZ (live): fragment-depth variants for draws on depth written by fragment shaders (pipeline key fdz)
+static int g_blend_copy = 1;  // DM_VK_BLEND_COPY (live): treat ONE, ZERO + ADD blending as unblended so Adreno's ZERO * NaN = NaN does not survive overwrites
+static int g_img_float;       // DM_VK_IMG_FLOAT=1 (live, profile opt-in): compute integer storage images over float textures keep float views (spv_img_floatize)
 static int g_gs_split_mode; // 1: discarded, single-output memory pass; 2: pure rasterization
 static int g_gs_split;      // DM_VK_GS_SPLIT=1 (a profile env row; live, read in x_read): the split below on Adreno; off by default
 enum { LRZ_READ = 2, LRZ_SWITCH = 4, LRZ_CUT = 8, LRZ_ALL = 14, LRZ_CUT_RD = 16, LRZ_CORNER = 32 };   /* LRZ_CUT_RD: only read at a cut; LRZ_CORNER: the last texel, not the first (tests) */   // DM_VK_LRZ_TOUCH bits: the read before a load pass, the write-back on a depth switch, the write-back at a cut
@@ -187,4 +189,6 @@ static void x_read(void) { cpu_ready_config(); { const char *e = getenv("DM_VK_D
     g_x_nskipvs = 0; for (const char *q = getenv("DM_VK_X_SKIPVS"); q && *q && g_x_nskipvs < 8;) { char *n; uint64_t v = strtoull(q, &n, 16); if (n == q) break; if (v) g_x_skipvs[g_x_nskipvs++] = v; q = *n ? n + 1 : n;  }
     g_x_nskipfs = 0; for (const char *q = getenv("DM_VK_X_SKIPFS"); q && *q && g_x_nskipfs < 16;) { char *n; uint64_t v = strtoull(q, &n, 16); if (n == q) break; if (v) g_x_skipfs[g_x_nskipfs++] = v; q = *n ? n + 1 : n; }
     g_x_cutfs = (e = getenv("DM_VK_X_CUTFS")) ? strtoull(e, NULL, 16) : 0;
-    g_defer_clear = (e = getenv("DM_VK_DEFER_CLEAR")) && atoi(e); }
+    g_defer_clear = (e = getenv("DM_VK_DEFER_CLEAR")) && atoi(e);
+    g_blend_copy = !((e = getenv("DM_VK_BLEND_COPY")) && !atoi(e));
+    g_img_float = (e = getenv("DM_VK_IMG_FLOAT")) && atoi(e) != 0; }

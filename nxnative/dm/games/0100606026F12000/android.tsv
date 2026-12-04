@@ -26,6 +26,7 @@ tested	v65536 Lenovo Legion Y700 TB322FC (Snapdragon 8 Elite, Adreno 830, Androi
 package	org.nx2a.finalfantasyresonance
 orientation	landscape
 graphics	nvn
+env	DM_VK_IMG_FLOAT=1
 readme_name	Final Fantasy Resonance
 readme_image	docs/images/final-fantasy-resonance.jpg
 readme_tag	v0.4.0

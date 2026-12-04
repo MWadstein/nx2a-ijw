@@ -261,8 +261,15 @@ static int prepare_draw(int prim, int indexed) {
         if (!(outputs & (1u << i))) { k.wmask[i] = 0; continue; }
         const vkfmt_t *f = S.rt_has_col[i] ? vk_fmt(S.rt_col[i].d.format) : NULL;
         if (((S.color.blend_en >> i) & 1) && f && !f->is_int) {
-            k.blend_en |= 1u << i;
-            k.bl[i].src = S.blend[i].src_rgb; k.bl[i].dst = S.blend[i].dst_rgb; k.bl[i].srca = S.blend[i].src_a; k.bl[i].dsta = S.blend[i].dst_a; k.bl[i].eq = S.blend[i].eq_rgb; k.bl[i].eqa = S.blend[i].eq_a;
+            // ONE, ZERO + ADD for both colour and alpha means "write the source", but Adreno computes ZERO * NaN = NaN so NaNs survive overwrites.
+            // Drawing unblended (DM_VK_BLEND_COPY=1, default) avoids NaN retention and shares unblended pipelines (follows peanuts-native a10901f3).
+            int copy_blend = g_blend_copy &&
+                bfac(S.blend[i].src_rgb) == VK_BLEND_FACTOR_ONE && bfac(S.blend[i].dst_rgb) == VK_BLEND_FACTOR_ZERO && bop(S.blend[i].eq_rgb) == VK_BLEND_OP_ADD &&
+                bfac(S.blend[i].src_a) == VK_BLEND_FACTOR_ONE && bfac(S.blend[i].dst_a) == VK_BLEND_FACTOR_ZERO && bop(S.blend[i].eq_a) == VK_BLEND_OP_ADD;
+            if (!copy_blend) {
+                k.blend_en |= 1u << i;
+                k.bl[i].src = S.blend[i].src_rgb; k.bl[i].dst = S.blend[i].dst_rgb; k.bl[i].srca = S.blend[i].src_a; k.bl[i].dsta = S.blend[i].dst_a; k.bl[i].eq = S.blend[i].eq_rgb; k.bl[i].eqa = S.blend[i].eq_a;
+            }
         }
     }
     if (S.ncol > 1 && P_att[0].im == &g_s0_image) { k.wmask[0] = 0; k.blend_en &= ~1u; }   // slot 0's scratch (DM_VK_SLOT0_FILL): nothing written there

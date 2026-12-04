@@ -47,7 +47,7 @@ class DescriptorCapacity(unittest.TestCase):
 #define VKLOG(...) ((void)0)
 ''' + between(header, 'enum { RK_SUPPORT', '_Static_assert(sizeof(dmsv_bind)') + r'''
 static struct { uint64_t tex[6][256], img[6][32], samp[6][32], tex_sseq[6][256]; } S;
-static uint64_t g_tex_sseq, g_num_um, g_num_im;
+static uint64_t g_tex_sseq, g_num_um, g_num_im, g_num_fm, g_num_fh;
 // GCC: the harness keeps the address of stage_set's scratch array to check the writes into it, and reads it only while that call runs
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC diagnostic ignored "-Wdangling-pointer"
@@ -76,8 +76,9 @@ static uint64_t vk_tex_slot_handle(const uint64_t *t, const uint64_t *i, unsigne
 static uint32_t ubo_word(int st, int r, int o) { (void)st; (void)r; (void)o; return 11; }
 static uint64_t mem_handle(uint64_t h) { return h; }
 static uint64_t c2_handle(int st, int o) { (void)st; (void)o; return 11; }
-static int tex_desc_for(int st, const dmsv_bind *b, uint64_t h, VkDescriptorImageInfo *d, int storage) {
+static int tex_desc_for(int st, const dmsv_bind *b, uint64_t h, VkDescriptorImageInfo *d, int storage, int *fmode_out) {
     (void)st; (void)b; (void)h;
+    if (fmode_out) *fmode_out = 0;
     assert(d >= images && d < images + image_capacity);
     *d = (VkDescriptorImageInfo){storage ? VK_NULL_HANDLE : (VkSampler)(uintptr_t)2,
                                (VkImageView)(uintptr_t)9, VK_IMAGE_LAYOUT_GENERAL};

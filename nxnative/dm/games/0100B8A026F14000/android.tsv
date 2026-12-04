@@ -11,3 +11,4 @@ tested	v65536 Lenovo Legion Y700 TB321FU (Snapdragon 8 Gen 3, Adreno 750, Androi
 package	org.nx2a.finalfantasyresonanceasia
 orientation	landscape
 graphics	nvn
+env	DM_VK_IMG_FLOAT=1

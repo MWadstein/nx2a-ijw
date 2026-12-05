@@ -13,7 +13,7 @@ with — the game is not missing on Android.
 
 These have an official Android release too, and are ported here anyway: Unpacking.
 
-**93 / 203 ported**
+**98 / 205 ported**
 
 This file is generated: `python3 docs/gen_tables.py` reads the profiles and writes it. The facts
 in a row are the profile's own — the name and the version from `game.tsv`, the status, the note
@@ -69,12 +69,13 @@ the author of the commit that introduced them.
 - [ ] DOOM 3 · `010029D00E740000` · 1.0.5
 - [ ] DRAGON BALL: Sparking! ZERO · `010035F022078000` · 2.0.76 · 60 fps
 - [ ] DRAGON QUEST BUILDERS 2 · `010042000A986000` · 1.7.3d
-- [ ] DRAGON QUEST I & II HD-2D Remake · `0100D7C01F254000` · 1.0.2 · 60 fps
+- [x] DRAGON QUEST I & II HD-2D Remake · `0100D7C01F254000` · experimental · v131072 Xiaomi 15 (Adreno 830)
 - [ ] DRAGON QUEST III HD-2D Remake · `01003E601E324000` · 1.1.2 · 60 fps
 - [x] DRAGON QUEST VII Reimagined · `0100505021440000` · experimental · v65536 Lenovo Legion Y700 TB321FU (Snapdragon 8 Gen 3, Adreno 750, Android 16)
 - [ ] DRAGON QUEST VII Reimagined · `0100A9D01C446000` · 1.2.0 · 60 fps
 - [x] DRAGON QUEST XI S: Echoes of an Elusive Age – Definitive Edition · `01006C300E9F0000` · experimental · v262144 AYN Odin 2 (Snapdragon 8 Gen 2, Adreno 740, Android 13, Turnip)
 - [ ] EA SPORTS FC 27 · `0100C49025D3E000` · 1.8d.310c · 60 fps
+- [x] Fate/Samurai Remnant · `01003AE01AA76000` · experimental · 1.3.2 AYN Odin 2
 - [x] FIFA 21 Legacy Edition · `01000A001171A000` · experimental · v0 Xiaomi 17 (Adreno 840, Android 17) · ported by @yidefu2012-cloud
 - [x] Final Fantasy Resonance · `0100606026F12000` · playable · update 1.0.1 · 60 fps · Asian release: tested on the Legion Y700 TB321FU (Adreno 750) with a Turnip Vulkan driver · ported by @shirai91
 - [x] FINAL FANTASY RESONANCE (Asian release) · `0100B8A026F14000` · playable · v65536 Lenovo Legion Y700 TB321FU (Snapdragon 8 Gen 3, Adreno 750, Android 16) · ported by @zFitness
@@ -120,7 +121,7 @@ the author of the commit that introduced them.
 - [ ] Need For Speed™ Hot Pursuit Remastered · `010029B0118E8000` · 1.0.3 · 60 fps
 - [x] NEO: The World Ends with You · `010043B013C5C000` · playable · update 1.03 · ported by @shirai91
 - [x] NieR:Automata The End of YoRHa Edition · `010056B015FE8000` · boots · v131072 Xiaomi POCO F5 23049PCD8G (Snapdragon 7+ Gen 2 SM7475, Adreno 725, Android 15; Mesa Turnip v26 R8); Xiaomi Pad 7 2410CRP4CG (Snapdragon 7+ Gen 3 SM7675; Mesa Turnip v26 R8) · ported by @poweron0102
-- [ ] NieR:Automata The End of YoRHa Edition · `0100B8E016F76000` · 1.0.3 · 60 fps
+- [x] NieR:Automata The End of YoRHa Edition (Asia) · `0100B8E016F76000` · experimental · v65536 Retroid Pocket 6 (Snapdragon 8 Gen 2, Adreno 740; Mesa Turnip v27.0.0-R2)
 - [x] NOBUNAGA'S AMBITION: Shinsei · `01007AB012872000` · playable · v65536 Lenovo Legion Y700 TB321FU (Snapdragon 8 Gen 3, Adreno 750, Android 16) · ported by @mijuu
 - [x] OCTOPATH TRAVELER · `010057D006492000` · boots · v327680 Red Magic Astra NP05J (Snapdragon 8 Elite, Adreno 830, Android 16) · ported by @sid350
 - [x] OCTOPATH TRAVELER 0 · `01005270232F2000` · playable · update 1.0.5 · 60 fps · tested on the AYN Thor (Adreno 740) with a Turnip Vulkan driver · ported by @intermission88
@@ -222,7 +223,8 @@ the author of the commit that introduced them.
 - [ ] Well Dweller · `0100217023F6C000` · 1.0.0
 - [ ] Xenoblade Chronicles 2 · `0100E95004038000` · 2.1.0
 - [x] Xenoblade Chronicles 3 · `010074F013262000` · wip · update 2.2.0 · 30 fps · **work in progress**: some effects and models don't draw yet · ported by @shirai91
-- [ ] Xenoblade Chronicles X: Definitive Edition · `0100453019AA8000` · 1.0.2
+- [x] Xenoblade Chronicles X: Definitive Edition · `0100453019AA8000` · experimental · 1.0.1 Lenovo Legion Y700 TB321FU (Snapdragon 8 Gen 3, Adreno 750, Android 16, Turnip 26.2.3)
 - [x] Xenoblade Chronicles: Definitive Edition · `0100FF500E34A000` · playable · update 2.0.0 · 30 fps · tested on the AYN Odin 2 with a Turnip driver · **tested to Colony 9**, the pause menu and saving: later maps not checked yet · the scene drops to 896x504 in heavy fights · rarely crashes at boot (restart) · ported by @rospec14
 - [ ] Yoshi's Crafted World · `01006000040C2000` · 1.0.1
+- [x] Yu-Gi-Oh! Legacy of the Duelist : Link Evolution · `010022400BE5A000` · experimental · v65536 AYN Odin 2 (Snapdragon 8 Gen 2 QCS8550, Adreno 740, Android 13; Mesa Turnip KIMCHI v26.0.0_R8)
 - [x] ŌKAMI HD · `0100276009872000` · experimental · 1.0.0 AYN Odin 2 (Adreno 740, Android 13, Turnip)

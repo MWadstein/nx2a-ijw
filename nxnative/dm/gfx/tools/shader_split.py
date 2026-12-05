@@ -56,6 +56,9 @@ GAME = _game.load()   # the current game profile (DM_GAME, required): source gro
 GROUPS, NOTE = GAME.pairs('shader_groups'), GAME.get('shader_note')
 LOOSE_MONO = tuple(GAME.words('shader_loose_monolith', ''))   # extensions of loose Monolith files that carry HCPS shader archives (Xenoblade Chronicles: Definitive Edition: .wishp .wismt .wismda .wiefb .wimdo); empty: none are scanned
 OCTANE = GAME.get('shader_octane', 'off') == 'on'   # Octane zips are read (octane_members / octane_shaders; Toy Story 3 Complete Edition); off: such files go the way they always did
+STAGE5 = GAME.get('shader_stage5_compute', 'off')   # stage 5 of an SLCT program with no code-area header is read as compute (Xenoblade Chronicles X: Definitive Edition's sts.ard; Xenoblade Chronicles: Definitive Edition gets the same from shader_loose_monolith): on / off
+if STAGE5 not in ('on', 'off'): sys.exit(f'{GAME.id}: shader_stage5_compute must be on or off: {STAGE5}')
+STAGE5_CS = bool(LOOSE_MONO) or STAGE5 == 'on'
 # The sources are what the game files hold, with no profile switch: GLSLC outputs in main (glslc_shaders), the outputs the game compiles at run time when a capture is there (DM_GLSLC_CAPTURE,
 # hle_glslc.c), the shader code archives of Unreal paks once decoded on the Mac (uepak.py, DM_OODLE_JOB, hle_oodle.c); the NSP script decides from the files which of the last two to make
 
@@ -1342,15 +1345,40 @@ def trpfs_decoded(label, size):
     return out
 _TRPFS_DEC = {}
 
-ARH, XBC1, HCPS = b'ARH', b'xbc1', b'HCPS'
+ARH, ARH1, ARH2, XBC1, HCPS = b'ARH', b'arh1', b'arh2', b'xbc1', b'HCPS'
 
 
 def arh_entries(d):
-    """Monolith ARH1/ARH2 index → (path, ARD offset, stored size). The ARH1 XOR trie
-    reconstructs full paths; the metadata table supplies the actual file bounds.
+    """Monolith ARH1/ARH2 index → (path, ARD offset, stored size) when given bytes,
+    or upstream's 5-tuple [(path, offset, stored length, length, type)] / None when given a file path.
     Format: https://github.com/roccodev/ard-tools/blob/master/docs/arh1.md
     Xenoblade 3 2.2.1: 76,445 entries in bf3.arh, 9.05 GB in bf3.ard."""
-    if d[:4] == b'arh2':
+    if isinstance(d, (str, os.PathLike)):
+        with open(d, 'rb') as f: a = f.read()
+        if a[:4] == ARH2:
+            if len(a) < 16: return None
+            count, align = struct.unpack_from('<2I', a, 4)
+            if not align or align & (align - 1) or count > (len(a) - 16) // 16: return None
+            out, off = [], 0
+            for i in range(count):
+                key, size, _ = struct.unpack_from('<Q2I', a, 16 + i * 16)
+                if size: out.append((f'/#{key:016x}', off, size, size, 0))
+                off += (size + align - 1) & -align
+            return out
+        if a[:4] != ARH1: return None
+        w = list(struct.unpack_from(f'<{len(a) // 4}I', a)); key = w[9] ^ 0xF3F35353
+        for o, n in ((w[3], w[4]), (w[5], w[6])):
+            for i in range(o // 4, (o + n) // 4): w[i] ^= key
+        raw = struct.pack(f'<{len(w)}I', *w)
+        nn, so, sl, no, _, fo, fc = w[2:9]; strt = raw[so:so + sl]
+        nodes = list(struct.iter_unpack('<ii', raw[no:no + 8 * nn])); names = {}
+        for i, (nx, pv) in enumerate(nodes):
+            if nx >= 0 or pv < 0: continue
+            e = strt.index(b'\0', -nx); ch, cur = [], i
+            while nodes[cur][0]: prev = nodes[cur][1]; ch.append(chr(cur ^ nodes[prev][0])); cur = prev
+            names[struct.unpack_from('<i', strt, e + 1)[0]] = ''.join(reversed(ch)) + strt[-nx:e].decode('utf-8', 'replace')
+        return [(names.get(i, f'#{i}'), off, csz, usz, t) for i, (off, csz, usz, t, _) in enumerate(struct.iter_unpack('<qIIII', raw[fo:fo + 0x18 * fc]))]
+    if d[:4] == ARH2:
         # ARH2 (Xenoblade X DE) replaces paths with hashes. Entries are
         # (u64 hash, u32 disk size, u32 expanded size); offsets accumulate
         # aligned disk sizes, which already include any XBC1 wrapper.
@@ -1500,8 +1528,8 @@ def slct_programs(s, xv4, xc, ctls, uc, label, strict):
             code, ctl = xv4[xc + co:xc + co + cl], ctls[uc + to:uc + to + tl]
             # A code area with no magic is compute when its control section's thread group (+0x748) is filled: the shared
             # glslc_stage rule, so any game's headerless compute is read, not just a loose Monolith profile's stage 5
-            # (Xenoblade Chronicles 2's shd_effect.wishp has one; Xeno1's shd_lgt / shd_post.wishp keep the stage-5 fallback).
-            st = 'cs' if code[:4] == CS_MAGIC else sph_stage(code) if code[:4] == GFX_MAGIC else glslc_stage(ctl, code) or ('cs' if LOOSE_MONO and si == 5 else None)
+            # (Xenoblade Chronicles 2's shd_effect.wishp has one; Xeno1 / Xeno X keep the STAGE5_CS fallback).
+            st = 'cs' if code[:4] == CS_MAGIC else sph_stage(code) if code[:4] == GFX_MAGIC else glslc_stage(ctl, code) or ('cs' if STAGE5_CS and si == 5 else None)
             why = 'no code area header' if not st else check(label, st, ctl, code)
             if why and strict: red(f'{label} program {p} stage {si}: {why}')
             if why: return None

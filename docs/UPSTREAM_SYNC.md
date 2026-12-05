@@ -275,6 +275,11 @@ fix cannot exist only in a branch.
 - 2026-11-29 sweep: `forkpool.py` became a translator input with #584 (the parity passes
   run on it), so `tests/test_vulkan_reuse_key.py` now lists it among the translator inputs
   instead of the split-only readers.
+- 2026-12-04 sweep, the porter pick list (`dd5550ce2`):
+  - `1b227e7f5`: picked — `porter/host.py` adds `DM_GAME_TBUF_2D_ROW` to `ADDED_DEFINES`
+    (auto-merged cleanly; paired with `gfx_vk_exec_descriptors.inc` / `gfx_vk_tex.c`).
+  - `ba1b74ed1`: picked — `porter/host.py` adds the `has(n)` guard in `older_hashes` and
+    `DM_GAME_TBUF_2D_ROW` (auto-merged cleanly).
 
 ### 2026-11-29 sweep: the merge's own choices, to check by hand
 

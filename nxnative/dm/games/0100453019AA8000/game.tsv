@@ -46,3 +46,4 @@ depth_mode	gl
 # ---- Shader split ----
 shader_groups	/movie/=movie /sound/=sound
 shader_note	Xenoblade Chronicles X: Definitive Edition shaders
+shader_stage5_compute	on

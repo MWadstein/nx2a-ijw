@@ -640,14 +640,20 @@ class Port:
         pdir = self.work / 'profile'; d = pdir / tid
         if g is None:
             if (d / 'game.tsv').is_file():
-                nsp.require_64bit(self.o.folder / f'{tid}_survey/extract/ExeFS', f'{tid}')   # a provisional profile an older porter wrote for a 32-bit game (issue #161)
+                s_exefs = self.work / f'{tid}_survey/extract/ExeFS'
+                if not s_exefs.is_dir():
+                    s_exefs = self.o.folder / f'{tid}_survey/extract/ExeFS'
+                nsp.require_64bit(s_exefs, f'{tid}')   # a provisional profile an older porter wrote for a 32-bit game (issue #161)
                 say(f'no game profile for {tid}: reusing the provisional profile from the last run ({d}; delete it to survey again)')
             else:
-                ups = [p for _, p in sorted(self.fam['updates'], key=lambda u: u[0] or 0)[-1:]]   # the survey reads the base game and the newest update
-                m = self.unpack([self.fam['base'], *ups])
-                fam = dict(self.fam, base=m[self.fam['base']], updates=[(v, m.get(p, p)) for v, p in self.fam['updates']])
-                # the survey's scratch is in the port's own folder: the shared storage cannot run programs
-                facts = nsp.survey(self.o.folder, self.app, fam, self.o.keys, NXNATIVE, PY, self.env, work_root=self.work)
+                if getattr(self, 'unenc', None) is not None:
+                    facts = unencrypted.survey(*self.unenc, self.app, NXNATIVE, PY, self.env, work_root=self.work, say=say)
+                else:
+                    ups = [p for _, p in sorted(self.fam['updates'], key=lambda u: u[0] or 0)[-1:]]   # the survey reads the base game and the newest update
+                    m = self.unpack([self.fam['base'], *ups])
+                    fam = dict(self.fam, base=m[self.fam['base']], updates=[(v, m.get(p, p)) for v, p in self.fam['updates']])
+                    # the survey's scratch is in the port's own folder: the shared storage cannot run programs
+                    facts = nsp.survey(self.o.folder, self.app, fam, self.o.keys, NXNATIVE, PY, self.env, work_root=self.work)
                 facts['survey'] = str(self.work / f'{tid}_survey/survey.md')
                 nsp.write_profile(d, self.app, facts)
             self.provisional = True

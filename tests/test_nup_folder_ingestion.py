@@ -19,9 +19,10 @@ except ImportError:
 
 
 def _make_npdm(program_id: int) -> bytes:
-    """Build a minimal valid META/ACI0 main.npdm carrying program_id."""
+    """Build a minimal valid 64-bit META/ACI0 main.npdm carrying program_id."""
     buf = bytearray(0x100)
     buf[0:4] = b"META"
+    buf[0xC] = 1  # Is64BitInstruction
     struct.pack_into("<II", buf, 0x70, 0x80, 0x40)  # aci0 offset, size
     buf[0x80:0x84] = b"ACI0"
     struct.pack_into("<Q", buf, 0x90, program_id)
@@ -255,6 +256,45 @@ class TestNupAndFolderIngestion(unittest.TestCase):
             toolchain.require(cfg={}, keys=None, adb=False, need_keys=False)
         except toolchain.ToolError as e:
             self.assertNotIn("prod.keys", str(e))
+
+    def test_nup_survey_builds_manifest_without_nx_extract(self):
+        import os
+        from porter.paths import NXNATIVE
+
+        tid = 0x040074A01BF12000
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            nup_path = td / "dk_bananza.nup"
+            _write_nup(
+                nup_path,
+                [
+                    {
+                        "title_id": tid,
+                        "version": 0,
+                        "compress": True,
+                        "exefs": {
+                            "main.npdm": _make_npdm(tid),
+                            "main": b"NOT_AN_NSO_STUB",
+                        },
+                        "romfs": {
+                            "Shader/world.bnsh": b"BNSH" + b"\x00" * 60,
+                            "Data/pack.szs": b"Yaz0" + b"\x11" * 40,
+                        },
+                    }
+                ],
+            )
+            work = td / "work"
+            facts = unencrypted.survey(
+                "nup", nup_path, tid, NXNATIVE, sys.executable, dict(os.environ), work_root=work, say=lambda *_: None
+            )
+            self.assertEqual(facts["version"], "v0")
+            self.assertEqual(facts["F"]["program"], tid)
+            self.assertEqual(facts["F"]["romfs"]["n"], 2)
+            self.assertEqual(facts["F"]["romfs"]["mags"]["BNSH"], 1)
+            self.assertEqual(facts["F"]["romfs"]["mags"]["Yaz0"], 1)
+            manifest = work / f"{tid:016X}_survey" / "extract" / "romfs_manifest.tsv"
+            self.assertTrue(manifest.is_file())
+            self.assertTrue((work / f"{tid:016X}_survey" / "survey.md").is_file())
 
 
 if __name__ == "__main__":

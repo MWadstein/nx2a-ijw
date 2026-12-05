@@ -15,7 +15,7 @@ from pathlib import Path
 
 from porter import dumps, profiles
 from porter.paths import DM, NXNATIVE
-from porter.upstream import BuildError, nsp
+from porter.upstream import BuildError, PROG, nacp, nsp, profile_guess
 
 for _p in (NXNATIVE / 'scripts', DM / 'tools'):
     if str(_p) not in sys.path:
@@ -322,3 +322,166 @@ def extract_version(kind: str, src: Path, work_dir: Path, version: str, *, say=p
         return out, aoc_out
 
     raise BuildError(f'unknown unencrypted source kind: {kind}')
+
+
+def survey(kind: str, src: Path, app: int, repo: Path, py: str, env: dict, work_root: Path, *, say=print) -> dict:
+    """Survey an unencrypted .nup or folder dump without invoking nx_extract or requiring prod.keys.
+
+    Extracts only ExeFS/ and control.nacp, streams a romfs_manifest.tsv (path, size, first 32 bytes)
+    directly from the .nup container (via pack_nup.Nup.head) or loose romfs/ folder, runs
+    profile_guess.facts_of + insn_census + nso_syms, writes survey.md, and returns the facts dict
+    expected by nsp.write_profile().
+    """
+    work = work_root / f'{app:016X}_survey'
+    logs, ex, tmp = work / 'logs', work / 'extract', work / 'extract.partial'
+    say(f'no game profile for {app:016X}: surveying unencrypted {kind} source first (no prod.keys needed)')
+    PROG.plan(3)   # manifest + ExeFS, code modules, imports vs host hooks
+    PROG.stage('survey: RomFS manifest')
+    nsp.rmtree(tmp)
+    tmp.mkdir(parents=True, exist_ok=True)
+    logs.mkdir(parents=True, exist_ok=True)
+
+    vnum = 0
+    display_ver = '?'
+    if kind == 'nup':
+        try:
+            with pack_nup.Nup(src) as n:
+                _, base, vers, _ = pack_nup.scan(n)
+                all_vers = ({0: base} if base is not None else {}) | vers
+                if not all_vers:
+                    raise BuildError(f'{src.name}: no packages found for survey')
+                vnum = max(all_vers)
+                k = all_vers[vnum]
+                pack_nup.exefs(n, k, tmp / 'ExeFS')
+                pack_nup.control(k, tmp, fallback=pack_nup.app_package(n) if base is None else None, base=base, say=say)
+                display_ver = nacp.version(tmp / 'control.nacp') or pack_nup.display_label(k) or '?'
+                rdir = k.romfs if k.romfs != pack_nup.NO_DIR else (base.romfs if base is not None else pack_nup.NO_DIR)
+                with open(tmp / 'romfs_manifest.tsv', 'w', encoding='utf-8') as mf:
+                    mf.write('# path\tsize\thead32\n')
+                    if rdir != pack_nup.NO_DIR:
+                        stack = [(rdir, '')]
+                        count = 0
+                        while stack:
+                            d, prefix = stack.pop()
+                            for name_b, is_dir, idx in n.children(d):
+                                name = os.fsdecode(name_b)
+                                rel = f'{prefix}/{name}' if prefix else f'/{name}'
+                                if is_dir:
+                                    stack.append((idx, rel))
+                                else:
+                                    fsize = n.files[idx][1]
+                                    head = n.head(idx, 32).hex()
+                                    mf.write(f'{rel}\t{fsize}\t{head}\n')
+                                    count += 1
+                                    if count % 1000 == 0:
+                                        PROG.set(done=count, unit='files')
+        except pack_nup.Error as e:
+            raise BuildError(str(e)) from None
+    elif kind == 'dump':
+        base_dir = src / 'base' if _has_exefs(src / 'base') else (src if _has_exefs(src) else None)
+        updates = _dump_updates(src)
+        all_vers = ({0: base_dir} if base_dir is not None else {}) | updates
+        if not all_vers:
+            raise BuildError(f'{src}: no exefs/main.npdm found in base/ or updates/')
+        vnum = max(all_vers)
+        ver_dir = all_vers[vnum]
+        _copy_tree(_exefs_dir(ver_dir), tmp / 'ExeFS')
+        for cand in (ver_dir / 'control' / 'control.nacp', ver_dir / 'control.nacp',
+                     (base_dir / 'control' / 'control.nacp') if base_dir else None,
+                     (base_dir / 'control.nacp') if base_dir else None):
+            if cand and cand.is_file():
+                _copy_or_link(cand, tmp / 'control.nacp')
+                break
+        display_ver = nacp.version(tmp / 'control.nacp') or '?'
+        rom_src = _romfs_dir(ver_dir) or (_romfs_dir(base_dir) if base_dir is not None else None)
+        with open(tmp / 'romfs_manifest.tsv', 'w', encoding='utf-8') as mf:
+            mf.write('# path\tsize\thead32\n')
+            if rom_src is not None:
+                count = 0
+                for dpath, _, names in os.walk(rom_src):
+                    for fn in sorted(names):
+                        p = Path(dpath) / fn
+                        rel = '/' + p.relative_to(rom_src).as_posix()
+                        with open(p, 'rb') as rf:
+                            head = rf.read(32).hex()
+                        mf.write(f'{rel}\t{p.stat().st_size}\t{head}\n')
+                        count += 1
+                        if count % 1000 == 0:
+                            PROG.set(done=count, unit='files')
+    else:
+        raise BuildError(f'unknown unencrypted source kind: {kind}')
+
+    nsp.swap_in(tmp, ex)
+    nsp.require_64bit(ex / 'ExeFS', f'{nacp.name(ex / "control.nacp") or "the game"} ({app:016X})')
+    PROG.stage('survey: code modules', step='reading')
+    F = profile_guess.facts_of(ex / 'ExeFS', ex / 'romfs_manifest.tsv')
+    mods, rom = F['mods'], F['romfs']
+    title_name = nacp.name(ex / 'control.nacp') or '?'
+    R = [
+        f'# Survey: {title_name} ({app:016X})',
+        '',
+        f'- display version: {display_ver}',
+        f'- source ({kind}): `{src.name}`',
+        '',
+        '## Code modules',
+        '',
+        '| module | what | build ID | text / ro / data (MB) | bss (MB) |',
+        '|---|---|---|---|---|',
+    ]
+    R += [
+        f'| {n} | {m["kind"]} | `{m["bid"]}` | '
+        + ' / '.join(f'{z / 2**20:.1f}' for z in m['sizes'])
+        + f' | {m["bss"] / 2**20:.1f} |'
+        for n, m in mods.items()
+    ]
+    if F['program'] is not None:
+        R.append(f'\n- main.npdm program ID: `{F["program"]:016X}`')
+    if (ex / 'ExeFS/main.npdm').exists():
+        R.append(f'- system resource: {F["sysres"] / 2**20:.0f} MB')
+    R.append(f'- SDK: {", ".join(sorted(F["sdkver"])) or "?"}')
+    R.append('- SDK components: ' + (', '.join(sorted(F['comps'])) or '—'))
+    if F['unity']:
+        R.append('- Unity: ' + ', '.join(sorted(F['unity'])))
+    R.append('- engine and API markers: ' + ('; '.join(f'{k} ({", ".join(v)})' for k, v in F['markers'].items()) or '—'))
+
+    R += [
+        '',
+        f'## RomFS: {rom["n"]} files, {rom["bytes"] / 2**30:.2f} GB',
+        '',
+        '| top level | files | GB |',
+        '|---|---|---|',
+    ]
+    R += [f'| {t} | {n} | {rom["topb"][t] / 2**30:.2f} |' for t, n in rom['tops'].most_common(20)]
+    R += ['', '| header magic | files | GB |', '|---|---|---|']
+    R += [f'| {m} | {n} | {rom["magb"][m] / 2**30:.2f} |' for m, n in rom['mags'].most_common()]
+    R += ['', 'extensions: ' + ', '.join(f'`{e}` {n}' for e, n in rom['exts'].most_common(20))]
+
+    census = [ex / 'ExeFS' / n for n in mods if n != 'rtld']
+    if census:
+        R += ['', '## Rewrite-site census (insn_census.py)', '', '```']
+        for i, m in enumerate(census):
+            PROG.set(step=f'rewrite sites in {m.name}', done=i, total=len(census), unit='modules')
+            nsp.run([py, repo / 'dm/tools/insn_census.py', m], logs / f'census_{m.name}.log', env=env)
+            R += (logs / f'census_{m.name}.log').read_text(errors='replace').rstrip().splitlines()
+        R += ['```']
+
+    PROG.stage('survey: imports vs host hooks')
+    if mods:
+        R += ['', '## Imports vs host hooks (nso_syms.py)', '', '```']
+        nsp.run([py, repo / 'dm/tools/nso_syms.py', repo / 'dm/host', '-', ex / 'ExeFS'], logs / 'nso_syms.log', env=env)
+        R += (logs / 'nso_syms.log').read_text(errors='replace').rstrip().splitlines() + ['```']
+    PROG.end()
+
+    if 'main' in mods:
+        G = profile_guess.guess(F)
+        R += ['', '## Provisional profile keys (dm/games/profile_guess.py)', '', '```']
+        R += [f'{k}\t{v}' + (f'\t# {why}' if why else '') for k, (v, why) in G.items()] + ['```']
+
+    (work / 'survey.md').write_text('\n'.join(R) + '\n', encoding='utf-8')
+    say(f'survey report: {work / "survey.md"}')
+    return {
+        'F': F,
+        'name': nacp.name(ex / 'control.nacp') or '',
+        'display': display_ver,
+        'version': f'v{vnum}',
+    }

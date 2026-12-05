@@ -7,7 +7,7 @@ import collections, hashlib, importlib.util, json, mmap, os, re, shlex, shutil, 
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from porter import config, datapack, dumps, fpsasm, fpslocker, install, memory, paths, product_cache, profiles, profiles_layer, romfs_pack, toolchain
+from porter import config, datapack, dumps, fpsasm, fpslocker, install, memory, paths, product_cache, profiles, profiles_layer, romfs_pack, toolchain, unencrypted
 from porter.revision import PLAYER_API_REVISION
 from porter.adb import NO_ADB, Adb, AdbError
 from porter.paths import DM, NXNATIVE
@@ -254,6 +254,8 @@ def inspect(folder, keys=None):
     """What a game folder holds, without extracting anything: the GUI's game card and `porter inspect`. keys: prod.keys (default: the configured one), which reads the title ID
     of a dump with neither a ticket nor a [title ID] tag (an untagged cartridge dump) from its NCA headers"""
     p = Path(folder).expanduser()
+    if unencrypted.detect(p) is not None:
+        return unencrypted.inspect(p)
     base = p if p.is_file() else None
     if base is not None: p = p.parent
     app, fam = nsp.scan_nsps(p, dumps.EXTS, keys or config.load().get('keys'), base)
@@ -467,10 +469,12 @@ class Port:
         if fw := o.firmware or self.cfg.get('firmware'):
             o.firmware = Path(fw).expanduser().resolve()
             if not o.firmware.is_dir(): raise BuildError(f'--firmware: not a folder: {o.firmware}')
+        self.unenc = unencrypted.detect(o.game or o.folder)
         keys = o.keys or self.cfg.get('keys')
-        if not keys: raise BuildError('no prod.keys: give -k / --keys, or set it once with `porter config keys <path>`')
-        o.keys = Path(keys).expanduser().resolve()
-        try: self.tools = toolchain.require(self.cfg, str(o.keys), adb=o.install)
+        if not keys and self.unenc is None:
+            raise BuildError('no prod.keys: give -k / --keys, or set it once with `porter config keys <path>`')
+        o.keys = Path(keys).expanduser().resolve() if keys else None
+        try: self.tools = toolchain.require(self.cfg, str(o.keys) if o.keys else None, adb=o.install, need_keys=self.unenc is None)
         except toolchain.ToolError as e: raise BuildError(str(e)) from e
         o.out = Path(o.out or self.cfg.get('out') or o.folder).expanduser().resolve()
         # the chosen dotnet first on PATH, in this process too: Windows finds a program by the parent's PATH, not the one passed to the child (upstream runs `dotnet` by name)
@@ -513,7 +517,14 @@ class Port:
     def inputs(self):
         o = self.o
         say(f'game folder: {o.folder}' + (f' (game: {o.game.name})' if o.game else ''))
-        self.app, self.fam = nsp.scan_nsps(o.folder, dumps.EXTS, o.keys, o.game)
+        if getattr(self, 'unenc', None) is not None:
+            self.unenc_meta = unencrypted.scan_source(*self.unenc)
+            self.app = self.unenc_meta['title_id']
+            self.fam = {'base': self.unenc[1], 'updates': [], 'dlc': self.unenc_meta['dlc']}
+            say(f'unencrypted {self.unenc[0]} source: {self.unenc[1].name} (no prod.keys needed)')
+        else:
+            self.unenc_meta = None
+            self.app, self.fam = nsp.scan_nsps(o.folder, dumps.EXTS, o.keys, o.game)
         tid = f'{self.app:016X}'
         self.sync_profile(tid)   # the player's imported profile into dm/games, before the profile is read (a copy of an older import would hide the newer one)
         # the build folder: where the port's own programs run and where the game is unpacked. On a phone it
@@ -539,7 +550,7 @@ class Port:
             else: say("[RED] the profile asks for Mesa's Turnip driver (vulkan_driver turnip), and none was found: the device's own driver is used. "
                       "Give one with --vulkan-driver <libvulkan_freedreno.so>, or porter config turnip <path>")
         builds, need = g.builds(), g.words('shader_versions')
-        have = nsp.nsp_versions(self.fam, builds)
+        have = set(self.unenc_meta['versions']) if self.unenc_meta is not None else nsp.nsp_versions(self.fam, builds)
         self.derived, self.derived_mem, self.lost = '', '', []
         if self.provisional:   # the version the survey saw
             self.pkg_ver = o.version or g.get('package')
@@ -572,10 +583,13 @@ class Port:
         The pack is a copy of the game's files (Android's SELinux never lets an app link), so the port needs room for the build's files and for the pack.
         The app's mode copies no RomFS into the pack (the pack points at the build folder's own), so there the build's files are the only copy and the room is half.
         When the pack goes to another volume (the app may put it on the removable card), each volume is asked for its own share"""
-        fam = self.fam
-        files = list(dict.fromkeys([fam['base'], *[p for _, p in fam['updates']], *[p for _, _, p in fam['dlc']]]))   # a merged dump is one file in several places: it counts once
-        game, temp = sum(dumps.size(f) for f in files), sum(dumps.size(f) for f in files if dumps.compressed(f))
-        dlc = sum(dumps.size(p) for _, _, p in fam['dlc'])
+        if getattr(self, 'unenc_meta', None) is not None:
+            game, temp, dlc = self.unenc_meta['total_bytes'], 0, 0
+        else:
+            fam = self.fam
+            files = list(dict.fromkeys([fam['base'], *[p for _, p in fam['updates']], *[p for _, _, p in fam['dlc']]]))   # a merged dump is one file in several places: it counts once
+            game, temp = sum(dumps.size(f) for f in files), sum(dumps.size(f) for f in files if dumps.compressed(f))
+            dlc = sum(dumps.size(p) for _, _, p in fam['dlc'])
         built = sum(f.stat().st_size for f in self.work.rglob('*') if f.is_file()) if self.work.is_dir() else 0
         # the work folder may not be there yet: the space is the one of the folder that will hold it
         where = self.work
@@ -647,28 +661,47 @@ class Port:
         g = game.load(tid)
         return g, android_profile.AndroidProfile(g)
 
-    # ---- extract: nx_extract, each version the shaders come from, the DLC ----
+    # ---- extract: nx_extract (or unencrypted .nup / folder dump), each version the shaders come from, the DLC ----
     def extract(self):
         o, g = self.o, self.g
-        picks = nsp.pick_nsps(self.fam, self.have, self.versions)
-        ex = self.work / 'extract'; ex.mkdir(parents=True, exist_ok=True)
-        need = sum(dumps.size(p) * (2 if dumps.compressed(p) else 1) for p in {p for b, u in picks.values() for p in (b, u) if p}) / 2**30 + 6
-        if nsp.free_gb(self.work) < need and not all((ex / v).exists() for v in self.versions): raise BuildError(f'less than {need:.0f} GB free on the volume of {self.work}')
-        # NSZ / XCZ: only what a stage will read is decompressed, all in one stage before nx_extract runs (a version nsp.extract reuses reads nothing)
-        fresh = lambda v: (ex / v / 'ExeFS/main').exists() and (ex / v / 'RomFS' / g.get('romfs_marker')).exists()   # nsp.extract's reuse test
-        zdlc = [p for _, _, p in self.fam['dlc'] if dumps.compressed(p)]
-        # extract_aoc keys its reuse on the names, sizes and times of the NSPs it reads, decompressed ones here: with NSZ / XCZ DLC, porter keys it on those files instead
-        dkey = nsp.fingerprint(sorted((t, p.name, p.stat().st_size, p.stat().st_mtime_ns) for t, _, p in self.fam['dlc']),
-                               ('files', [NXNATIVE / 'dm/tools/nx_extract' / f for f in ('Program.cs', 'nx_extract.csproj')]))
-        dkf = self.work / 'aoc.dumps.key'
-        dlc_reused = bool(zdlc) and (self.work / 'aoc').is_dir() and nsp.reused(dkf, dkey) is not None
-        m = self.unpack([p for v in self.versions if not fresh(v) for p in picks[v] if p] + ([] if dlc_reused else zdlc)
-                        + ([self.fam['base']] if not dlc_reused and self.fam['base'] in zdlc else []))   # the merged dump is its DLC's source: extract_aoc compares its paths against the base's, so the base is decompressed too — even when every version's extraction is reused
-        picks = {v: tuple(m.get(p, p) if p else None for p in bu) for v, bu in picks.items()}
-        PROG.stage('build nx_extract')
-        nx = nsp.build_nx_extract(NXNATIVE, self.work, self.logs, self.env)
-        PROG.end()
-        self.dirs = {ver: nsp.extract(nx, o.keys, ex, ver, *picks[ver], None, self.logs, g) for ver in self.versions}
+        if getattr(self, 'unenc', None) is not None:
+            self.dirs = {}
+            aoc_out = None
+            for ver in self.versions:
+                PROG.stage(f'extract {ver}')
+                vdir, aoc_dir = unencrypted.extract_version(*self.unenc, self.work, ver, say=say)
+                self.dirs[ver] = vdir
+                if aoc_dir is not None:
+                    aoc_out = aoc_dir
+                PROG.end(f'{self.unenc[0]} {ver}')
+            picks = {ver: (self.unenc[1], None) for ver in self.versions}
+            nx = None
+            dlc_reused = False
+            zdlc = []
+            m = {}
+            dkey = ''
+            dkf = self.work / 'aoc.dumps.key'
+            self.aoc = aoc_out
+        else:
+            picks = nsp.pick_nsps(self.fam, self.have, self.versions)
+            ex = self.work / 'extract'; ex.mkdir(parents=True, exist_ok=True)
+            need = sum(dumps.size(p) * (2 if dumps.compressed(p) else 1) for p in {p for b, u in picks.values() for p in (b, u) if p}) / 2**30 + 6
+            if nsp.free_gb(self.work) < need and not all((ex / v).exists() for v in self.versions): raise BuildError(f'less than {need:.0f} GB free on the volume of {self.work}')
+            # NSZ / XCZ: only what a stage will read is decompressed, all in one stage before nx_extract runs (a version nsp.extract reuses reads nothing)
+            fresh = lambda v: (ex / v / 'ExeFS/main').exists() and (ex / v / 'RomFS' / g.get('romfs_marker')).exists()   # nsp.extract's reuse test
+            zdlc = [p for _, _, p in self.fam['dlc'] if dumps.compressed(p)]
+            # extract_aoc keys its reuse on the names, sizes and times of the NSPs it reads, decompressed ones here: with NSZ / XCZ DLC, porter keys it on those files instead
+            dkey = nsp.fingerprint(sorted((t, p.name, p.stat().st_size, p.stat().st_mtime_ns) for t, _, p in self.fam['dlc']),
+                                   ('files', [NXNATIVE / 'dm/tools/nx_extract' / f for f in ('Program.cs', 'nx_extract.csproj')]))
+            dkf = self.work / 'aoc.dumps.key'
+            dlc_reused = bool(zdlc) and (self.work / 'aoc').is_dir() and nsp.reused(dkf, dkey) is not None
+            m = self.unpack([p for v in self.versions if not fresh(v) for p in picks[v] if p] + ([] if dlc_reused else zdlc)
+                            + ([self.fam['base']] if not dlc_reused and self.fam['base'] in zdlc else []))   # the merged dump is its DLC's source: extract_aoc compares its paths against the base's, so the base is decompressed too — even when every version's extraction is reused
+            picks = {v: tuple(m.get(p, p) if p else None for p in bu) for v, bu in picks.items()}
+            PROG.stage('build nx_extract')
+            nx = nsp.build_nx_extract(NXNATIVE, self.work, self.logs, self.env)
+            PROG.end()
+            self.dirs = {ver: nsp.extract(nx, o.keys, ex, ver, *picks[ver], None, self.logs, g) for ver in self.versions}
         for d in self.dirs.values(): nsp.require_64bit(d / 'ExeFS', f'{g.get("name", g.id)} ({g.id})')
         bad = [] if self.derived else [f'{v}: {x}' for v in self.versions for x in nsp.build_mismatch(self.dirs[v], v, g)]
         if bad and self.provisional: raise BuildError(f'not the builds the provisional profile registers: {"; ".join(bad)}')
@@ -703,7 +736,9 @@ class Port:
                 say(f'[RED] {x}: the port may fail where they are needed; register them for this build (dm/tools/nso_fnmap.py carries addresses over) or port a version the '
                     f'profile registers')
         else: self.mem_profile()
-        if dlc_reused:
+        if getattr(self, 'unenc', None) is not None:
+            pass
+        elif dlc_reused:
             PROG.stage('extract DLC'); self.aoc = self.work / 'aoc'; PROG.end(f'{len(self.fam["dlc"])} DLC, reused (inputs unchanged)')
         else:
             self.aoc = nsp.extract_aoc(nx, o.keys, NXNATIVE, self.work, self.app,
@@ -711,7 +746,7 @@ class Port:
                                            dlc=[(t, v, m.get(p, p)) for t, v, p in self.fam['dlc']]), self.logs)
             if zdlc: dkf.write_text(f'{dkey}\n')
             else: nsp.rmtree(dkf)
-        self.sysdata = self.extract_sysdata(nx)
+        self.sysdata = self.extract_sysdata(nx) if nx is not None else None
         self.drop_unpacked()   # everything that reads them has run, and the shader stages that follow need the room
         self.base = next((self.dirs[v] for v in self.versions if picks[v][1] is None), self.dirs[self.versions[0]])
         self.app_name = o.app_name or nacp.name(self.base / 'control.nacp') or self.g.get('name', self.g.id)

@@ -2426,7 +2426,7 @@ def scan_file(args):
         for nm, m in gfpak_members(read_whole(path), '/' + rel): scan_blob(m, f'/{rel}{nm}', found)
         return rel, uniq_keys(found), var_pairs(found), trees
     if head[:8] == b'UnityFS\0':   # a UnityFS bundle: mapped, not read, and unpacked one node at a time (unityfs.bundle_nodes); Ori and the Will of the Wisps' 822 MB data_1.unity3d, read and unpacked whole, ran a 6 GB phone out of memory
-        import mmap, unityfs
+        import unityfs
         with open(path, 'rb') as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as d:
             try: unity_shaders(d, '/' + rel, found, trees if not TREES else dict(TREES))
             except unityfs.NoTree: return rel, {}, set(), 'defer'
@@ -2588,6 +2588,8 @@ def main():
     for i, key in enumerate(sorted(keys, key=lambda k: (group(keys[k][0]), keys[k][0], k))):   # the same input gives byte-identical output
         where, st, ctl, code = keys[key]
         ctl, code = payload_get(ctl), payload_get(code)   # from the spill file, one shader at a time
+        if nvn2_ctl(ctl):
+            red(f'Switch 2 NVN2/Ampere shaders are not supported yet by the Android shader translator ({where})')
         name = f'{st}_{group(where)}.bin'
         rec = bytearray(b'BTCDBTCD' + bytes(0x30)); struct.pack_into('<2I', rec, 0x28, len(ctl), len(code)); rec += code + ctl
         if rec.find(CTL_MAGIC) != 0x38 + len(code): red(f'key {key}: the control magic appears in the code area, dmsh_build would split the record wrongly')

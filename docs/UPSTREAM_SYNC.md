@@ -140,13 +140,15 @@ porter and front items stay out by the rule; they are listed under "Considered a
 The result was checked on the host and on the Odin 3 Portal: `python -m unittest discover
 tests` ran 1089 tests OK (250 skipped), the debug APK builds, and FFR ported from scratch on
 the device produced the same `shaders.dmsv` byte for byte (`6c03b910…5860`, 1,266,146,375
-bytes) with the Vulkan shader stage down from about 70 min to 8 min 36 s. Still to do on the
-next pass: the pick list of that plan (the porter and front items), a run of the other four
-library games, and a docs read-through of the merged sections.
+bytes) with the Vulkan shader stage down from about 70 min to 8 min 36 s. Follow-up work
+from that sweep is complete: device smoke checks passed on all four other library games
+(XC1 DE, XC2, XC3, XCX DE) plus the overlay and HUD; the porter and front pick list was
+decided and merged (`bed76203f`); the build-timing follow-up landed (`c005c6e98`); and the
+merged docs sections were reviewed (`docs/gen_tables.py --check` clean).
 
-### Picking this up again (another machine)
+### Dev-machine environment notes
 
-The sweep is finished and pushed, so a fresh clone starts at `3ff799aea`. A new machine needs:
+A fresh clone needs:
 
 - **.NET SDK 10**: the tools target `net10.0`
   (`nxnative/dm/third_party/ryujinx/Directory.Build.props`,
@@ -156,24 +158,7 @@ The sweep is finished and pushed, so a fresh clone starts at `3ff799aea`. A new 
 - **`PYTHONUTF8=1`** for the tools and the suite (some sources carry a BOM).
 - **adb**: `tools/platform-tools/adb` on the dev machine (never linked into a worktree);
   `devtools/device.py` finds it through `porter.toolchain.find_adb`, and the device through
-  `devtools/device.json` or `NX2A_DEVICE`. Install with `-Install -TransportId <n>`; the package
-  is `com.nx.android`.
-
-Next steps, in order:
-
-1. Port smoke check of the other four library games — XC2 `0100E95004038000`, XC3
-   `010074F013262000`, XCX DE `0100453019AA8000`, XC1 DE `0100FF500E34A000` — then the overlay
-   and the HUD. The FFR reference is sha256 `6c03b910348499fb6064c70f230d5cf7e499998a8760cd4af9db906c8d0c5860`
-   (1,266,146,375 bytes).
-2. The pick list (sync plan step 7): #703 (DQ XI S DLC paks, porter half), #408 (prod.keys docs),
-   #409 (`[RED] ` lines), 8a825322f (glslc NRO detection), #563/#564 (install and pull fixes whose
-   tests were removed), and the front half of #390, #255, #506, #589, #542.
-3. The build-timing plan's steps 2–9: `stage_timing.py`, the stage wrappers and `timing.log`, then
-   the vertex and fragment scans on the fork pool.
-
-The hand-check list of everything kept ours or not ported is the panel note `3b5c5c46` / todo
-`f942148b` on the machine that did the sweep; the same choices are summarized under
-"2026-11-29 sweep" above and under "Considered and skipped".
+  `devtools/device.json` or `NX2A_DEVICE`. The app package is `com.nx.nx2a.ijw`.
 
 A repeatable inventory can be produced with:
 

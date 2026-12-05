@@ -228,10 +228,10 @@ def checks(cfg=None, keys=None):
     return out
 
 
-def require(cfg=None, keys=None, adb=False):
+def require(cfg=None, keys=None, adb=False, need_keys=True):
     """The checked tools for a port: {'ndk', 'dotnet', 'adb'}; ToolError naming every missing requirement"""
     rows = checks(cfg, keys)
-    bad = [r for r in rows if not r.ok and (r.required or (adb and r.name == 'adb'))]
+    bad = [r for r in rows if not r.ok and (r.required or (adb and r.name == 'adb')) and (need_keys or r.name != 'prod.keys')]
     if bad: raise ToolError('missing requirements: ' + '; '.join(f'{r.name}: {r.detail}' + (f' ({r.fix})' if r.fix else '') for r in bad))
     by = {r.name: r for r in rows}
     adb_row = by.get('adb')      # no row at all on a host that cannot run adb (the phone)

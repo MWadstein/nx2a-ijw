@@ -9,6 +9,7 @@
 #include "vk_spv_vertex.h"
 #include "vk_spv_img_float.h"
 #include <CommonCrypto/CommonDigest.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -36,6 +37,31 @@ void vk_cache_identity(uint8_t out[32]) {
 // spv_size: 0 = the SPIR-V is stored as it is (spv_len bytes; every version 1 entry), else a zstd frame of spv_len bytes that decompresses to spv_size (version 2)
 typedef struct __attribute__((packed)) { uint64_t key; uint32_t stage, spv_off, spv_len, refl_off, refl_len, spv_size; } bent;
 static const uint8_t *g_bundle; static uint32_t g_nent; static const bent *g_ent;
+// DM_VK_LAZY_SHADERS=1: when a shader is absent from shaders.dmsv, probe DM_ROOT/lazy_shaders/<key>.dmsv (single-entry DMSV written atomically by
+// dm/android/tools/shader_lazy.py) instead of permanently poisoning the miss cache. Missing keys cool down for 250 ms between stat probes.
+static int g_lazy_on; static char g_lazy_dir[1024];
+typedef struct { uint64_t key, next_ns; } lazy_miss_t;
+enum { NLAZY_MISS = 512 };
+static lazy_miss_t g_lazy_miss[NLAZY_MISS];
+static uint64_t mono_ns(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec; }
+static int lazy_miss_active(uint64_t key, uint64_t now) { const lazy_miss_t *m = &g_lazy_miss[(key ^ (key >> 32)) & (NLAZY_MISS - 1)]; return m->key == key && now < m->next_ns; }
+static void lazy_miss_mark(uint64_t key, uint64_t now) { lazy_miss_t *m = &g_lazy_miss[(key ^ (key >> 32)) & (NLAZY_MISS - 1)]; m->key = key; m->next_ns = now + 250000000ull; }
+static void lazy_init(void) {
+    const char *e = getenv("DM_VK_LAZY_SHADERS"); g_lazy_on = e && atoi(e) != 0;
+    if (!g_lazy_on) return;
+    const char *r = getenv("DM_ROOT"); snprintf(g_lazy_dir, sizeof g_lazy_dir, "%s/lazy_shaders", r ? r : ".");
+    VKLOG("shaders: lazy overlay enabled (%s, DM_VK_LAZY_SHADERS=1)", g_lazy_dir);
+}
+static int lazy_peek_stage(uint64_t key) {
+    if (!g_lazy_on) return -1;
+    char path[1100]; snprintf(path, sizeof path, "%s/%016llx.dmsv", g_lazy_dir, (unsigned long long)key);
+    int fd = open(path, O_RDONLY | O_CLOEXEC); if (fd < 0) return -1;
+    uint8_t hdr[44]; ssize_t nr = read(fd, hdr, sizeof hdr); close(fd);
+    if (nr != (ssize_t)sizeof hdr || memcmp(hdr, "DMSV", 4)) return -1;
+    uint32_t ver, n; bent e; memcpy(&ver, hdr + 4, 4); memcpy(&n, hdr + 8, 4); memcpy(&e, hdr + 12, sizeof e);
+    if (ver < 1 || ver > 2 || n != 1 || e.key != key || e.stage > 5) return -1;
+    return (int)e.stage;
+}
 // Validate only the index before publishing pointers into the mapping. Payloads
 // and reflection headers stay untouched until their shader is requested.
 void vk_shaders_open(const char *path) {
@@ -58,6 +84,7 @@ void vk_shaders_open(const char *path) {
     VKLOG("shader bundle %s: version %u, %u shaders (%u zstd-compressed), %.1f MB; SPIR-V %.1f MB stored, %.1f MB decompressed", path, ver, n, nz, sz / 1048576.0, stored / 1048576.0, raw / 1048576.0);
 }
 static void bundle_open_once(void) {
+    lazy_init();
     const char *p = getenv("DM_VK_SHADERS"); char buf[1024];
     if (!p) { const char *r = getenv("DM_ROOT"); snprintf(buf, sizeof buf, "%s/shaders.dmsv", r ? r : "."); p = buf; }
     vk_shaders_open(p);
@@ -76,20 +103,20 @@ static const bent *find(uint64_t key) {
     if (lo < g_nent) { uint64_t k; memcpy(&k, &g_ent[lo].key, 8); if (k == key) return &g_ent[lo]; }
     return NULL;
 }
-int vk_shader_stage(uint64_t key) { bundle_auto(); const bent *e = g_bundle ? find(key) : NULL; return e ? (int)e->stage : -1; }   // the NVN stage the bundle has this shader as
+int vk_shader_stage(uint64_t key) { bundle_auto(); const bent *e = g_bundle ? find(key) : NULL; return e ? (int)e->stage : lazy_peek_stage(key); }   // the NVN stage the bundle (or lazy overlay) has this shader as
 // A shader's SPIR-V as the host's own copy (patched at module creation, then kept for the variants: vkshader_t spv), copied out of the mapping or decompressed from its zstd
 // frame. Called outside g_sh_mu: the replay thread looks its shaders up under that lock while the prewarm threads make theirs. Decompression contexts (94 KB each) are kept
 // for the next shader, one per thread decompressing at once. NULL, logged, when the module is not SPIR-V of its entry's length
 static ZSTD_DCtx *g_dctx[8]; static int g_ndctx; static pthread_mutex_t g_dctx_mu = PTHREAD_MUTEX_INITIALIZER;
 static uint64_t g_unz_n, g_unz_bytes, g_unz_ns;   // modules decompressed, their bytes, the time it took (the log line at 64, 128, 256 ...)
-static uint32_t *bundle_spv(const bent *e, uint32_t *nw) {
+static uint32_t *decode_spv(const uint8_t *base, const bent *e, uint32_t *nw) {
     uint32_t n = e->spv_size ? e->spv_size : e->spv_len, *w = n >= 20 && !(n & 3) ? malloc(n) : NULL; size_t r = n; char why[96] = "";
-    if (w && !e->spv_size) memcpy(w, g_bundle + e->spv_off, n);
+    if (w && !e->spv_size) memcpy(w, base + e->spv_off, n);
     else if (w) {
         struct timespec a, b; clock_gettime(CLOCK_MONOTONIC, &a);
         ZSTD_DCtx *dc = NULL; pthread_mutex_lock(&g_dctx_mu); if (g_ndctx) dc = g_dctx[--g_ndctx]; pthread_mutex_unlock(&g_dctx_mu);
         if (!dc) dc = ZSTD_createDCtx();
-        r = dc ? ZSTD_decompressDCtx(dc, w, n, g_bundle + e->spv_off, e->spv_len) : 0;   // checks the frame's checksum too
+        r = dc ? ZSTD_decompressDCtx(dc, w, n, base + e->spv_off, e->spv_len) : 0;   // checks the frame's checksum too
         pthread_mutex_lock(&g_dctx_mu); if (dc && g_ndctx < 8) { g_dctx[g_ndctx++] = dc; dc = NULL; } pthread_mutex_unlock(&g_dctx_mu); ZSTD_freeDCtx(dc);
         clock_gettime(CLOCK_MONOTONIC, &b);
         uint64_t k = __atomic_add_fetch(&g_unz_n, 1, __ATOMIC_RELAXED), by = __atomic_add_fetch(&g_unz_bytes, n, __ATOMIC_RELAXED),
@@ -111,6 +138,34 @@ static uint32_t *bundle_spv(const bent *e, uint32_t *nw) {
     }
     if (*why) { VKLOG("[RED] shader %016llx: %s: left out as if missing", (unsigned long long)e->key, why); free(w); return NULL; }
     *nw = n / 4; return w;
+}
+static uint32_t *bundle_spv(const bent *e, uint32_t *nw) { return decode_spv(g_bundle, e, nw); }
+static int lazy_load_file(uint64_t key, uint32_t **spv_out, uint32_t *nw_out, uint8_t **refl_out, uint32_t *refl_len_out) {
+    if (!g_lazy_on) return 0;
+    char path[1100]; snprintf(path, sizeof path, "%s/%016llx.dmsv", g_lazy_dir, (unsigned long long)key);
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return 0;
+    struct stat st;
+    if (fstat(fd, &st) || st.st_size < 44 || st.st_size > (64 << 20)) { close(fd); VKLOG("[RED] lazy shader %s: invalid size", path); return 0; }
+    size_t sz = (size_t)st.st_size;
+    const uint8_t *b = mmap(NULL, sz, PROT_READ, MAP_SHARED, fd, 0); close(fd);
+    if (b == MAP_FAILED) return 0;
+    uint32_t ver = 0, n = 0; bent e; memset(&e, 0, sizeof e);
+    if (memcmp(b, "DMSV", 4)) { VKLOG("[RED] lazy shader %s: not a DMSV file", path); munmap((void *)b, sz); return 0; }
+    memcpy(&ver, b + 4, 4); memcpy(&n, b + 8, 4); memcpy(&e, b + 12, sizeof e);
+    if (ver < 1 || ver > 2 || n != 1 || e.key != key || e.stage > 5 || (ver == 1 && e.spv_size) ||
+        e.spv_off < 44 || (uint64_t)e.spv_off + e.spv_len > sz ||
+        e.refl_off < 44 || (uint64_t)e.refl_off + e.refl_len > sz || e.refl_len < 20) {
+        VKLOG("[RED] lazy shader %s: invalid DMSV record", path); munmap((void *)b, sz); return 0;
+    }
+    uint32_t nw = 0, *w = decode_spv(b, &e, &nw);
+    if (!w) { munmap((void *)b, sz); return 0; }
+    uint8_t *rb = malloc(e.refl_len);
+    if (!rb) { free(w); munmap((void *)b, sz); return 0; }
+    memcpy(rb, b + e.refl_off, e.refl_len);
+    munmap((void *)b, sz);
+    *spv_out = w; *nw_out = nw; *refl_out = rb; *refl_len_out = e.refl_len;
+    return 1;
 }
 
 // Run-time capture: a shader a draw needs that the bundle does not have is saved as DM_ROOT/captured_shaders/<key>.bin ("DMSC", u32 control length, u32 code length, the control
@@ -299,20 +354,39 @@ static vkshader_t *vk_shader_q(uint64_t key, int stage, int quiet) {
     vkshader_t *s = nvn_hm_get(&g_shaders, &hk);
     if (s) { pthread_mutex_unlock(&g_sh_mu); return s == (void *)1 ? NULL : s; }
     const bent *e = g_bundle ? find(key) : NULL;
-    if (!e) { nvn_hm_put(&g_shaders, &hk, (void *)1); pthread_mutex_unlock(&g_sh_mu);
-              static int n; if (!quiet && n++ < 16) VKLOG("[RED] shader %016llx (stage %d) is not in the bundle", (unsigned long long)key, stage); return NULL; }
-    pthread_mutex_unlock(&g_sh_mu);
-    uint32_t nw = 0, *w = bundle_spv(e, &nw);   // copied or decompressed outside the lock
-    pthread_mutex_lock(&g_sh_mu);
-    if ((s = nvn_hm_get(&g_shaders, &hk))) { pthread_mutex_unlock(&g_sh_mu); free(w); return s == (void *)1 ? NULL : s; }   // another thread made it meanwhile
-    if (!w) { nvn_hm_put(&g_shaders, &hk, (void *)1); pthread_mutex_unlock(&g_sh_mu); return NULL; }
-    // reflection
-    const uint8_t *r = g_bundle + e->refl_off; uint32_t hdr[5]; memcpy(hdr, r, 20);
-    // Counts must fit this record, not merely the mapped file; widen before multiplying.
-    if (20 + 20ull * hdr[0] + hdr[1] > e->refl_len) {
-        VKLOG("[RED] shader %016llx: reflection exceeds its record: left out as if missing", (unsigned long long)key);
-        free(w); nvn_hm_put(&g_shaders, &hk, (void *)1); pthread_mutex_unlock(&g_sh_mu); return NULL;
+    uint32_t nw = 0, *w = NULL, rlen = 0;
+    uint8_t *lazy_refl = NULL;
+    if (!e) {
+        if (!g_lazy_on) {
+            nvn_hm_put(&g_shaders, &hk, (void *)1); pthread_mutex_unlock(&g_sh_mu);
+            static int n; if (!quiet && n++ < 16) VKLOG("[RED] shader %016llx (stage %d) is not in the bundle", (unsigned long long)key, stage);
+            return NULL;
+        }
+        if (lazy_miss_active(key, mono_ns())) { pthread_mutex_unlock(&g_sh_mu); return NULL; }
+        pthread_mutex_unlock(&g_sh_mu);
+        if (!lazy_load_file(key, &w, &nw, &lazy_refl, &rlen)) {
+            pthread_mutex_lock(&g_sh_mu); lazy_miss_mark(key, mono_ns()); pthread_mutex_unlock(&g_sh_mu);
+            static int n; if (!quiet && n++ < 16) VKLOG("[RED] shader %016llx (stage %d) is not in the bundle (waiting for lazy_shaders)", (unsigned long long)key, stage);
+            return NULL;
+        }
+        pthread_mutex_lock(&g_sh_mu);
+        if ((s = nvn_hm_get(&g_shaders, &hk))) { pthread_mutex_unlock(&g_sh_mu); free(w); free(lazy_refl); return s == (void *)1 ? NULL : s; }
+    } else {
+        pthread_mutex_unlock(&g_sh_mu);
+        w = bundle_spv(e, &nw);   // copied or decompressed outside the lock
+        pthread_mutex_lock(&g_sh_mu);
+        if ((s = nvn_hm_get(&g_shaders, &hk))) { pthread_mutex_unlock(&g_sh_mu); free(w); return s == (void *)1 ? NULL : s; }   // another thread made it meanwhile
+        if (!w) { nvn_hm_put(&g_shaders, &hk, (void *)1); pthread_mutex_unlock(&g_sh_mu); return NULL; }
+        rlen = e->refl_len;
     }
+    // reflection
+    const uint8_t *r = lazy_refl ? lazy_refl : (g_bundle + e->refl_off); uint32_t hdr[5]; memcpy(hdr, r, 20);
+    // Counts must fit this record, not merely the mapped file; widen before multiplying.
+    if (20 + 20ull * hdr[0] + hdr[1] > rlen) {
+        VKLOG("[RED] shader %016llx: reflection exceeds its record: left out as if missing", (unsigned long long)key);
+        free(w); free(lazy_refl); if (!lazy_refl) nvn_hm_put(&g_shaders, &hk, (void *)1); else lazy_miss_mark(key, mono_ns()); pthread_mutex_unlock(&g_sh_mu); return NULL;
+    }
+    if (lazy_refl) VKLOG("shader %016llx (stage %d): loaded from lazy overlay %s", (unsigned long long)key, stage, g_lazy_dir);
     s = calloc(1, sizeof *s); s->key = key; s->stage = stage; s->set = set_of(stage);
     s->nbind = (int)hdr[0]; s->c1_len = hdr[1]; memcpy(s->local, hdr + 2, 12);
     s->b = (const dmsv_bind *)(r + 20); s->c1 = r + 20 + (size_t)20 * s->nbind;
@@ -377,7 +451,7 @@ static vkshader_t *vk_shader_q(uint64_t key, int stage, int quiet) {
     spv_io_locs(w, nw, &s->in_locs, &s->out_locs);
     VkShaderModuleCreateInfo ci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, NULL, 0, (size_t)nw * 4, w};
     VkResult vr = vkCreateShaderModule(V.dev, &ci, NULL, &s->mod); s->spv = w; s->nspv = nw;
-    if (vr) { VKLOG("[RED] shader %016llx: vkCreateShaderModule %d", (unsigned long long)key, vr); free(w); free(s); nvn_hm_put(&g_shaders, &hk, (void *)1); pthread_mutex_unlock(&g_sh_mu); return NULL; }
+    if (vr) { VKLOG("[RED] shader %016llx: vkCreateShaderModule %d", (unsigned long long)key, vr); free(w); free(lazy_refl); free(s); nvn_hm_put(&g_shaders, &hk, (void *)1); pthread_mutex_unlock(&g_sh_mu); return NULL; }
     // descriptor set layout: one entry per binding
     // The game's constant buffers and the driver segment are dynamic uniform buffers: their offset is given when the set is bound, so a set matches any draw's
     // with the same buffers (Unity updates a constant buffer before nearly every draw, and each update is a shadow at a new offset: NEO made a new set for

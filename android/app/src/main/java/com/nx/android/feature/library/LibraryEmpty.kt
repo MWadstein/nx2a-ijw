@@ -160,7 +160,7 @@ private fun EmptyCard(size: Dp, tilt: Float, alpha: Float) {
 }
 
 /** Format badges in the empty state: file extensions are technical notation and are the same four entries in both languages. */
-internal val EMPTY_FORMATS = listOf("NSP", "XCI", "NSZ", "XCZ")
+internal val EMPTY_FORMATS = listOf("NSP", "XCI", "NSZ", "XCZ", "NUP")
 
 /**
  * Empty-state copy: one sentence plus the supported formats.

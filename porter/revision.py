@@ -45,8 +45,11 @@ which inverts two of them on a pad that reports its printed letters. Installed r
 18: save transaction fixes (per-transaction save state, stale handle rejection, RO save fixes) and the 2026-12-04
 upstream-nx2android/main (dd5550ce2) Vulkan/host sync (GS split batching, sync pipeline budget, 2D-in-buffer row-0 views,
 DM_DYN_FPS, DM_ADAPT_OPMODE_RESET). Installed runtimes need rebuilding so the updated shared C core reaches every game.
+19: opt-in lazy shader overlay (DM_VK_LAZY_SHADERS=1 in gfx_vk_shader.c with 250 ms cooldown retry) and Switch 2 host
+updates (dm_sdk_ounce() detection in loader.c, 6-core I_CoreMask in hle_svc.c, switch2_proto.h). Installed runtimes
+need rebuilding so the updated shared C core reaches every game.
 """
-PLAYER_API_REVISION = 18
+PLAYER_API_REVISION = 19
 
 # The game profiles the player imports (a package of nxnative/dm/games/<title ID>/ folders) into their own folder: what the package was cut from.
 # PROFILES_REVISION orders the profiles a package holds: it is bumped whenever they change, a sync of upstream's profiles and a fix made here

@@ -4,7 +4,7 @@ import org.json.JSONObject
 import java.io.File
 
 /** File extensions the porter accepts for a game (whitelist, lowercase, no dot) */
-val GAME_FILE_EXTENSIONS = setOf("nsp", "xci", "nsz", "xcz")
+val GAME_FILE_EXTENSIONS = setOf("nsp", "xci", "nsz", "xcz", "nup")
 
 /** A game card's status, and the port options a game carries — pure vocabulary, shared by the layers */
 enum class GameStatus {

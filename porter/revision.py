@@ -42,13 +42,17 @@ pack's runtime has to be rebuilt for the host to read the letters the player see
 17: the pad table's dev line carries face/facekey (the four face buttons' codes as the four-point question learned them)
 instead of labels/coded/keylabels: a runtime built for 16 ignores the new line and maps the face buttons by position,
 which inverts two of them on a pad that reports its printed letters. Installed runtimes need rebuilding.
+18: save transaction fixes (per-transaction save state, stale handle rejection, RO save fixes) and the 2026-12-04
+upstream-nx2android/main (dd5550ce2) Vulkan/host sync (GS split batching, sync pipeline budget, 2D-in-buffer row-0 views,
+DM_DYN_FPS, DM_ADAPT_OPMODE_RESET). Installed runtimes need rebuilding so the updated shared C core reaches every game.
 """
-PLAYER_API_REVISION = 17
+PLAYER_API_REVISION = 18
 
 # The game profiles the player imports (a package of nxnative/dm/games/<title ID>/ folders) into their own folder: what the package was cut from.
 # PROFILES_REVISION orders the profiles a package holds: it is bumped whenever they change, a sync of upstream's profiles and a fix made here
-# alike (1: the first sync, seedds/nxnative at PROFILES_COMMIT; 2: Xenoblade X 1.0.2's malloc cut and camera fix). An import never replaces a
-# profile with one of an older revision, so the number has to go up with every change; PROFILES_COMMIT is the upstream commit the profiles come from.
-PROFILES_REVISION = 2
+# alike (1: the first sync, seedds/nxnative at PROFILES_COMMIT; 2: Xenoblade X 1.0.2's malloc cut and camera fix; 3: 2026-12-04 upstream sync
+# adding Android profiles for XCX DE, NieR Asia, DQ I & II, Fate/Samurai Remnant, and Yu-Gi-Oh!). An import never replaces a profile with one
+# of an older revision, so the number has to go up with every change; PROFILES_COMMIT is the upstream commit the profiles come from.
+PROFILES_REVISION = 3
 PROFILES_COMMIT = 'bf1e4edd48b448bbe3f8fadab6a14ff1819ac742'
 PROFILES_REPO = 'https://github.com/seedds/nxnative'

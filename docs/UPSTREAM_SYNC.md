@@ -229,9 +229,6 @@ fix cannot exist only in a branch.
 
 ## Considered and skipped
 
-- `9a4a3c5f8` (stale save handles after rollback): needs upstream's canonical transaction
-  root and per-generation fd table. This fork's `hle_fs.c` has neither, so it would be a
-  full save-core port, not a small fix. Revisit when porting the transaction layer.
 - `a3d58526b` (PG_NONE fault): local `nvn_dirty.c` already has a different span cache and
   Android-specific protection path; the upstream unit test cannot be transferred as-is.
 - `e4e5ff64e` (`-fwrapv`): the changed compilers are Apple's `xcrun metal` front ends.

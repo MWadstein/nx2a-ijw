@@ -26,8 +26,9 @@ TOOLS = HERE.parent.parent / 'gfx/tools'
 if str(TOOLS) not in sys.path: sys.path.insert(0, str(TOOLS))
 if str(HERE) not in sys.path: sys.path.insert(0, str(HERE))
 
+import dmsh_ampere  # noqa: E402
 import dmsv  # noqa: E402
-from shader_stage import glslc_stage  # noqa: E402
+from shader_stage import glslc_stage, sph_stage  # noqa: E402
 
 CTL_MAGIC = bytes.fromhex('34127698')
 DMSC_MAGIC = b'DMSC'
@@ -76,9 +77,17 @@ def pending_captures(capture_dir, lazy_dir, existing_keys=()):
         code = b[12 + nctl:12 + nctl + ncode]
         if len(ctl) != nctl or len(code) != ncode or ctl[:4] != CTL_MAGIC:
             continue
-        if hashlib.sha256(ctl + code).hexdigest()[:16] != key:
-            continue
-        st = glslc_stage(ctl, code)
+        if dmsh_ampere.is_nvn2(ctl):
+            kctl = ctl[:0x30] + bytes(4) + ctl[0x34:0x48]
+            if hashlib.sha256(kctl + code).hexdigest()[:16] != key:
+                continue
+            st = {5: 'cs', 6: 'ts', 7: 'ms', 8: 'rt'}.get(ctl[0x56]) if len(ctl) > 0x56 else None
+            if not st and len(code) >= 4:
+                st = sph_stage(bytes(0x30) + code[:4])
+        else:
+            if hashlib.sha256(ctl + code).hexdigest()[:16] != key:
+                continue
+            st = glslc_stage(ctl, code)
         if not st:
             continue
         rec = bytearray(b'BTCDBTCD' + bytes(0x30))

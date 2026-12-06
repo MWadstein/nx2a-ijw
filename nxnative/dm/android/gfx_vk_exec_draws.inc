@@ -279,6 +279,13 @@ static int prepare_draw(int prim, int indexed) {
     #define SRC1F(x) ((x) >= 0x10 && (x) <= 0x13)
     k.dual = (k.blend_en & 1) && S.sh[1] && !k.raster_discard && (SRC1F(k.bl[0].src) || SRC1F(k.bl[0].dst) || SRC1F(k.bl[0].srca) || SRC1F(k.bl[0].dsta));
     #undef SRC1F
+    if (S.sh[1] && !k.raster_discard) {
+        if (S.color.alpha_func == NVN_ALPHA_FUNC_NEVER) return 0;
+        if (S.color.alpha_func >= NVN_ALPHA_FUNC_LESS && S.color.alpha_func <= NVN_ALPHA_FUNC_GEQUAL) {
+            k.alpha_func = S.color.alpha_func;
+            memcpy(&k.alpha_ref, &S.alpha_ref, 4);
+        }
+    }
     k.clip_neg1 = !g_depth_zero;
     // layout and pipeline
     VkDescriptorSetLayout dsl[5] = {0}; int nsets = 0;

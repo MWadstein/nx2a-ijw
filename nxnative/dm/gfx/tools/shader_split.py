@@ -64,7 +64,7 @@ STAGE5_CS = bool(LOOSE_MONO) or STAGE5 == 'on'
 
 CTL_MAGIC = bytes.fromhex('34127698')
 STAGES = ['vs', 'hs', 'ds', 'gs', 'ps', 'cs']
-STAGE_NAME = {'vs': 'vertex', 'hs': 'hull', 'ds': 'domain', 'gs': 'geometry', 'ps': 'pixel', 'cs': 'compute'}   # shader_map.tsv column 3
+STAGE_NAME = {'vs': 'vertex', 'hs': 'hull', 'ds': 'domain', 'gs': 'geometry', 'ps': 'pixel', 'cs': 'compute', 'ts': 'task', 'ms': 'mesh', 'rt': 'raytracing'}   # shader_map.tsv column 3
 
 NVN2_KEY_CTL = 0x48
 NVN2_CTL_STAGE = {5: 'cs', 6: 'ts', 7: 'ms', 8: 'rt'}   # NVN2 control +0x56
@@ -2588,8 +2588,6 @@ def main():
     for i, key in enumerate(sorted(keys, key=lambda k: (group(keys[k][0]), keys[k][0], k))):   # the same input gives byte-identical output
         where, st, ctl, code = keys[key]
         ctl, code = payload_get(ctl), payload_get(code)   # from the spill file, one shader at a time
-        if nvn2_ctl(ctl):
-            red(f'Switch 2 NVN2/Ampere shaders are not supported yet by the Android shader translator ({where})')
         name = f'{st}_{group(where)}.bin'
         rec = bytearray(b'BTCDBTCD' + bytes(0x30)); struct.pack_into('<2I', rec, 0x28, len(ctl), len(code)); rec += code + ctl
         if rec.find(CTL_MAGIC) != 0x38 + len(code): red(f'key {key}: the control magic appears in the code area, dmsh_build would split the record wrongly')
@@ -2598,8 +2596,9 @@ def main():
         if f is None: f = bins[name] = open(os.path.join(pkg, name), 'wb')
         rows.append((name, counts[name], STAGE_NAME[st], key, where)); counts[name] += 1; f.write(rec); stat[st] += 1
         if st == 'cs':
-            x, y, z = struct.unpack_from('<3I', ctl, 0x748); sh = struct.unpack_from('<I', ctl, 0x754)[0]
-            if not x * y * z: red(f'compute shader {key}: control +0x748 thread group is 0 ({where})')
+            at = (0x58, 0x64) if nvn2_ctl(ctl) else (0x748, 0x754)
+            x, y, z = struct.unpack_from('<3I', ctl, at[0]); sh = struct.unpack_from('<I', ctl, at[1])[0]
+            if not x * y * z: red(f'compute shader {key}: control +{at[0]:#x} thread group is 0 ({where})')
             facts[key] = {'local': [x, y, z], 'shared': (sh + 15) // 16 * 16}
         if not i % 256: check_budget(i, len(keys))
     for f in bins.values(): f.close()

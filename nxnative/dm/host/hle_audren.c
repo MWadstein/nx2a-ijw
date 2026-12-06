@@ -27,7 +27,11 @@ void dm_pcmout_wait(void *k, int ms);
 
 // P_SIZE: bytes of the game's AudioRendererParameter copied before the two fields are changed. SDK 16's struct is 0x38 bytes; SDK 8's (Link's Awakening) has one more word,
 // its revision at +0x38: copying only 0x38 left the revision uninitialized and the SDK rejected it (CheckValidRevision, Result 0x499). The SDK reads only its own size of the copy
+#ifdef __ANDROID__
+enum { P_DEVICE = 0x2c, P_MODE = 0x30, P_SIZE = 0x40, WORK_PAGE = 0x1000, FRAME_MAX = 1024, NBUF = 8 };
+#else
 enum { P_DEVICE = 0x2c, P_MODE = 0x30, P_SIZE = 0x40, WORK_PAGE = 0x1000, FRAME_MAX = 1024, NBUF = 4 };
+#endif
 static void *gsym(const char *n) { void *p = guest_sym(n); if (!p) die("audren: missing SDK symbol %s", n); return p; }
 static void cpu_manual(uint8_t *dst, const uint8_t *src) { memcpy(dst, src, P_SIZE); *(int32_t *)(dst + P_DEVICE) = 1; *(int32_t *)(dst + P_MODE) = 1; }
 
@@ -512,3 +516,34 @@ HLE_FORCE("_ZN2nn5audio39AcquireAudioDeviceNotificationForOutputEPNS_2os11System
 // SDK 7 names of the two above (Super Mario Odyssey): the device-switch event and the active channel count
 HLE_FORCE("_ZN2nn5audio36AcquireAudioDeviceSwitchNotificationEPNS_2os11SystemEventE", "output device switch notification (SDK 7 name): bound, never signaled", void, h_ad_Notify7, void *ev) { hle_bind_system_event(ev, 0); }
 HLE_FORCE("_ZN2nn5audio21GetActiveChannelCountEv", "output channel count (SDK 7 name): 2", int, h_ad_Channels7, void) { return 2; }
+
+// Output volume auto-tune (Switch 2 SDKs, through aud:u; Donkey Kong Bananza reads it at boot, main+0x57dc7c)
+static _Atomic uint8_t g_dev_autotune;
+HLE_FORCE("_ZN2nn5audio40SetDeviceOutputVolumeAutoTuneModeEnabledEb", "device volume auto-tune; kept for the getter", void, h_ad_SetAutoTune, unsigned on) { atomic_store(&g_dev_autotune, on & 1); }
+HLE_FORCE("_ZN2nn5audio39IsDeviceOutputVolumeAutoTuneModeEnabledEv", "device volume auto-tune: what the game last set (off at start)", unsigned, h_ad_AutoTune, void) { return atomic_load(&g_dev_autotune); }
+
+// Switch 2 SDK 20+/21 audio device notification hooks (aud:u service is not served on the host)
+HLE_FORCE("_ZN2nn5audio36AcquireAudioOutputDeviceNotificationEPNS_2os11SystemEventE", "output device change notification (SDK 20+/21): bound, never signaled", Result, h_ad_Notify21, void *ev) {
+    if (ev) hle_bind_system_event(ev, 1);
+    return RES_OK;
+}
+HLE_FORCE("_ZN2nn5audio36ReleaseAudioOutputDeviceNotificationEPNS_2os11SystemEventE", "release output device change notification (SDK 20+/21)", void, h_ad_NotifyRelease21, void *ev) {
+    if (!ev) return;
+    static void (*destroy)(void *);
+    if (!destroy) destroy = guest_sym("_ZN2nn2os18DestroySystemEventEPNS0_15SystemEventTypeE");
+    if (destroy) destroy(ev);
+}
+HLE_FORCE("_ZN2nn5audio38AcquireAudioDeviceNotificationForInputEPNS_2os11SystemEventE", "input device change notification: bound, never signaled", Result, h_ad_NotifyIn, void *ev) {
+    if (ev) hle_bind_system_event(ev, 0);
+    return RES_OK;
+}
+HLE_FORCE("_ZN2nn5audio35AcquireAudioInputDeviceNotificationEPNS_2os11SystemEventE", "input device change notification (SDK 20+/21): bound, never signaled", Result, h_ad_NotifyIn21, void *ev) {
+    if (ev) hle_bind_system_event(ev, 1);
+    return RES_OK;
+}
+HLE_FORCE("_ZN2nn5audio35ReleaseAudioInputDeviceNotificationEPNS_2os11SystemEventE", "release input device change notification (SDK 20+/21)", void, h_ad_NotifyInRelease21, void *ev) {
+    if (!ev) return;
+    static void (*destroy)(void *);
+    if (!destroy) destroy = guest_sym("_ZN2nn2os18DestroySystemEventEPNS0_15SystemEventTypeE");
+    if (destroy) destroy(ev);
+}

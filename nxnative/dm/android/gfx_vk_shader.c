@@ -175,12 +175,41 @@ static int lazy_load_file(uint64_t key, uint32_t **spv_out, uint32_t *nw_out, ui
 // The game may free a control section once SetShaders returns, so SetShaders keeps a copy of each one the bundle lacks (shader_set); the file is written only when a draw misses
 // the key (vk_shader_missing) and the code area then still hashes to it
 typedef struct { uint64_t key, data; uint32_t nctl, ncode; uint8_t *ctl; } pend_t;
-enum { NPEND = 4096 };
+enum { NPEND = 4096, NHMMA = 256 };
 static pend_t g_pend[NPEND]; static unsigned g_npend; static pthread_mutex_t g_pend_mu = PTHREAD_MUTEX_INITIALIZER;
+static uint64_t g_hmma_keys[NHMMA]; static unsigned g_nhmma; static pthread_mutex_t g_hmma_mu = PTHREAD_MUTEX_INITIALIZER;
+static void hmma_key_add(uint64_t key) {
+    pthread_mutex_lock(&g_hmma_mu);
+    for (unsigned i = 0; i < g_nhmma; i++) if (g_hmma_keys[i] == key) { pthread_mutex_unlock(&g_hmma_mu); return; }
+    if (g_nhmma < NHMMA) g_hmma_keys[g_nhmma++] = key;
+    pthread_mutex_unlock(&g_hmma_mu);
+}
+int vk_shader_has_hmma(uint64_t key) {
+    pthread_mutex_lock(&g_hmma_mu);
+    int found = 0; for (unsigned i = 0; i < g_nhmma; i++) if (g_hmma_keys[i] == key) { found = 1; break; }
+    pthread_mutex_unlock(&g_hmma_mu);
+    return found;
+}
 static void shader_set(const uint8_t k[8], const void *control, uint64_t data, uint32_t ncode) {
     uint64_t key = 0; for (int i = 0; i < 8; i++) key = key << 8 | k[i];
-    if (!key || !control || !data || !ncode || ncode >= (1u << 24) || vk_shader_stage(key) >= 0) return;
-    uint32_t nctl = 0x880, own; memcpy(&own, (const uint8_t *)control + 0x20, 4); if (own >= 0x760 && own < 0x880) nctl = own;   // as hle_nvn.c keys_hash
+    if (!key || !control || !data || !ncode || ncode >= (1u << 24)) return;
+    if (dm_sdk_ounce() && nvn_ctl_is_nvn2(control) && ncode >= 16) {
+        uint32_t own = 0; memcpy(&own, (const uint8_t *)control + 0x30, 4);
+        if (own >= 0x57 && ((const uint8_t *)control)[0x56] == 5) {
+            const uint8_t *code = (const uint8_t *)(uintptr_t)data;
+            for (size_t o = 0; o + 16 <= ncode; o += 16) {
+                uint64_t lo; memcpy(&lo, code + o, 8);
+                if ((lo & 0xfff) == 0x23c) { hmma_key_add(key); VKLOG("upscaler: detected HMMA compute shader %016llx (ncode %u)", (unsigned long long)key, ncode); break; }
+            }
+        }
+    }
+    if (vk_shader_stage(key) >= 0) return;
+    uint32_t nctl = 0, code_len = 0; nvn_ctl_lens(control, &nctl, &code_len); (void)code_len;
+    if (nvn_ctl_is_nvn2(control)) {
+        uint32_t own = 0; memcpy(&own, (const uint8_t *)control + 0x30, 4);
+        nctl = own >= 0xd0 && own <= 0x880 ? own : 0xd0;   // keep full NVN2 control metadata (+0x56 stage, +0x58 local/shared, +0xa9..+0xbb compute layout)
+    }
+    if (!nctl) return;
     uint8_t *c = malloc(nctl); if (!c) return; memcpy(c, control, nctl);
     pthread_mutex_lock(&g_pend_mu);
     pend_t *p = &g_pend[g_npend++ % NPEND]; free(p->ctl); *p = (pend_t){key, data, nctl, ncode, c};   // the oldest goes: a draw needs a program soon after it is set
@@ -193,7 +222,13 @@ void vk_shader_missing(uint64_t key) {
     for (unsigned i = 0; i < NPEND && i < g_npend; i++) if (g_pend[i].key == key && g_pend[i].ctl) { p = g_pend[i]; p.ctl = malloc(p.nctl); if (p.ctl) memcpy(p.ctl, g_pend[i].ctl, p.nctl); break; }
     pthread_mutex_unlock(&g_pend_mu);
     if (!p.ctl) { VKLOG("[RED] shader %016llx is not in the bundle (and was not set while the capture could see it)", (unsigned long long)key); return; }
-    uint8_t md[CC_SHA256_DIGEST_LENGTH]; CC_SHA256_CTX hc; CC_SHA256_Init(&hc); CC_SHA256_Update(&hc, p.ctl, p.nctl); CC_SHA256_Update(&hc, (const void *)(uintptr_t)p.data, p.ncode); CC_SHA256_Final(md, &hc);
+    uint8_t md[CC_SHA256_DIGEST_LENGTH]; CC_SHA256_CTX hc; CC_SHA256_Init(&hc);
+    if (nvn_ctl_is_nvn2(p.ctl) && p.nctl >= 0x34) {
+        uint8_t ctl[0x48]; uint32_t hl = p.nctl < sizeof ctl ? p.nctl : (uint32_t)sizeof ctl;
+        memcpy(ctl, p.ctl, hl); memset(ctl + 0x30, 0, 4);
+        CC_SHA256_Update(&hc, ctl, hl);
+    } else CC_SHA256_Update(&hc, p.ctl, p.nctl);
+    CC_SHA256_Update(&hc, (const void *)(uintptr_t)p.data, p.ncode); CC_SHA256_Final(md, &hc);
     uint64_t now = 0; for (int i = 0; i < 8; i++) now = now << 8 | md[i];
     if (now != key) { VKLOG("[RED] shader %016llx is not in the bundle; its code area changed since SetShaders, not saved", (unsigned long long)key); free(p.ctl); return; }
     const char *r = getenv("DM_ROOT"); char dir[1024], path[1100], tmp[1110]; snprintf(dir, sizeof dir, "%s/captured_shaders", r ? r : "."); mkdir(dir, 0755);
@@ -595,7 +630,7 @@ int vk_shader_gs_split_ready(vkshader_t *s) {
     s->gs_split = 2;
     for (int i = 0; i < s->nbind; i++) {
         int k = s->b[i].kind;
-        if (k != RK_SUPPORT && k != RK_DRV && k != RK_C1 && k != RK_SBUF) { pthread_mutex_unlock(&g_sh_mu); return 0; }
+        if (k != RK_SUPPORT && k != RK_DRV && k != RK_C1 && k != RK_CBUF && k != RK_SBUF) { pthread_mutex_unlock(&g_sh_mu); return 0; }
     }
     uint32_t nr = 0, ne = 0, *r = NULL, *e = NULL; char why[128];
     r = spv_gs_split(s->spv, s->nspv, 2, &nr, why, sizeof why);
@@ -612,11 +647,26 @@ int vk_shader_gs_split_ready(vkshader_t *s) {
         VkShaderModuleCreateInfo ri = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, NULL, 0, (size_t)nr * 4, r};
         VkResult a = vkCreateShaderModule(V.dev, &ei, NULL, &s->gs_mod[0]);
         VkResult b = a ? a : vkCreateShaderModule(V.dev, &ri, NULL, &s->gs_mod[1]);
-        if (!a && !b) { s->gs_split = 1; VKLOG("geometry shader %016llx: buffer effects separated from rasterization", (unsigned long long)s->key); }
+        if (!a && !b) { s->gs_split = 1; s->gs_spv2 = r; s->gs_nspv2 = nr; r = NULL; VKLOG("geometry shader %016llx: buffer effects separated from rasterization", (unsigned long long)s->key); }
         else { if (s->gs_mod[0]) vkDestroyShaderModule(V.dev, s->gs_mod[0], NULL); if (s->gs_mod[1]) vkDestroyShaderModule(V.dev, s->gs_mod[1], NULL); s->gs_mod[0] = s->gs_mod[1] = VK_NULL_HANDLE; }
     }
     free(e); free(r); int ok = s->gs_split == 1;
     pthread_mutex_unlock(&g_sh_mu); return ok;
+}
+VkShaderModule vk_shader_gs_split_mod(vkshader_t *s, int mode, uint32_t xo) {
+    if (mode != 2 || !xo || !s->gs_spv2) return s->gs_mod[mode - 1];
+    pthread_mutex_lock(&g_sh_mu);
+    if (s->gs_mod2_xo && (s->gs_xo & xo) == xo) { VkShaderModule m = s->gs_mod2_xo; pthread_mutex_unlock(&g_sh_mu); return m; }
+    uint32_t want = s->gs_xo | xo, n2 = 0, *w2 = spv_add_outputs(s->gs_spv2, s->gs_nspv2, want, &n2);
+    VkShaderModule m = s->gs_mod[1];
+    if (w2) {
+        VkShaderModuleCreateInfo ci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, NULL, 0, (size_t)n2 * 4, w2};
+        if (!vkCreateShaderModule(V.dev, &ci, NULL, &m)) { s->gs_mod2_xo = m; s->gs_xo = want; VKLOG("geometry shader %016llx: split raster variant with outputs added %#x", (unsigned long long)s->key, want); }
+        else m = s->gs_mod[1];
+        free(w2);
+    }
+    pthread_mutex_unlock(&g_sh_mu);
+    return m;
 }
 
 // DM_VK_SPV_DIR=<dir> with DM_VK_SPV_ALT=1 (live, debugging): pipelines made while it is on use <dir>/<key>.spv in place of the bundle's code where the file

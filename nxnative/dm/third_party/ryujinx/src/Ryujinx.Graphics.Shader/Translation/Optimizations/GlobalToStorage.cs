@@ -352,6 +352,12 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
                 if (storageUnaligned)
                 {
                     Operand baseAddress = Cbuf(result.SbCbSlot, result.SbCbOffset);
+                    if (result.Handle)
+                    {
+                        Operand shiftedBase = Local();
+                        node.List.AddBefore(node, new Operation(Instruction.ShiftLeft, shiftedBase, baseAddress, Const(4)));
+                        baseAddress = shiftedBase;
+                    }
 
                     Operand baseAddressMasked = Local();
                     Operand hostOffset = Local();

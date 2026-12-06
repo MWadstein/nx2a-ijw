@@ -740,3 +740,54 @@ PALMA_REFUSE("_ZN2nn3hid28WritePalmaApplicationSectionERKNS0_21PalmaConnectionHa
 PALMA_REFUSE("_ZN2nn3hid37GetPalmaDataBaseIdentificationVersionERKNS0_21PalmaConnectionHandleE", "database version read", h_hid_PalmaDbRd)
 PALMA_REFUSE("_ZN2nn3hid37SetPalmaDataBaseIdentificationVersionERKNS0_21PalmaConnectionHandleEi", "database version write", h_hid_PalmaDbWr)
 PALMA_REFUSE("_ZN2nn3hid25CancelWritePalmaWaveEntryERKNS0_21PalmaConnectionHandleE", "sound write cancel", h_hid_PalmaWaveCancel)
+
+// ---------- Switch 2 HID (JCMS, Nmouse, NpadImu, Ounce vibration, Joy-Con icon decoration, Home protection) ----------
+static _Atomic uint32_t g_jcms_wanted;
+static _Atomic int g_nmouse_w = 1920, g_nmouse_h = 1080;
+static _Atomic int g_npad_imu_on;
+static _Atomic int g_private_scene;
+static _Atomic uint32_t g_home_protect;
+
+HLE_FORCE("_ZN2nn3hid14InitializeJcmsEPvm", "Joy-Con 2 mouse sensor: no hid service", void, h_hid_JcmsInit, void *work, uint64_t size) { (void)work; (void)size; atomic_fetch_or(&g_jcms_wanted, 1u); }
+HLE_FORCE("_ZN2nn3hid12FinalizeJcmsEv", "Joy-Con 2 mouse sensor: nothing to release", void, h_hid_JcmsFini, void) { atomic_fetch_and(&g_jcms_wanted, ~1u); }
+HLE_FORCE("_ZN2nn3hid13GetJcmsHandleERKjRKNS0_8JcmsTypeE", "Joy-Con 2 mouse sensor handle", uint32_t, h_hid_JcmsHandle, const uint32_t *id, const uint32_t *type) { return (*id & 0xff) | (*type & 0xff) << 8; }
+HLE_FORCE("_ZN2nn3hid9StartJcmsERKNS0_10JcmsHandleE", "Joy-Con 2 mouse sensor start: no-op", void, h_hid_JcmsStart, const uint32_t *h) { (void)h; }
+HLE_FORCE("_ZN2nn3hid8StopJcmsERKNS0_10JcmsHandleE", "Joy-Con 2 mouse sensor stop: no-op", void, h_hid_JcmsStop, const uint32_t *h) { (void)h; }
+HLE_FORCE("_ZN2nn3hid13GetJcmsStatesEPNS0_9JcmsStateEiRKNS0_10JcmsHandleE", "Joy-Con 2 mouse sensor states: none", int, h_hid_JcmsStates, void *out, int n, const uint32_t *h) { (void)out; (void)n; (void)h; return 0; }
+HLE_FORCE("_ZN2nn3hid12GetJcmsStateEPNS0_9JcmsStateERKNS0_10JcmsHandleE", "Joy-Con 2 mouse sensor state: cleared", void, h_hid_JcmsState, void *out, const uint32_t *h) { (void)h; if (out) memset(out, 0, 32); }
+
+HLE_FORCE("_ZN2nn3hid16InitializeNmouseEPvmii", "Joy-Con 2 mouse pointer: no hid service", void, h_hid_NmouseInit, void *work, uint64_t size, int w, int h) { (void)work; (void)size; atomic_store(&g_nmouse_w, w); atomic_store(&g_nmouse_h, h); atomic_fetch_or(&g_jcms_wanted, 2u); }
+HLE_FORCE("_ZN2nn3hid16InitializeNmouseEPvmiiNS0_17NmousePointerTypeE", "Joy-Con 2 mouse pointer (typed): no hid service", void, h_hid_NmouseInitT, void *work, uint64_t size, int w, int h, int type) { (void)work; (void)size; (void)type; atomic_store(&g_nmouse_w, w); atomic_store(&g_nmouse_h, h); atomic_fetch_or(&g_jcms_wanted, 2u); }
+HLE_FORCE("_ZN2nn3hid14FinalizeNmouseEv", "Joy-Con 2 mouse pointer: nothing to release", void, h_hid_NmouseFini, void) { atomic_fetch_and(&g_jcms_wanted, ~2u); }
+HLE_FORCE("_ZN2nn3hid16GetNmouseHandlesEPNS0_12NmouseHandleEij", "Joy-Con 2 mouse pointer handles: none", int, h_hid_NmouseHandles, void *out, int n, uint32_t id) { (void)out; (void)n; (void)id; return 0; }
+HLE_FORCE("_ZN2nn3hid21GetMergedNmouseHandleEPNS0_12NmouseHandleE", "merged mouse handle: 0", int, h_hid_NmouseMerged, uint64_t *out) { if (out) *out = 0; return 1; }
+HLE_FORCE("_ZN2nn3hid26SetMergedNmouseSourceTypesENS_4util10BitFlagSetILi32ENS0_10NmouseTypeEEE", "merged mouse sources: no-op", void, h_hid_NmouseSources, uint32_t types) { (void)types; }
+HLE_FORCE("_ZN2nn3hid16GetNmouseTypeSetEPNS_4util10BitFlagSetILi32ENS0_10NmouseTypeEEENS0_12NmouseHandleE", "mouse types: none", int, h_hid_NmouseTypes, uint32_t *out, uint64_t h) { (void)h; if (out) *out = 0; return 1; }
+HLE_FORCE("_ZN2nn3hid15GetNmouseStatesEPiPNS0_11NmouseStateEiNS0_12NmouseHandleE", "mouse states: none", int, h_hid_NmouseStates, int *count, void *out, int n, uint64_t h) { (void)out; (void)n; (void)h; if (count) *count = 0; return 1; }
+HLE_FORCE("_ZN2nn3hid14GetNmouseStateEPNS0_11NmouseStateENS0_12NmouseHandleE", "mouse state: none", int, h_hid_NmouseState, void *out, uint64_t h) { (void)h; if (out) memset(out, 0, 0x38); return 0; }
+HLE_FORCE("_ZN2nn3hid22SetNmousePointerRangesEii", "mouse pointer range: recorded", void, h_hid_NmouseSetRange, int w, int h) { atomic_store(&g_nmouse_w, w); atomic_store(&g_nmouse_h, h); }
+HLE_FORCE("_ZN2nn3hid22GetNmousePointerRangesEPiS1_", "mouse pointer range: read", void, h_hid_NmouseGetRange, int *w, int *h) { if (w) *w = atomic_load(&g_nmouse_w); if (h) *h = atomic_load(&g_nmouse_h); }
+HLE_FORCE("_ZN2nn3hid28SetNmousePointerMovementAreaEiiii", "mouse pointer area: no-op", void, h_hid_NmouseArea, int x, int y, int w, int h) { (void)x; (void)y; (void)w; (void)h; }
+HLE_FORCE("_ZN2nn3hid21RestrictNmousePointerEffff", "mouse pointer restriction: no-op", void, h_hid_NmouseRestrict, float a, float b, float c, float d) { (void)a; (void)b; (void)c; (void)d; }
+HLE_FORCE("_ZN2nn3hid19EnableNmousePointerENS0_12NmouseHandleEb", "mouse pointer enable: merged handle accepted", int, h_hid_NmouseEnable, uint64_t h, unsigned on) { (void)on; return h == 0; }
+HLE_FORCE("_ZN2nn3hid24SetNmousePointerPositionENS0_12NmouseHandleEii", "mouse pointer position: merged handle accepted", int, h_hid_NmousePos, uint64_t h, int x, int y) { (void)x; (void)y; return h == 0; }
+HLE_FORCE("_ZN2nn3hid28GetStandardMouseNmouseHandleEPNS0_12NmouseHandleE", "USB mouse handle: none", int, h_hid_NmouseStd, uint64_t *out) { (void)out; return 0; }
+HLE_FORCE("_ZN2nn3hid13GetNpadIdTypeEPjNS0_12NmouseHandleE", "mouse npad id: none", int, h_hid_NmouseNpadId, uint32_t *out, uint64_t h) { (void)out; (void)h; return 0; }
+HLE_FORCE("_ZN2nn3hid32SetNmouseButtonConfigJoyLeftJcmsERKNS0_29NmouseButtonConfigJoyLeftJcmsE", "mouse config left: no-op", void, h_hid_NmouseCfgL, const void *c) { (void)c; }
+HLE_FORCE("_ZN2nn3hid33SetNmouseButtonConfigJoyRightJcmsERKNS0_30NmouseButtonConfigJoyRightJcmsE", "mouse config right: no-op", void, h_hid_NmouseCfgR, const void *c) { (void)c; }
+HLE_FORCE("_ZN2nn3hid34SetNmouseButtonConfigStandardMouseERKNS0_31NmouseButtonConfigStandardMouseE", "mouse config std: no-op", void, h_hid_NmouseCfgM, const void *c) { (void)c; }
+HLE_FORCE("_ZN2nn3hid25GetMousePointerSpeedScaleEv", "mouse pointer speed scale: 1.0", float, h_hid_MouseSpeedScale, void) { return 1.0f; }
+
+HLE_FORCE("_ZN2nn3hid13EnableNpadImuEPvm", "npad IMU enable: no hid service", Result, h_hid_ImuEnable, void *buf, uint64_t size) { (void)buf; (void)size; return atomic_exchange(&g_npad_imu_on, 1) ? 0x2908cau : RES_OK; }
+HLE_FORCE("_ZN2nn3hid14DisableNpadImuEv", "npad IMU disable", void, h_hid_ImuDisable, void) { atomic_store(&g_npad_imu_on, 0); }
+HLE_FORCE("_ZN2nn3hid16IsNpadImuEnabledEv", "npad IMU enabled", int, h_hid_ImuIsOn, void) { return atomic_load(&g_npad_imu_on); }
+HLE_FORCE("_ZN2nn3hid17GetNpadImuSamplesEPNS0_13NpadImuSampleEiNS0_13NpadImuHandleE", "npad IMU samples: none", int, h_hid_ImuSamples, void *out, int n, uint64_t h) { (void)out; (void)n; (void)h; return 0; }
+
+HLE_FORCE("_ZN2nn3hid29IsOunceVibrationDeviceMountedERKNS0_21VibrationDeviceHandleE", "Switch 2 vibration device mounted", unsigned, h_hid_VibMountedOunce, const uint32_t *h) { return h && *h != 0; }
+HLE_FORCE("_ZN2nn3hid29GetNpadJoyIconDecorationColorEPNS0_26NpadJoyIconDecorationColorERKj", "Joy-Con icon decoration: none", Result, h_hid_JoyIcon1, void *out, const uint32_t *id) { (void)id; if (out) memset(out, 0, 8); return RES_OK; }
+HLE_FORCE("_ZN2nn3hid29GetNpadJoyIconDecorationColorEPNS0_26NpadJoyIconDecorationColorES2_RKj", "Joy-Con icon decoration pair: none", Result, h_hid_JoyIcon2, void *a, void *b, const uint32_t *id) { (void)id; if (a) memset(a, 0, 8); if (b) memset(b, 0, 8); return RES_OK; }
+HLE_FORCE("_ZN2nn3hid23SetSceneIdForPrivateAppEi", "private app HID scene: recorded", void, h_hid_SetPrivateScene, int scene) { atomic_store(&g_private_scene, scene); }
+HLE_FORCE("_ZN2nn3hid23GetSceneIdForPrivateAppEv", "private app HID scene: read", int, h_hid_GetPrivateScene, void) { return atomic_load(&g_private_scene); }
+HLE_FORCE("_ZN2nn3hid41EnableUnintendedHomeButtonInputProtectionERKjb", "Home button protection: recorded", void, h_hid_HomeProtect, const uint32_t *id, unsigned on) { (void)id; atomic_store(&g_home_protect, on & 1); }
+HLE_FORCE("_ZN2nn3hid44IsUnintendedHomeButtonInputProtectionEnabledERKj", "Home button protection: read", int, h_hid_HomeProtectGet, const uint32_t *id) { (void)id; return atomic_load(&g_home_protect) != 0; }
+HLE_FORCE("_ZN2nn3hid24ShowControllerStrapGuideERKNS0_13StrapGuideArgE", "controller strap guide: no-op", void, h_hid_StrapGuide, const void *arg) { (void)arg; }

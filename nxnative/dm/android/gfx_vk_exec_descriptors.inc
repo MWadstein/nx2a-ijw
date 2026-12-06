@@ -76,7 +76,15 @@ static void drv_segment(int st, int bank, uint8_t *d, int dyn) {
         int base = st == 0 ? 0x110 : st == 2 ? 0x410 : st == 5 ? 0x310 : st == 1 ? 0x510 : -1;
         if (base >= 0) for (int r = 0; r < 16; r++) { uint64_t a = S.ssbo[st][r].addr; uint32_t n = (uint32_t)S.ssbo[st][r].size; memcpy(d + base + 16 * r, &a, 8); memcpy(d + base + 16 * r + 8, &n, 4); }
         if (st != 5) { const float mp = 2047.0f; memcpy(d + 0x610, &mp, 4); memcpy(d + 0x644, &g_draw_binst, 4); }
-        else { memcpy(d + 0x200, g_dispatch, 12); for (int r = 0; r < 16; r++) { uint64_t a = S.ubo[5][r].addr; uint32_t n = (uint32_t)S.ubo[5][r].size; memcpy(d + 0x210 + 16 * r, &a, 8); memcpy(d + 0x210 + 16 * r + 8, &n, 4); } }
+        else {
+            int ounce = dm_sdk_ounce();
+            memcpy(d + 0x200, g_dispatch, 12);
+            if (ounce) memcpy(d + DMSH_C0_DISPATCH_NVN2, g_dispatch, 12);
+            // Compute UBO slots at c0[0x210 + 16*r] hold raw 64-bit addresses + 32-bit sizes (matching nvn_mtl.m and GlobalToStorage SB_ALIGN masking).
+            for (int r = 0; r < 16; r++) { uint64_t a = S.ubo[5][r].addr; uint32_t n = (uint32_t)S.ubo[5][r].size; memcpy(d + 0x210 + 16 * r, &a, 8); memcpy(d + 0x210 + 16 * r + 8, &n, 4); }
+        }
+    } else if (bank == DMSH_PUSH_BANK) {
+        memcpy(d, S.push[st == 5 ? 1 : 0], sizeof S.push[0]);
     } else if (!dyn) {
         // c2_handle's layout, a run at a time (d is zeroed above, so 0x160-0x168 stays 0): one call per 8 bytes, 297 a segment, was ~4 % of the replay's samples
         // in Sifu's 15k-draw frames (Fold7)
@@ -283,7 +291,7 @@ static size_t set_key(uint64_t key[SET_KEY_WORDS], VkDescriptorSetLayout layout,
 uint64_t g_c2_hit, g_c2_put, g_drv_content;   // driver segments found by the slots' hash, built for that path, and built for the content-hashed path (DM_LOG_FPS line)
 static void drv_shared(int st, int bank, VkBuffer *buf, VkDeviceSize *off, int dyn) {   // the driver segment: built, then one copy per distinct content in the submission
     static struct { uint64_t h, epoch; VkBuffer b; VkDeviceSize o; const uint8_t *p; } g_c2c[1024];   // (c2 by its slots: segments by g_c2h)
-    if (bank && !dyn && g_c2fast && !g_x_nodrvc) {
+    if (bank == 2 && !dyn && g_c2fast && !g_x_nodrvc) {
         // A hit trusts the 64-bit g_c2h: the slots are not compared. With DM_VK_X_SETVERIFY every hit (g_c2_check) builds the segment again and
         // compares its live bytes with the one found ([RED] on a difference, then the fresh one is used); DM_VK_C2_FAST=0 takes the content-hashed path below
         uint64_t h = g_c2h[st] ^ 0x632c632c632c632cull; unsigned k = (unsigned)(h % 1024);
@@ -299,8 +307,8 @@ static void drv_shared(int st, int bank, VkBuffer *buf, VkDeviceSize *off, int d
         g_c2c[k].h = h; g_c2c[k].epoch = g_set_epoch; g_c2c[k].b = *buf; g_c2c[k].o = *off; g_c2c[k].p = p; g_c2_put++; return;
     }
     uint8_t d[0x1000]; drv_segment(st, bank, d, dyn); g_drv_content++;
-    // only the bytes drv_segment can write are hashed (bank 0 ends at 0x648, the c2 table at 0x968; the rest is always zero): 4 KB was 512 hash steps a segment
-    size_t n = bank ? 0x968 : 0x648;
+    // only the bytes drv_segment can write are hashed (bank 0 ends at 0x648, push bank 24 is 0x800, the c2 table ends at 0x968; the rest is always zero)
+    size_t n = bank == DMSH_PUSH_BANK ? sizeof S.push[0] : bank ? 0x968 : 0x648;
     uint64_t h = fnv(0xcbf29ce484222325ull, d, n); unsigned k = (unsigned)(h % DRVC);
     // If different banks hash alike, include the longer live prefix so its tail
     // cannot be mistaken for the shorter bank's implicit zeros.
@@ -380,11 +388,11 @@ extern uint64_t g_ubd_gen; uint32_t vk_pool_gen(void);
 // 1 another shader on the stage, 2 a binding of the stage changed, 3 the texture, sampler or pool tables changed, 4 its constant buffers moved, 5 other
 // (another submission, base instance, a stage or shader the memo does not take)
 uint64_t g_memo_why[6], g_cbmiss[3], g_cbpath[3];   // g_cbpath: cbuf_desc's answers from the pool's buffer, a copy across chunks, a deferred update's shadow   // g_cbmiss: constant buffer misses by cause (another buffer, another range, a static one's offset)
-static inline int ss_kind(int k) { return k == RK_CBUF || k == RK_SBUF || k == RK_UBO_PTR || k == RK_SBUF_UBO ? 1 : k == RK_SUPPORT || k == RK_C1 || k == RK_DRV ? 2 : 0; }
+static inline int ss_kind(int k) { return k == RK_CBUF || k == RK_SBUF || k == RK_UBO_PTR || k == RK_SBUF_UBO || k == RK_GMEM_MAP || k == RK_GMEM_LOG ? 1 : k == RK_SUPPORT || k == RK_C1 || k == RK_DRV ? 2 : 0; }
 static int set_memo_ok(vkshader_t *s) {
     if (!s->setmemo) { int ok = 1, ncb = 0;
         for (int i = 0; i < s->nbind; i++) { const dmsv_bind *b = &s->b[i]; ncb += b->kind == RK_CBUF;
-            ok &= b->kind != RK_TEXD && b->kind != RK_SAMPD && b->kind != RK_SBUF_UBO && b->kind != RK_UBO_PTR && b->kind != RK_TEX_UBO && b->kind != RK_IMG_UBO && b->kind != RK_TBUF_UBO && b->samp != RS_UBO && i < 256; }
+            ok &= b->kind != RK_TEXD && b->kind != RK_SAMPD && b->kind != RK_SBUF_UBO && b->kind != RK_UBO_PTR && b->kind != RK_TEX_UBO && b->kind != RK_IMG_UBO && b->kind != RK_TBUF_UBO && b->kind != RK_GMEM_MAP && b->kind != RK_GMEM_LOG && b->samp != RS_UBO && i < 256; }
         s->setmemo = ok && ncb <= MEMO_CB ? 1 : 2; }
     return s->setmemo == 1;
 }
@@ -456,6 +464,7 @@ static uint64_t cb_sig(const vkshader_t *s, const VkDescriptorBufferInfo *cbd) {
 static uint64_t rmemo_key(int st, const vkshader_t *s, uint64_t cbs) {
     uint64_t k = ((uint64_t)(uintptr_t)s + (uint64_t)st) * 0x9E3779B97F4A7C15ull ^ cbs; k ^= k >> 29;
     k ^= g_c2h[st] * 0xC2B2AE3D27D4EB4Full; k ^= k >> 31; k ^= g_sseqh[st] * 0x165667B19E3779F9ull; k ^= k >> 29; k ^= g_ssboh[st] * 0x85EBCA77C2B2AE63ull;
+    if (g_pushh[0]) { k ^= g_pushh[0] * 0x9E3779B97F4A7C15ull; k ^= k >> 31; }
     return k ^ (k >> 32);
 }
 static int rmemo_take(int st, vkshader_t *s, uint32_t *dofs, uint64_t cbs, const VkDescriptorBufferInfo *cbd) {
@@ -516,7 +525,7 @@ static VkDescriptorSet stage_set(int st, vkshader_t *s, uint32_t *dofs, VkDescri
     if (vk_readback_ranges()) for (int i = 0; i < s->nbind; i++) {
         int d = s->b[i].desc;
         int k = s->b[i].kind;
-        if (k == RK_SBUF || k == RK_SBUF_UBO || k == RK_IMG || k == RK_IMG_UBO || k == RK_IMG_TBUF) { vk_readback_unknown(); break; }
+        if (k == RK_SBUF || k == RK_SBUF_UBO || k == RK_IMG || k == RK_IMG_UBO || k == RK_IMG_TBUF || k == RK_GMEM_MAP || k == RK_GMEM_LOG) { vk_readback_unknown(); break; }
         if (d != RD_UBO && d != RD_SAMPLED && d != RD_TBUF && d != RD_IMAGE && d != RD_SAMPLER) { vk_readback_unknown(); break; }
     }
     int memo = st < 3 && !g_x_nosetmemo && !g_tracing && !g_var_now && !g_x_nosetc && !g_x_nodrvc && !g_ubolog_key && g_td_off < 0 && set_memo_ok(s), verify = 0;
@@ -559,7 +568,13 @@ static VkDescriptorSet stage_set(int st, vkshader_t *s, uint32_t *dofs, VkDescri
                 bi[nw] = *indirect_c0;   // retain the real offset before dynamic descriptors move it into dofs
             } else { VkBuffer sb; VkDeviceSize so; drv_shared(st, b->reg, &sb, &so, dynslots); bi[nw] = (VkDescriptorBufferInfo){sb, so, 0x1000}; }
             break; }
+        case RK_GMEM_MAP: vk_gmem_map_desc(&bi[nw]); break;
+        case RK_GMEM_LOG: vk_gmem_log_desc(&bi[nw]); break;
         case RK_SBUF: case RK_UBO_PTR: case RK_SBUF_UBO: {
+            if (b->kind == RK_SBUF_UBO && b->reg == DMSH_GMEM_MAP_CB_SLOT - 3) {
+                if (b->off == 0) { vk_gmem_map_desc(&bi[nw]); break; }
+                if (b->off == DMSH_GMEM_LOG_CB_OFFSET * 4) { vk_gmem_log_desc(&bi[nw]); break; }
+            }
             uint64_t a = 0, n = 0;
             if (b->kind == RK_SBUF && b->reg >= 0 && b->reg < 16) { a = S.ssbo[st][b->reg].addr; n = S.ssbo[st][b->reg].size; }
             else if (b->kind == RK_UBO_PTR && b->reg >= 0 && b->reg < 16) { a = S.ubo[st][b->reg].addr; n = S.ubo[st][b->reg].size; }

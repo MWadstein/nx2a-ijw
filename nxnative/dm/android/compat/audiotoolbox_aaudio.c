@@ -30,6 +30,7 @@ struct dm_audio_unit {
     _Atomic int failed;    // the error callback came (disconnected): the next start opens a new stream
     _Atomic int held, in_cb;   // held: stopped, the stream calls back with silence and never into the host (AudioOutputUnitStop); in_cb: data callbacks running
     uint64_t held_frames;  // silence played since the stop: past HOLD_MAX the stream stops itself
+    int no_low_latency;    // previous LOW_LATENCY (MMAP) stream never called back: fall back to PERFORMANCE_MODE_NONE (AudioFlinger mixer)
 };
 static struct dm_audio_component g_output;
 static _Atomic int32_t g_output_device;
@@ -107,6 +108,10 @@ static OSStatus start_unit(AudioUnit u) {
     // a stall) is opened again
     if (u->st && u->requested_device == atomic_load(&g_output_device) && !atomic_load(&u->failed) && AAudioStream_getState(u->st) == AAUDIO_STREAM_STATE_STARTED && (!atomic_load(&u->held) || atomic_load(&u->sample_time) != u->stop_time)) {
         atomic_store(&u->held, 0); return noErr; }
+    if (u->st && atomic_load(&u->held) && atomic_load(&u->sample_time) == u->stop_time && !u->no_low_latency) {
+        u->no_low_latency = 1;
+        __android_log_print(ANDROID_LOG_WARN, "dmhost", "AAudio low-latency stream stalled without callbacks; retrying with PERFORMANCE_MODE_NONE");
+    }
     stop_stream(u); close_stream(u);
     atomic_store(&u->failed, 0); atomic_store(&u->held, 0);
     AAudioStreamBuilder *b; aaudio_result_t r = AAudio_createStreamBuilder(&b);
@@ -117,7 +122,7 @@ static OSStatus start_unit(AudioUnit u) {
     AAudioStreamBuilder_setSampleRate(b, (int32_t)u->fmt.mSampleRate);
     AAudioStreamBuilder_setChannelCount(b, (int32_t)u->fmt.mChannelsPerFrame);
     AAudioStreamBuilder_setFormat(b, u->fmt.mFormatFlags & kAudioFormatFlagIsFloat ? AAUDIO_FORMAT_PCM_FLOAT : AAUDIO_FORMAT_PCM_I16);
-    AAudioStreamBuilder_setPerformanceMode(b, AAUDIO_PERFORMANCE_MODE_LOW_LATENCY);
+    AAudioStreamBuilder_setPerformanceMode(b, u->no_low_latency ? AAUDIO_PERFORMANCE_MODE_NONE : AAUDIO_PERFORMANCE_MODE_LOW_LATENCY);
     AAudioStreamBuilder_setSharingMode(b, AAUDIO_SHARING_MODE_SHARED);
     AAudioStreamBuilder_setUsage(b, AAUDIO_USAGE_GAME);
     AAudioStreamBuilder_setContentType(b, AAUDIO_CONTENT_TYPE_MUSIC);

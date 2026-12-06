@@ -105,6 +105,7 @@ void dm_device_share(const void *p, uint64_t size, int share);   // guest memory
 void *module_sym(module_t *m, const char *name);
 int dm_sdk_major(void);   // SDK major version from the sdk module's version string (loader.c); 0 = unknown
 int dm_sdk_ounce(void);   // 1 when an SDK module was built for the Switch 2 ("spec: Ounce", loader.c)
+int dm_sdk_nvn2_item(unsigned item, int *out);   // constant case from NVN2's nvnDeviceGetInteger switch in sdk (loader.c)
 #define DM_SDK_OLD(major) ((major) > 0 && (major) <= 10)   // SDK 10 and older: NVN API 53, the shared-font address points at the TTF itself
 int dm_main_imports(const char *prefix);   // main imports a symbol whose name starts with prefix (loader.c)
 void *guest_sym(const char *name);
@@ -119,6 +120,7 @@ void gate_obs_set(int id, void (*fn)(const uint64_t *regs));
 int gate_obs_present(int id);
 uint64_t now_ns(void);
 uint64_t guest_ns(void);              // Guest clock (hle_os.c; does not advance while frozen, guest_clock_freeze)
+uint64_t guest_ticks(void);           // System counter ticks: 31.25 MHz (ns/32) on Switch 2 (Ounce), 19.2 MHz (ns*12/625) on Switch 1
 int dm_detclock_enabled(void);
 void dm_guest_clock_advanced(void);
 void guest_clock_freeze(int on);

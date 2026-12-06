@@ -228,11 +228,30 @@ static int gs_split_inputs_safe(vkshader_t *gs, uint64_t ibuf, uint64_t in) {
         for (int v = 0; v < S.sh[0]->nbind; v++) {
             const dmsv_bind *r = S.sh[0]->b + v;
             if (r->kind == RK_SUPPORT || r->kind == RK_DRV || r->kind == RK_C1) continue;
+            if (r->kind == RK_TEX) {
+                uint64_t h = vk_tex_slot_handle(S.tex[0], S.img[0], (unsigned)r->reg);
+                int tid = (int)(h & 0xfffff);
+                if (tid) {
+                    const view_t *tv = NULL; const tex_t *tt = NULL;
+                    if (!vk_tex_by_id(tid, &tv, &tt) || !tt) return 0;
+                    uint64_t ta = (uint64_t)(uintptr_t)tt->mem, tn = tt->L.size;
+                    if (!ta || !tn || gs_ranges_overlap(wr->addr, wr->size, ta, tn)) return 0;
+                }
+                continue;
+            }
             if (r->reg < 0 || r->reg >= 16) return 0;
             p_bind_buf *rd;
             if (r->kind == RK_CBUF || r->kind == RK_UBO_PTR) rd = &S.ubo[0][r->reg];
             else if (r->kind == RK_SBUF) rd = &S.ssbo[0][r->reg];
-            else return 0; // Textures and indirect handles can conceal a buffer alias.
+            else return 0; // Other indirect handles can conceal a buffer alias.
+            if (rd->addr && !rd->size) return 0;
+            if (gs_ranges_overlap(wr->addr, wr->size, rd->addr, rd->size)) return 0;
+        }
+        for (int g = 0; g < gs->nbind; g++) {
+            const dmsv_bind *r = gs->b + g;
+            if (r->kind != RK_CBUF) continue;
+            if (r->reg < 0 || r->reg >= 16) return 0;
+            p_bind_buf *rd = &S.ubo[2][r->reg];
             if (rd->addr && !rd->size) return 0;
             if (gs_ranges_overlap(wr->addr, wr->size, rd->addr, rd->size)) return 0;
         }
@@ -243,13 +262,13 @@ static int gs_split_draw(int prim, uint64_t indirect, uint64_t ibuf, uint64_t in
     if (!S.sh[2] || !g_gs_split || !vk_quirk(VQ_GS_SPLIT)) return 0;
     if (g_gs_split_mode || indirect || g_tf_on || g_bc_slot >= 0 || !S.sh[0] || S.sh[0]->xfb || shader_wmem(S.sh[0]) || g_spv_alt) return 0;
     vkshader_t *gs = vk_shader_gs_topo(S.sh[2], topo(prim == 7 ? 4 : prim));
-    if (!gs || (S.sh[1] && (S.sh[1]->in_locs & ~gs->out_locs))) return 0;
+    if (!gs) return 0;
     return vk_shader_gs_split_ready(gs) && gs_split_inputs_safe(gs, ibuf, in);
 }
 typedef struct {
     vkshader_t *vs, *gs;
     p_bind_buf ubo0[16], ubo2[16], ssbo0[16], ssbo2[16];
-    uint64_t ssboh0, ssboh2;
+    uint64_t tex0[16], tex0_sseq[16], c2h0, sseqh0, ssboh0, ssboh2;
     uint32_t vattr[16];
     vs_st vstream[16];
     NVNbufferRange vbuf[16];
@@ -266,7 +285,7 @@ static void gs_shader_acc(vkshader_t *gs) {
     spv_gs_buf_access(gs->spv, gs->nspv, bnums, gs->gs_acc, nb);
     gs->gs_acc_ready = 1;
 }
-static int gs_stage_bindings_ok(const vkshader_t *s) {
+static int gs_stage_bindings_ok(const vkshader_t *s, int allow_tex) {
     if (!s || s->nbind > 96) return 0;
     for (int i = 0; i < s->nbind; i++) {
         const dmsv_bind *b = s->b + i;
@@ -276,7 +295,8 @@ static int gs_stage_bindings_ok(const vkshader_t *s) {
             if (b->reg < 0 || b->reg >= 16) return 0;
             continue;
         }
-        return 0; // Textures, samplers, images, texel buffers, c2, and indirect UBO handles are not snapshotted.
+        if (allow_tex && b->kind == RK_TEX && b->samp == RS_TEX && b->reg >= 0 && b->reg < 16) continue;
+        return 0; // Other textures, samplers, images, texel buffers, c2, and indirect UBO handles are not snapshotted.
     }
     return 1;
 }
@@ -309,7 +329,7 @@ static int gs_batch_can(vkshader_t *gs, uint64_t ibuf, uint64_t in) {
     if (!g_gs_split_batch || S.rast_discard || g_ph.state || g_bis_on || g_bis_trace >= 0 || g_x_tracepass >= 0 || g_x_nokeep || g_x_nskipfs) return 0;
     for (int i = 0; i < S.rt_n && i < 8; i++)
         if (S.rt_has_col[i] && (S.rt_col[i].d.flags & NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET)) return 0;
-    if (!gs_stage_bindings_ok(S.sh[0]) || !gs_stage_bindings_ok(gs) || (S.sh[2] != gs && !gs_stage_bindings_ok(S.sh[2]))) return 0;
+    if (!gs_stage_bindings_ok(S.sh[0], 1) || !gs_stage_bindings_ok(gs, 0) || (S.sh[2] != gs && !gs_stage_bindings_ok(S.sh[2], 0))) return 0;
     gs_shader_acc(gs);
     int gs_sbufs = 0;
     for (int i = 0; i < gs->nbind; i++) {
@@ -376,6 +396,16 @@ static int gs_batch_can(vkshader_t *gs, uint64_t ibuf, uint64_t in) {
     for (int i = 0; i < S.sh[0]->nbind; i++) {
         const dmsv_bind *r = S.sh[0]->b + i;
         if (r->kind == RK_SUPPORT || r->kind == RK_DRV || r->kind == RK_C1) continue;
+        if (r->kind == RK_TEX) {
+            uint64_t h = vk_tex_slot_handle(S.tex[0], S.img[0], (unsigned)r->reg);
+            int tid = (int)(h & 0xfffff);
+            if (tid) {
+                const view_t *tv = NULL; const tex_t *tt = NULL;
+                if (!vk_tex_by_id(tid, &tv, &tt) || !tt || !tt->mem || !tt->L.size) return 0;
+                if (gs_wr_overlaps(&g_gs_wr, (uint64_t)(uintptr_t)tt->mem, tt->L.size)) return 2;
+            }
+            continue;
+        }
         const p_bind_buf *rd = r->kind == RK_SBUF ? &S.ssbo[0][r->reg] : &S.ubo[0][r->reg];
         if (gs_wr_overlaps(&g_gs_wr, rd->addr, rd->size)) return 2;
     }
@@ -398,6 +428,16 @@ static int gs_fx_record_draw(gs_fx_state_t *fx, const vkshader_t *gs, uint64_t i
     for (int i = 0; i < S.sh[0]->nbind; i++) {
         const dmsv_bind *r = S.sh[0]->b + i;
         if (r->kind == RK_SUPPORT || r->kind == RK_DRV || r->kind == RK_C1) continue;
+        if (r->kind == RK_TEX) {
+            uint64_t h = vk_tex_slot_handle(S.tex[0], S.img[0], (unsigned)r->reg);
+            int tid = (int)(h & 0xfffff);
+            if (tid) {
+                const view_t *tv = NULL; const tex_t *tt = NULL;
+                if (!vk_tex_by_id(tid, &tv, &tt) || !tt || !tt->mem || !tt->L.size) return 0;
+                if (!gs_fx_record(fx, (uint64_t)(uintptr_t)tt->mem, tt->L.size, GS_ACC_RD_PLAIN)) return 0;
+            }
+            continue;
+        }
         const p_bind_buf *rd = r->kind == RK_SBUF ? &S.ssbo[0][r->reg] : &S.ubo[0][r->reg];
         if (!gs_fx_record(fx, rd->addr, rd->size, GS_ACC_RD_PLAIN)) return 0;
     }
@@ -437,6 +477,9 @@ static int gs_batch_enqueue(vkshader_t *gs, int is_idx, const p_draw *d, const p
     memcpy(e->ubo2, S.ubo[2], sizeof e->ubo2);
     memcpy(e->ssbo0, S.ssbo[0], sizeof e->ssbo0);
     memcpy(e->ssbo2, S.ssbo[2], sizeof e->ssbo2);
+    memcpy(e->tex0, S.tex[0], sizeof e->tex0);
+    memcpy(e->tex0_sseq, S.tex_sseq[0], sizeof e->tex0_sseq);
+    e->c2h0 = g_c2h[0]; e->sseqh0 = g_sseqh[0];
     e->ssboh0 = g_ssboh[0]; e->ssboh2 = g_ssboh[2];
     memcpy(e->vattr, S.vattr, sizeof e->vattr);
     memcpy(e->vstream, S.vstream, sizeof e->vstream);
@@ -457,6 +500,10 @@ static void gs_batch_flush(void) {
     memcpy(sv_ubo2, S.ubo[2], sizeof sv_ubo2);
     memcpy(sv_ssbo0, S.ssbo[0], sizeof sv_ssbo0);
     memcpy(sv_ssbo2, S.ssbo[2], sizeof sv_ssbo2);
+    uint64_t sv_tex0[16], sv_tex0_sseq[16];
+    memcpy(sv_tex0, S.tex[0], sizeof sv_tex0);
+    memcpy(sv_tex0_sseq, S.tex_sseq[0], sizeof sv_tex0_sseq);
+    uint64_t sv_c2h0 = g_c2h[0], sv_sseqh0 = g_sseqh[0];
     uint64_t sv_ssboh0 = g_ssboh[0], sv_ssboh2 = g_ssboh[2];
     uint32_t sv_vattr[16]; vs_st sv_vstream[16]; NVNbufferRange sv_vbuf[16];
     memcpy(sv_vattr, S.vattr, sizeof sv_vattr);
@@ -490,6 +537,9 @@ static void gs_batch_flush(void) {
         memcpy(S.ubo[2], e->ubo2, sizeof S.ubo[2]);
         memcpy(S.ssbo[0], e->ssbo0, sizeof S.ssbo[0]);
         memcpy(S.ssbo[2], e->ssbo2, sizeof S.ssbo[2]);
+        memcpy(S.tex[0], e->tex0, sizeof e->tex0);
+        memcpy(S.tex_sseq[0], e->tex0_sseq, sizeof e->tex0_sseq);
+        g_c2h[0] = e->c2h0; g_sseqh[0] = e->sseqh0;
         g_ssboh[0] = e->ssboh0; g_ssboh[2] = e->ssboh2;
         g_ubo_gen[0]++; g_ubo_gen[2]++; g_bind_gen[0]++; g_bind_gen[2]++;
         memcpy(S.vattr, e->vattr, sizeof S.vattr);
@@ -502,12 +552,15 @@ static void gs_batch_flush(void) {
     g_gs_split_mode = sv_mode;
     vk_end_pass();
     vk_img_barrier_all(vk_cmd());
-    { static int said; if (!said++) VKLOG("geometry-shader split effects: batched %d draws into %d attachment-less pass%s (DM_VK_GS_SPLIT_BATCH)", n, subpasses, subpasses == 1 ? "" : "es"); }
+    { static int said; if (!said++) VKLOG("geometry-shader split effects: batched %d draws into %d attachment-less pass%s (DM_VK_GS_SPLIT_BATCH=1)", n, subpasses, subpasses == 1 ? "" : "es"); }
     S.sh[0] = sv_sh[0]; S.sh[1] = sv_sh[1]; S.sh[2] = sv_sh[2];
     memcpy(S.ubo[0], sv_ubo0, sizeof S.ubo[0]);
     memcpy(S.ubo[2], sv_ubo2, sizeof S.ubo[2]);
     memcpy(S.ssbo[0], sv_ssbo0, sizeof S.ssbo[0]);
     memcpy(S.ssbo[2], sv_ssbo2, sizeof S.ssbo[2]);
+    memcpy(S.tex[0], sv_tex0, sizeof sv_tex0);
+    memcpy(S.tex_sseq[0], sv_tex0_sseq, sizeof sv_tex0_sseq);
+    g_c2h[0] = sv_c2h0; g_sseqh[0] = sv_sseqh0;
     g_ssboh[0] = sv_ssboh0; g_ssboh[2] = sv_ssboh2;
     g_ubo_gen[0]++; g_ubo_gen[2]++; g_bind_gen[0]++; g_bind_gen[2]++;
     memcpy(S.vattr, sv_vattr, sizeof S.vattr);
@@ -856,8 +909,141 @@ static int dispatch_indirect_spans(uint64_t addr, VkBuffer src[3], VkBufferCopy 
     }
     return n;
 }
+// Switch 2 NDSR tensor-core upscaler (agl_ndsr.pck): on mobile GPUs without tensor cores, the emulated HMMA compute network takes ~30-40 ms/frame.
+// Replace strictly-upscaling 1-texture -> 1-image HMMA compute dispatches with a linear vkCmdBlitImage (~0.2 ms). DM_VK_UPSCALER=game keeps the shader.
+static int ndsr_rect_ok(const uint32_t v[4], uint32_t w, uint32_t h, int32_t *ox, int32_t *oy, int32_t *rw, int32_t *rh) {
+    uint64_t tw = (uint64_t)v[2] + 1, th = (uint64_t)v[3] + 1;
+    if (v[0] > INT32_MAX || v[1] > INT32_MAX || tw > INT32_MAX || th > INT32_MAX || (uint64_t)v[0] + tw > w || (uint64_t)v[1] + th > h) return 0;
+    *ox = (int32_t)v[0]; *oy = (int32_t)v[1]; *rw = (int32_t)tw; *rh = (int32_t)th; return 1;
+}
+static int ndsr_log_once(uint64_t key) {
+    static uint64_t keys[32]; static int n;
+    for (int i = 0; i < n; i++) if (keys[i] == key) return 0;
+    if (n < 32) keys[n++] = key;
+    return 1;
+}
+static struct { VkImage img; VkDeviceMemory mem; void *sub; VkFormat fmt; uint32_t w, h; } g_ndsr_tmp;
+static VkImage ndsr_tmp_image(VkCommandBuffer cb, VkFormat fmt, uint32_t w, uint32_t h) {
+    if (g_ndsr_tmp.img && g_ndsr_tmp.fmt == fmt && g_ndsr_tmp.w >= w && g_ndsr_tmp.h >= h) return g_ndsr_tmp.img;
+    if (g_ndsr_tmp.img) {
+        if (g_ndsr_tmp.sub) vk_defer_free_image_sub(g_ndsr_tmp.img, g_ndsr_tmp.sub);
+        else vk_defer_free_image(g_ndsr_tmp.img, g_ndsr_tmp.mem);
+        memset(&g_ndsr_tmp, 0, sizeof g_ndsr_tmp);
+    }
+    VkImageCreateInfo ci = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, NULL, 0, VK_IMAGE_TYPE_2D, fmt, {w, h, 1}, 1, 1, VK_SAMPLE_COUNT_1_BIT,
+        VK_IMAGE_TILING_OPTIMAL, VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_SHARING_MODE_EXCLUSIVE, 0, NULL, VK_IMAGE_LAYOUT_UNDEFINED};
+    VkImage im; VkResult r = vkCreateImage(V.dev, &ci, NULL, &im);
+    if (r == VK_ERROR_DEVICE_LOST) VKCHK(r);
+    if (r) return VK_NULL_HANDLE;
+    VkMemoryRequirements rq; vkGetImageMemoryRequirements(V.dev, im, &rq);
+    VkDeviceSize off; void *sub = NULL;
+    VkDeviceMemory mem = vk_image_memory(&rq, vk_mem_type(rq.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT), &off, &sub);
+    if (!mem) { vkDestroyImage(V.dev, im, NULL); return VK_NULL_HANDLE; }
+    r = vkBindImageMemory(V.dev, im, mem, off);
+    if (r == VK_ERROR_DEVICE_LOST) VKCHK(r);
+    if (r) { if (sub) vk_defer_free_image_sub(im, sub); else vk_defer_free_image(im, mem); return VK_NULL_HANDLE; }
+    VkImageMemoryBarrier b = {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, NULL, 0, VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT,
+        VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL, VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, im, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
+    vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 1, &b);
+    g_ndsr_tmp.img = im; g_ndsr_tmp.mem = mem; g_ndsr_tmp.sub = sub; g_ndsr_tmp.fmt = fmt; g_ndsr_tmp.w = w; g_ndsr_tmp.h = h;
+    return im;
+}
+static int ndsr_blit_dispatch(vkshader_t *cs, const p_dispatch *d) {
+    if (!dm_sdk_ounce() || d->ind) return 0;
+    const char *e = getenv("DM_VK_UPSCALER");
+    if (e && (!strcmp(e, "game") || !strcmp(e, "0"))) return 0;
+    static int last_treg = 0, last_oreg = 1;
+    uint64_t key = 0;
+    int treg = last_treg, oreg = last_oreg;
+    if (cs) {
+        if (!cs->ndsr_upscaler) {
+            int ti = -1, oi = -1, ok = 1;
+            for (int i = 0; i < cs->nbind; i++) {
+                int k = cs->b[i].kind;
+                if (k == RK_TEX && ti < 0) ti = i;
+                else if (k == RK_IMG && oi < 0) oi = i;
+                else if (k == RK_TEX || k == RK_IMG) { ok = 0; break; }
+            }
+            if (ok && ti >= 0 && oi >= 0 && vk_shader_has_hmma(cs->key)) {
+                cs->ndsr_ti = (int16_t)ti; cs->ndsr_oi = (int16_t)oi; cs->ndsr_upscaler = 1;
+            }
+            if (!cs->ndsr_upscaler) cs->ndsr_upscaler = 2;
+        }
+        if (cs->ndsr_upscaler != 1) return 0;
+        key = cs->key;
+        treg = cs->b[cs->ndsr_ti].reg;
+        oreg = cs->b[cs->ndsr_oi].reg;
+        last_treg = treg; last_oreg = oreg;
+    } else if (S.comp_key && vk_shader_has_hmma(S.comp_key)) {
+        key = S.comp_key;
+        if ((oreg < 0 || oreg >= 32 || !S.img[5][oreg]) && S.img[5][0]) oreg = 0;
+    } else {
+        return 0;
+    }
+    uint64_t th = vk_tex_slot_handle(S.tex[5], S.img[5], (unsigned)treg);
+    uint64_t oh = oreg >= 0 && oreg < 32 ? S.img[5][oreg] : 0;
+    int tid = (int)(th & 0xfffff), oid = (int)(oh & 0xfffff);
+    const view_t *tv = NULL, *ov = NULL; const tex_t *tt = NULL, *ot = NULL;
+    if (!tid || !oid || !vk_tex_by_id(tid, &tv, &tt) || !tt) { if (ndsr_log_once(key)) VKLOG("upscaler: %016llx skip in tex tid=%d (treg=%d)", (unsigned long long)key, tid, treg); return 0; }
+    int in_nvn_fmt = tt->d.format;
+    uint32_t ilv = tv && tv->set_levels ? tv->base_level : 0, ily = tv && tv->set_layers ? tv->min_layer : 0;
+    vkimg_t *in = vk_tex(tt);
+    if (!vk_tex_by_id(oid, &ov, &ot) || !ot) { if (ndsr_log_once(key)) VKLOG("upscaler: %016llx skip out tex oid=%d (oreg=%d)", (unsigned long long)key, oid, oreg); return 0; }
+    int out_nvn_fmt = ot->d.format;
+    uint32_t olv = ov && ov->set_levels ? ov->base_level : 0, oly = ov && ov->set_layers ? ov->min_layer : 0;
+    vkimg_t *out = vk_tex(ot);
+    int in2d = in && (in->vtype == VK_IMAGE_VIEW_TYPE_2D || in->vtype == VK_IMAGE_VIEW_TYPE_2D_ARRAY);
+    int out2d = out && (out->vtype == VK_IMAGE_VIEW_TYPE_2D || out->vtype == VK_IMAGE_VIEW_TYPE_2D_ARRAY);
+    if (!in2d || !out2d || in->samples != 1 || out->samples != 1) { if (ndsr_log_once(key)) VKLOG("upscaler: %016llx skip img in=%p(vt=%d,s=%u) out=%p(vt=%d,s=%u)", (unsigned long long)key, (void *)in, in ? (int)in->vtype : -1, in ? in->samples : 0, (void *)out, out ? (int)out->vtype : -1, out ? out->samples : 0); return 0; }
+    if ((in->aspect & VK_IMAGE_ASPECT_COLOR_BIT) == 0 || (out->aspect & VK_IMAGE_ASPECT_COLOR_BIT) == 0) return 0;
+    const vkfmt_t *inf = vk_fmt(in_nvn_fmt), *outf = vk_fmt(out_nvn_fmt);
+    if (!inf || !outf || inf->is_int || outf->is_int || outf->compressed) { if (ndsr_log_once(key)) VKLOG("upscaler: %016llx skip fmt %#x->%#x", (unsigned long long)key, in_nvn_fmt, out_nvn_fmt); return 0; }
+    uint32_t v[8]; memcpy(v, S.push[1], sizeof v);
+    int32_t ix, iy, iw, ih, ox, oy, ow, oh2;
+    if (!ndsr_rect_ok(v, in->w, in->h, &ix, &iy, &iw, &ih) || !ndsr_rect_ok(v + 4, out->w, out->h, &ox, &oy, &ow, &oh2)) { if (ndsr_log_once(key)) VKLOG("upscaler: %016llx skip rect in=%ux%u out=%ux%u v=%u,%u,%u,%u / %u,%u,%u,%u", (unsigned long long)key, in->w, in->h, out->w, out->h, v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]); return 0; }
+    if (ow < iw || oh2 < ih || (ow == iw && oh2 == ih)) { if (ndsr_log_once(key)) VKLOG("upscaler: %016llx skip scale %dx%d->%dx%d", (unsigned long long)key, iw, ih, ow, oh2); return 0; }
+    VkFormatProperties fp_in, fp_out;
+    vkGetPhysicalDeviceFormatProperties(V.pd, in->fmt, &fp_in);
+    vkGetPhysicalDeviceFormatProperties(V.pd, out->fmt, &fp_out);
+    if (!(fp_in.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_SRC_BIT) || !(fp_out.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_DST_BIT)) { if (ndsr_log_once(key)) VKLOG("upscaler: %016llx skip blit feat %d->%d", (unsigned long long)key, in->fmt, out->fmt); return 0; }
+    VkFilter filt = (fp_in.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
+    if (ilv >= in->levels || ily >= in->layers || olv >= out->levels || oly >= out->layers) return 0;
+    vk_end_pass_land();
+    VkCommandBuffer cb = vk_cmd();
+    vk_tex_prepare(cb, in);
+    if (out != in) vk_tex_prepare(cb, out);
+    VkImage src_img = in->img;
+    VkImageBlit bl = {{VK_IMAGE_ASPECT_COLOR_BIT, ilv, ily, 1}, {{ix, iy, 0}, {ix + iw, iy + ih, 1}},
+                      {VK_IMAGE_ASPECT_COLOR_BIT, olv, oly, 1}, {{ox, oy, 0}, {ox + ow, oy + oh2, 1}}};
+    int same_sub = (in == out && ilv == olv && ily == oly);
+    if (same_sub) {
+        src_img = ndsr_tmp_image(cb, in->fmt, (uint32_t)iw, (uint32_t)ih);
+        if (!src_img) return 0;
+    }
+    g_vkst.dispatches++;
+    vk_img_barrier_all(cb);
+    void vk_pass_ts(int end, uint32_t w, uint32_t h, uint32_t fmt, uint32_t draws); vk_pass_ts(0, 0, 0, 0, 0);
+    if (same_sub) {
+        VkImageCopy cp = {{VK_IMAGE_ASPECT_COLOR_BIT, ilv, ily, 1}, {ix, iy, 0},
+                          {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {0, 0, 0}, {(uint32_t)iw, (uint32_t)ih, 1}};
+        vkCmdCopyImage(cb, in->img, VK_IMAGE_LAYOUT_GENERAL, src_img, VK_IMAGE_LAYOUT_GENERAL, 1, &cp);
+        vk_img_barrier_all(cb);
+        bl.srcSubresource = (VkImageSubresourceLayers){VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        bl.srcOffsets[0] = (VkOffset3D){0, 0, 0};
+        bl.srcOffsets[1] = (VkOffset3D){iw, ih, 1};
+    }
+    vkCmdBlitImage(cb, src_img, VK_IMAGE_LAYOUT_GENERAL, out->img, VK_IMAGE_LAYOUT_GENERAL, 1, &bl, filt);
+    vk_pass_ts(1, (uint32_t)d->x, (uint32_t)d->y, PT_DISPATCH, (uint32_t)d->z);
+    vk_img_barrier_all(cb);
+    out->gpu_w = 1;
+    in->last_use = out->last_use = mtl_last_fence() + 1;
+    if (ndsr_log_once(key)) VKLOG("upscaler: NDSR compute %016llx replaced with %s blit%s%s %dx%d at %d,%d (%ux%u fmt %d) -> %dx%d at %d,%d (%ux%u fmt %d)",
+          (unsigned long long)key, filt == VK_FILTER_LINEAR ? "linear" : "nearest", same_sub ? " (in-place)" : "", cs ? "" : " (unbundled)", iw, ih, ix, iy, in->w, in->h, in->fmt, ow, oh2, ox, oy, out->w, out->h, out->fmt);
+    return 1;
+}
 static void dispatch(const p_dispatch *d) {
     vkshader_t *cs = S.sh[5];
+    if (ndsr_blit_dispatch(cs, d)) return;
     if (!cs) { VKRED_ONCE(60, "dispatch with no compute shader in the bundle: skipped"); return; }
     shader_cpu_ready(cs, 5);
     VkBuffer src[3]; VkBufferCopy spans[3]; int nspans = 0;

@@ -8,11 +8,18 @@
 #include <stdlib.h>
 #include <string.h>
 
-static uint32_t gob_off(uint32_t x, uint32_t y) {
+static uint32_t gob_off(uint32_t x, uint32_t y, int switch2) {
+    if (switch2) return (x % 64 / 32) * 256 + (y % 8 / 4) * 128 + (x % 32 / 16) * 64 + (y % 4 / 2) * 32 + (y % 2) * 16 + x % 16;
     return (x % 64 / 32) * 256 + (y % 8 / 2) * 64 + (x % 32 / 16) * 32 + (y % 2) * 16 + x % 16;
 }
 
-uint64_t nvn_bl_offset(uint32_t x, uint32_t y, uint32_t z, uint32_t row_bytes, uint32_t rows, unsigned th, unsigned td) {
+typedef struct { uint16_t x[4], y[8]; } gob_segments;
+static const gob_segments g_segments[2] = {
+    {{0, 32, 256, 288}, {0, 16, 64, 80, 128, 144, 192, 208}},
+    {{0, 64, 256, 320}, {0, 16, 32, 48, 128, 144, 160, 176}},
+};
+
+uint64_t nvn_bl_offset(uint32_t x, uint32_t y, uint32_t z, uint32_t row_bytes, uint32_t rows, unsigned th, unsigned td, int switch2) {
     uint32_t bh = 1u << th, bd = 1u << td;
     uint64_t gobs_x = (row_bytes + 63) / 64, blocks_y = (rows + 8 * bh - 1) / (8 * bh);
     uint64_t block = 512ull * bh * bd;                                  // bytes in one block
@@ -20,7 +27,7 @@ uint64_t nvn_bl_offset(uint32_t x, uint32_t y, uint32_t z, uint32_t row_bytes, u
          + (y / (8 * bh)) * gobs_x * block                             // which block row
          + (x / 64) * block                                            // which block column
          + ((z % bd) * bh + (y % (8 * bh)) / 8) * 512ull               // which GOB within the block
-         + gob_off(x, y);
+         + gob_off(x, y, switch2);
 }
 
 static uint32_t mip(uint32_t s, unsigned l) { s >>= l; return s ? s : 1; }
@@ -28,7 +35,7 @@ static uint32_t mip(uint32_t s, unsigned l) { s >>= l; return s ? s : 1; }
 // Geometry of this level: width-in-blocks byte count, block row count, slice count, and where this level and layer starts in storage; returns -1 for unsupported textures
 int nvn_deswizzle_geom(const nvn_texdesc *d, unsigned level, unsigned layer,
                        uint32_t *row_bytes, uint32_t *rows, uint32_t *slices, uint64_t *base, unsigned *th, unsigned *td, uint32_t *bpb) {
-    if (d->target == 5 || d->target == 6 || d->target == 10 || (d->flags & 0x10) || d->samples > 1) return -1;   // MS / BUFFER / LINEAR
+    if (d->target == 5 || d->target == 6 || d->target == 10 || (d->flags & 0x50) || d->samples > 1) return -1;   // MS / BUFFER / LINEAR / LINEAR_RENDER_TARGET
     int bw, bh; *bpb = (uint32_t)nvn_fmt_bpb(d->format, &bw, &bh);
     if (!*bpb || level >= (d->levels ? d->levels : 1)) return -1;
     nvn_texlayout L; nvn_tex_layout(d, &L);
@@ -48,27 +55,25 @@ static int move(const nvn_texdesc *d, unsigned level, unsigned layer, uint8_t *b
     if (pitch < row_bytes) return -1;
     bl += base; uint32_t lb = nvn_tex_level_gobs(d, level) * 64;   // the row as laid out (padded in a sparse texture's tiled levels)
     if (lb < row_bytes) lb = row_bytes;
-    static int fast = -1; if (fast < 0) { const char *e = getenv("DM_MOVIE_FAST"); fast = e && !strcmp(e, "1"); }
-    for (uint32_t z = 0; z < slices; z++)
+    int s2 = nvn_gob_order(d);
+    const gob_segments *gob = &g_segments[s2 != 0];
+    uint32_t bh = 1u << th, bd = 1u << td;
+    uint64_t block = 512ull * bh * bd, gobs_x = (uint64_t)(lb + 63) >> 6, blocks_y = ((uint64_t)rows + 8 * bh - 1) >> (3 + th);
+    for (uint32_t z = 0; z < slices; z++) {
+        uint64_t zb = (uint64_t)(z >> td) * gobs_x * blocks_y * block + (uint64_t)(z & (bd - 1)) * bh * 512;
         for (uint32_t y = 0; y < rows; y++) {
+            uint64_t p = zb + (uint64_t)(y >> (3 + th)) * gobs_x * block + (uint64_t)((y & (8 * bh - 1)) >> 3) * 512 + gob->y[y & 7];
             uint8_t *row = lin + ((size_t)z * rows + y) * pitch;
-            // whole GOBs first: one address per row, the next GOB one block further on, a GOB row's four 16-byte runs at 0, 32, 256 and 288 (gob_off). Address by
-            // address, a 1080p RGBA movie frame took several ms per upload on an Odin 2's mid cores at their Standard-mode clock (MMBN Legacy Collection Vol. 1's launcher).
-            // Only under DM_MOVIE_FAST=1 (that game's profile)
-            uint32_t x = 0, whole = fast ? row_bytes & ~63u : 0;
-            if (whole) {
-                size_t blk = (size_t)512 << (th + td); uint8_t *p = bl + nvn_bl_offset(0, y, z, lb, rows, th, td), *l = row;
-                for (; x < whole; x += 64, p += blk, l += 64) {
-                    if (to_linear) { memcpy(l, p, 16); memcpy(l + 16, p + 32, 16); memcpy(l + 32, p + 256, 16); memcpy(l + 48, p + 288, 16); }
-                    else { memcpy(p, l, 16); memcpy(p + 32, l + 16, 16); memcpy(p + 256, l + 32, 16); memcpy(p + 288, l + 48, 16); }
-                }
-            }
-            for (; x < row_bytes; x += 16) {             // 16-byte segments: 16 bytes are contiguous within a GOB, and 16 divides all block widths
-                uint32_t n = row_bytes - x < 16 ? row_bytes - x : 16;
-                uint8_t *p = bl + nvn_bl_offset(x, y, z, lb, rows, th, td);
-                if (to_linear) memcpy(row + x, p, n); else memcpy(p, row + x, n);
+            uint32_t nfull = row_bytes >> 4, tail = row_bytes & 15;
+            if (to_linear) {
+                for (uint32_t j = 0; j < nfull; j++) memcpy(row + (j << 4), bl + p + (j >> 2) * block + gob->x[j & 3], 16);
+                if (tail) memcpy(row + (nfull << 4), bl + p + (nfull >> 2) * block + gob->x[nfull & 3], tail);
+            } else {
+                for (uint32_t j = 0; j < nfull; j++) memcpy(bl + p + (j >> 2) * block + gob->x[j & 3], row + (j << 4), 16);
+                if (tail) memcpy(bl + p + (nfull >> 2) * block + gob->x[nfull & 3], row + (nfull << 4), tail);
             }
         }
+    }
     return 0;
 }
 

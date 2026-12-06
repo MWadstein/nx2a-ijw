@@ -11,10 +11,10 @@
 #include <stdio.h>
 #include "gfx_vk_gs_batch.h"
 
-enum { GS_BUFFER = 1, GS_OUTPUT = 2 };
+enum { GS_BUFFER = 1, GS_OUTPUT = 2, GS_PARAM = 4 };
 typedef struct {
     uint32_t parent, type, pointee, sc, flags, first, last, next;
-    uint8_t pointer, block, taint, memory, returns;
+    uint8_t pointer, block, taint, memory, returns, is_void, pure_buf_fn;
 } gsid;
 
 static uint32_t gs_root(gsid *t, uint32_t v) {
@@ -120,11 +120,13 @@ uint32_t *spv_gs_split(const uint32_t *w, uint32_t nw, int mode, uint32_t *onw, 
     bound = w[3]; if (!bound || bound > 1048576) goto fail;
     t = calloc(bound, sizeof *t); if (!t) { reason = "out of memory"; goto fail; }
     for (uint32_t v = 0; v < bound; v++) t[v].parent = v;
+    uint32_t void_ty = 0;
     for (uint32_t i = 5; i < nw;) {
         uint32_t n = w[i] >> 16, op = w[i] & 65535; const uint32_t *x = w + i;
         if (!n || n > nw - i) goto fail;
         // Unknown extension instructions may hide a memory effect or a data flow.
         if (op > 366 || op == 259 || op == 318 || op == 319) { reason = "unsupported memory or extension instruction"; goto fail; }
+        if (op == 19 && n == 2 && x[1] < bound) void_ty = x[1];
         if (gs_result(op)) {
             if (n < 3 || x[1] >= bound || x[2] >= bound) goto fail;
             t[x[2]].type = x[1];
@@ -137,9 +139,10 @@ uint32_t *spv_gs_split(const uint32_t *w, uint32_t nw, int mode, uint32_t *onw, 
         }
         if (op == 71 && n == 3 && x[2] == 3) { if (x[1] >= bound) goto fail; t[x[1]].block = 1; } // BufferBlock
         if (op == 32) { if (n != 4 || x[1] >= bound || x[3] >= bound) goto fail; t[x[1]].pointer = 1; t[x[1]].sc = x[2]; t[x[1]].pointee = x[3]; }
-        if (op == 54) { if (n != 5) goto fail; fn = x[2]; if (!firstfn) firstfn = i; }
+        if (op == 54) { if (n != 5) goto fail; fn = x[2]; if (!firstfn) firstfn = i; if (void_ty && x[1] == void_ty) t[fn].is_void = 1; }
         if (op == 55) {
             if (n != 3 || !fn) goto fail;
+            t[x[2]].flags |= GS_PARAM;
             if (t[fn].last) t[t[fn].last].next = x[2]; else t[fn].first = x[2];
             t[fn].last = x[2];
         }
@@ -181,6 +184,21 @@ uint32_t *spv_gs_split(const uint32_t *w, uint32_t nw, int mode, uint32_t *onw, 
         }
         i += n;
     }
+    // Identify pure buffer-write void helpers (e.g. 16-bit CAS index writers): they
+    // mutate only GS_BUFFER, never emit primitives, never store to GS_OUTPUT or caller
+    // pointer parameters, and make no calls. Their internal retry loops do not affect
+    // rasterization and are dropped completely in mode 2.
+    fn = 0;
+    for (uint32_t i = firstfn; i < nw;) {
+        uint32_t n = w[i] >> 16, op = w[i] & 65535; const uint32_t *x = w + i;
+        if (op == 54) { fn = x[2]; if (fn != entry && t[fn].is_void) t[fn].pure_buf_fn = 1; }
+        else if (op == 56) fn = 0;
+        else if (fn && t[fn].pure_buf_fn) {
+            if (op == 218 || op == 219 || op == 57) t[fn].pure_buf_fn = 0;
+            else if (op == 62 && (t[gs_root(t, x[1])].flags & (GS_OUTPUT | GS_PARAM))) t[fn].pure_buf_fn = 0;
+        }
+        i += n;
+    }
     // Mark data read from mutable buffers and results of atomics, propagating
     // through local memory, SSA values, helper arguments and helper returns.
     int changed;
@@ -219,9 +237,12 @@ uint32_t *spv_gs_split(const uint32_t *w, uint32_t nw, int mode, uint32_t *onw, 
         }
     } while (changed);
     for (uint32_t v = 0; v < bound; v++) if (t[v].parent == v && (t[v].flags & GS_OUTPUT) && t[v].memory) { reason = "mutable memory drives raster outputs"; goto fail; }
+    fn = 0;
     for (uint32_t i = 5; i < nw;) {
         uint32_t n = w[i] >> 16, op = w[i] & 65535; const uint32_t *x = w + i;
-        if ((op == 250 || op == 251) && (n < 3 || gs_tainted(t, bound, x[1]))) { reason = "mutable memory drives control flow"; goto fail; }
+        if (op == 54) fn = x[2];
+        if (op == 56) fn = 0;
+        if ((op == 250 || op == 251) && !(fn && t[fn].pure_buf_fn) && (n < 3 || gs_tainted(t, bound, x[1]))) { reason = "mutable memory drives control flow"; goto fail; }
         if (op == 62 && (t[gs_root(t, x[1])].flags & GS_BUFFER)) writes++;
         if (op >= 228 && op <= 242) writes++;
         i += n;
@@ -238,13 +259,19 @@ uint32_t *spv_gs_split(const uint32_t *w, uint32_t nw, int mode, uint32_t *onw, 
     }
     out = malloc(((size_t)nw * 3 + (size_t)nzero * 3 + 16) * sizeof *out);
     if (!out) { reason = "out of memory"; goto fail; }
-    memcpy(out, w, 20); out[3] = next; uint32_t no = 5; fn = 0;
+    memcpy(out, w, 20); out[3] = next; uint32_t no = 5; fn = 0; int skip_pure_body = 0;
     for (uint32_t i = 5; i < nw;) {
         uint32_t n = w[i] >> 16, op = w[i] & 65535; const uint32_t *x = w + i;
         if (i == firstfn && mode == 2) for (uint32_t ty = 0; ty < bound; ty++) if (zero[ty]) { out[no++] = 3u << 16 | 46; out[no++] = ty; out[no++] = zero[ty]; }
-        if (op == 54) fn = x[2];
-        if (op == 56) fn = 0;
+        if (op == 54) { fn = x[2]; skip_pure_body = 0; }
+        if (op == 56) { fn = 0; skip_pure_body = 0; }
+        if (mode == 2 && fn && t[fn].pure_buf_fn) {
+            if (op == 54 || op == 55) { memcpy(out + no, x, (size_t)n * 4); no += n; }
+            else if (op == 248 && !skip_pure_body) { memcpy(out + no, x, (size_t)n * 4); no += n; out[no++] = 1u << 16 | 253; skip_pure_body = 1; }
+            i += n; continue;
+        }
         if (mode == 1 && (op == 218 || op == 219)) { i += n; continue; }
+        if (mode == 2 && op == 57 && t[x[3]].pure_buf_fn) { i += n; continue; }
         if (mode == 2 && ((op == 62 && (t[gs_root(t, x[1])].flags & GS_BUFFER)) || op == 228)) { i += n; continue; }
         if (mode == 2 && op >= 229 && op <= 242) {
             out[no++] = 4u << 16 | 83; out[no++] = x[1]; out[no++] = x[2]; out[no++] = zero[x[1]];

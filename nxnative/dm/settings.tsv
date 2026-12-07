@@ -25,6 +25,7 @@ DM_DBG	str		debug	?	main.c
 DM_DBG_AU_FRAMES	int		debug	?	hle_audio.c	diagnostic: on the Mac, make the sound card callback ask N frames each time (1024 = the iOS default, reproduces the crackling)
 DM_DETCLOCK	str		debug	?	hle_nvn.c hle_os.c	
 DM_DETCLOCK_PACE	bool		debug	?	hle_nvn.c	
+DM_DISPLAY_RES	str		debug	start	hle_vi.c	Override the display resolution reported by vi
 DM_DYN_FPS	int		profile	live	hle_nvn.c	the frame rate DM_DYN_SCALE's budget is a share of, 30 or 60, when the frame step is off; unset = the rate the game's present interval gives. For a game that paces itself at 30 fps with interval 1 (the budget otherwise reads 60 fps)
 DM_DYN_SCALE	str		profile	live	hle_nvn.c	the host's dynamic resolution: a level for a profile's env row, `low` (lowest scale 0.85 against 90% of the frame time), `medium` (0.70, 85%) or `high` (0.50, 80%), or a number, the lowest scale (0.5 to 0.95, 85% budget); 0 or unset = off. In a game with a render-scale stub: every 30 frames held at the cap, GPU p90 over the budget lowers the scale 0.05, under 70% of it raises it (Tears of the Kingdom's pond: 1.0 -> 0.6 saved only 2.6 ms of GPU p90). In a game without one (no state page) it steers the engine's own dynamic resolution: the GPU clock the game reads (nvnDeviceGetTimestampInNanoseconds, GetCurrentTimestampInNanoseconds) runs k times as fast, k between 1 and 1 / (lowest scale)², raised 15% while GPU p90 is over the budget and lowered under 70% of it, the budget taken at 30 fps under a 30 fps ceiling (hle_nvn.c engine_dyn_tick). Only for engines whose resolution controller reads NVN counter timestamps (Pokémon Scarlet / Violet); a game that paces frames on them would be thrown off
 DM_ENV_FILE_KEYS	str		app,ios	start	main.m	the iOS launcher: the keys an env file set (Launcher.swift keeps them)
@@ -45,6 +46,7 @@ DM_FULLSCREEN	str		debug,ios	?	front_mac.m	start in fullscreen
 DM_GAME_ARGS_ADD	str		debug	start	main.c	more arguments after the profile's `game_args`, split at spaces: an engine's own options tried without a new port. A shipping Unreal build ignores `-dpcvars=` and `-ini:` (Final Fantasy Resonance: `r.ScreenPercentage=25` changed nothing)
 DM_GAME_ENV	str		debug	?	hle_os.c	
 DM_GAME_ID	str		app	start	front_player.c	the game's title ID, given by the app (the save's subfolder and the profile checks)
+DM_GFX_SCALE	float		debug	start	hle_oe.c	Override the graphics scale factor in hle_oe
 DM_GLSLC_CAPTURE	str		debug	?	hle_glslc.c	
 DM_GL_ACTIVE	str		debug	?	gfx_vk_shader.c	
 DM_GL_CAPTURE	str		debug,ios	?	hle_gl.m	
@@ -117,7 +119,7 @@ DM_NVN_DISPATCH_OWN	str		debug,ios	?	nvn_mtl.m
 DM_NVN_ENC_LABEL	bool		debug,ios	?	nvn_mtl.m	
 DM_NVN_ENC_THREAD	bool		debug	?	nvn_rec.h	
 DM_NVN_FB_SNAP	str		debug,ios	?	nvn_mtl.m	
-DM_NVN_FLUSH_FILL	int		debug,ios	?	nvn_mtl.m	
+DM_NVN_FLUSH_FILL	int		debug	?	gfx_vk_tex.c nvn_mtl.m	
 DM_NVN_FRAMES	int		debug	?	hle_nvn.c	
 DM_NVN_FUSE_CHECK	str		debug,ios	?	nvn_mtl.m	
 DM_NVN_GPUPROF	str		debug,ios	?	nvn_mtl.m	
@@ -176,6 +178,10 @@ DM_NVN_VCONV_CPU	str		debug,ios	?	nvn_mtl.m
 DM_NVN_VCONV_RANGE	bool		debug,ios	?	nvn_mtl.m	
 DM_NVN_VIEWPORT_CALLER	str		debug	live	hle_nvn.c	WxH: the same call chain for nvnCommandBufferSetViewports at that width and height, to find which pass draws at a (dynamically scaled) size; re-read every 4096 calls
 DM_NVN_VLOG	str		debug	?	hle_nvn.c	
+DM_NVN_WAIT_EVENT	bool		debug	live	hle_nvn.c	Diagnostic toggle for NVN event waits
+DM_NVN_WAIT_INFL	bool		debug	live	hle_nvn.c	Diagnostic toggle for in-flight NVN waits
+DM_NVN_WAIT_LIVE	bool		debug	live	hle_nvn.c	Diagnostic toggle for live NVN waits
+DM_NVN_WAIT_SPLIT	bool		debug	live	hle_nvn.c	Diagnostic toggle for split NVN waits
 DM_NVN_XV	str		debug,ios	?	nvn_mtl.m	
 DM_NVN_ZBLOCK	str		debug,ios	?	nvn_mtl.m	DM_NVN_ZBLOCK=<folder>: also the raw storage of the first such texture of each format and size (up to 16), zb_<serial>.bin (unmapped pages as 0)
 DM_NVN_ZSKIP	str		debug,ios	?	nvn_mtl.m	
@@ -237,6 +243,8 @@ DM_SLOWFRAME	str		debug	start	hle_nvn.c	one `[slowframe]` line per dropped frame
 DM_SPIN	bool		debug	?	hle_thread.c	
 DM_SPIN_POLL	str		debug	?	hle_thread.c	
 DM_STEADY_REALTIME	bool	0	profile	?	hle_time.c	1 = the steady clock follows real time also when the host fixes the time
+DM_STICK_DEADZONE_L	float		app	live	stick_deadzone.h	Left analog stick deadzone fraction
+DM_STICK_DEADZONE_R	float		app	live	stick_deadzone.h	Right analog stick deadzone fraction
 DM_SVC	str		debug	?	main.c	
 DM_SVC_SPIN	bool		debug	live	hle_thread.c	the SVC layer's lock G and guest waits sleep at once, as before (default: taking G spins a few microseconds before sleeping, and a guest thread that waits on a lock, condition variable, address or synchronization object spins on its wake flag first, `DM_SVC_SPIN_US`, before it parks; a thread whose 
 DM_SVC_SPIN_US	bool		debug	live	hle_thread.c	how long a guest wait spins before it parks (30)
@@ -265,6 +273,9 @@ DM_TOUCH_STATES	int		profile	start	hle_hid.c	GetTouchScreenStates hands back thi
 DM_UDC_SELFTEST	str		debug,ios	?	nvn_mtl.m	
 DM_VK_ASYNC_PIPE	bool	1	profile	live	gfx_vk_exec.c	0 = new pipelines are built on the replay thread, not in the background
 DM_VK_BC_DRAW	int	0	profile	start	gfx_vk_tex.c	BC texture stand-in mode for drivers without BC: 0 = off
+DM_VK_BDA_MAX_MB	int		debug	live	gfx_vk_core.c	Cap total Vulkan buffer device address (BDA) pool memory in MB
+DM_VK_BDA_POOL_MAX_MB	int		debug	start	hle_nvn.c	Cap single NVN BDA pool size in MB
+DM_VK_BDA_TOUCH	bool		debug	live	hle_nvn.c	Enable lazy BDA pool page-touch hooks
 DM_VK_BIND_DUMP	str		debug	start	gfx_vk_exec.c	writes the storage of the texture that binding of that pixel shader really resolved to (at most 8 files) to `$DM_ROOT/bind_<fs>_b<binding>_<w>x<h>_f<format>_s<serial>.bin` (the current folder when `DM_ROOT` is unset); slots alone are polluted by stale entries of earlier draws
 DM_VK_BLEND_COPY	bool	1	debug	live	gfx_vk_exec.c	0 = keep ONE, ZERO + ADD blending enabled instead of drawing unblended (default 1 avoids Adreno ZERO * NaN = NaN surviving overwrites and shares unblended pipelines)
 DM_VK_C2_FAST	bool	1	debug	live	gfx_vk_exec.c	c2 driver segments found by the hash of their slots instead of built and hashed for every draw whose bindings changed (drv_shared; docs/ARCHITECTURE.md, Descriptor cache hashing); 0 = built every time (A/B)
@@ -308,6 +319,7 @@ DM_VK_MT_REPLAY	bool	0	profile	start	gfx_vk_dq.c	two-stage replay: the vkCmd* ca
 DM_VK_NAN_LERP	bool	1	debug	start	gfx_vk_shader.c	0 = disable NaN recovery on fma(t, b - a, a) lerps in fragment shaders (default 1 prevents temporal auto-exposure feedback from latching NaN)
 DM_VK_NAN_MINMAX	str		debug	?	gfx_vk_shader.c	
 DM_VK_NOCULL	str		debug	start	gfx_vk_exec.c	no face culling (test for winding bugs)
+DM_VK_NOMESH	bool	0	debug	start	gfx_vk_core.c	Disable VK_EXT_mesh_shader even when the driver supports it
 DM_VK_NOPCACHE	str		debug	start	gfx_vk_pipeline_cache.inc	start with an empty Vulkan pipeline cache (the saved one is ignored; app-owned files cannot be deleted over adb)
 DM_VK_NOPREWARM	str		debug	start	gfx_vk_exec.c	no pipeline prewarm, and no compute pipelines made ahead at the first submission
 DM_VK_NO_ZEROCOPY	str		debug	?	gfx_vk_core.c	DM_VK_NO_ZEROCOPY (set at all): every pool copied
@@ -339,6 +351,7 @@ DM_VK_POOL_REUSE	bool		debug	start	gfx_vk_core.c	a finalized pool's hardware buf
 DM_VK_POOL_SLABS	bool		debug	start	gfx_vk_core.c	every memory pool gets a hardware buffer of its own, as before (default: pools up to 256 KB take a slot of a slab, a hardware buffer of 2-8 MB allocated and imported once, mapped at the pool's address at the slot's offset; a 48 KB pool of its own cost ~170 µs to allocate and ~180 µs to import on an 
 DM_VK_POOL_SLOTS	hex		debug	live	gfx_vk_exec.c	`gfx_vk_core.c` `vk_pool_of` looks only in the last four pools the thread found, without its 512 slots by address page, as before them, for A/B runs against `replay per frame` (Breath of the Wild keeps over 4,096 pools live: the lookups were 13% of the replay thread with the last four alone, 4% with
 DM_VK_PRETRANSFORM	int		debug	?	gfx_vk_present.c	
+DM_VK_PREWARM_SYNC	bool	1	debug	start	gfx_vk_exec_pipelines.inc	0 = run pipeline prewarm asynchronously instead of blocking before frame 0
 DM_VK_PROF	bool		debug	live	gfx_vk_exec.c	sampling profiler of the replay thread (1 ms of its CPU time): every 20 s the most frequent places, as offsets in `libdmhost.so` (`=1` charges libc and driver time to our first caller, shown `via:`; `=2` shows the place itself). Resolve with `llvm-symbolizer --obj=<build>/android/host-debug/libdmhos
 DM_VK_PROF_OUT	str		debug	start	gfx_vk_exec.c	sample that thread of the process instead of the replay thread, and append the raw samples (leaf pc, lr, six frame-chain returns) to the file. **Host threads only: sampling Xenoblade Chronicles 3's render thread crashed the game in its own code** (use `DM_NVN_ASYNC=1` to profile the replay on a host
 DM_VK_PROF_SLOW	bool		debug	live	gfx_vk_exec.c	a submission whose replay took over 40 ms logs `slow replay`: pipelines built on the replay thread, textures, pools sync, shader modules, binds, descriptor sets, cuts, compute pipelines; plus `pipeline built here: attachment …` for each pipeline a young target kept off the background threads (first 
@@ -363,7 +376,7 @@ DM_VK_SLOT0_FILL	bool		debug	?	gfx_vk_exec.c
 DM_VK_SPV_ALT	bool		debug	?	gfx_vk_exec.c	pipelines made while `ALT` is on use `<dir>/<key>.spv` in place of the bundle's code where the file exists (same bindings), so two compilations of a shader compare in one run (e.g. the translator's GLSL through `glslc`, or a patched module)
 DM_VK_SPV_DIR	str		debug	?	gfx_vk_shader.c	pipelines made while `ALT` is on use `<dir>/<key>.spv` in place of the bundle's code where the file exists (same bindings), so two compilations of a shader compare in one run (e.g. the translator's GLSL through `glslc`, or a patched module)
 DM_VK_SUBGROUP_ONE_LANE	bool		debug	start	gfx_vk_shader.c	no shader module is rewritten as subgroups of one invocation (`gfx_vk_subgroup.c`): modules whose stage lacks subgroup operations keep them, as before the rewrite, which Vulkan leaves undefined (VUID-RuntimeSpirv-None-06343). For A/B tests on a driver where a rewritten shader draws wrong. Qualcomm's
-DM_VK_SUBGROUP_PIN	int		debug	start	gfx_vk_core.c	game pipelines' fragment and compute stages run at that subgroup size (`VkPipelineShaderStageRequiredSubgroupSizeCreateInfo`), where the device's `requiredSubgroupSizeStages` allows it; a compute workgroup larger than `maxComputeWorkgroupSubgroups` such subgroups keeps the driver's size. Off by defa
+DM_VK_SUBGROUP_PIN	int		profile	start	gfx_vk_core.c	game pipelines' fragment and compute stages run at that subgroup size (`VkPipelineShaderStageRequiredSubgroupSizeCreateInfo`), where the device's `requiredSubgroupSizeStages` allows it; a compute workgroup larger than `maxComputeWorkgroupSubgroups` such subgroups keeps the driver's size. Off by defa
 DM_VK_SUBMIT_SPLIT	bool		debug	live	gfx_vk_core.c	don't submit the pieces early
 DM_VK_SYNC_PIPE_MS	int		profile	live	gfx_vk_exec.c	once the pipelines built on the replay thread in one present took this many ms, a young target's draws (built there so a target drawn once keeps them) go to the background threads too; unset = no cap. A target drawn only in that present keeps its missing draws
 DM_VK_SYNC_PIPE_SPAN_MS	int		profile	live	gfx_vk_exec.c	with DM_VK_SYNC_PIPE_MS: its budget covers the replay thread's builds of the last this many ms instead of one present, so presents in a row cannot each keep a slow build; unset = per present
@@ -381,6 +394,7 @@ DM_VK_UBO_COMPONENT	bool	0	profile	start	gfx_vk_shader.c	1 = fragment shaders' u
 DM_VK_UBO_LOG	hex		debug	live	gfx_vk_exec.c	log the next n uniform buffers that shader reads (every word up to 512 bytes, a hash; for register 0 of a vertex shader also its vertex stream 0; for an indexed draw, the index data's hash and range, every word of the first vertex the draw reads, and once per index data every index and vertex). Use 
 DM_VK_UBO_LOG_FROM	int		debug	live	gfx_vk_exec.c	with `DM_VK_UBO_LOG`: the 512 bytes logged start at that offset (a multiple of 16), for fields deeper in a buffer (Unreal's 4 KB view buffer). A memdump of a logged address comes too late: ring buffers are reused within the 2 s a ctl line takes
 DM_VK_UBWC	int	3	profile	start	gfx_vk_tex.c	framebuffer compression mode bits (Adreno UBWC)
+DM_VK_UPSCALER	str		debug	live	gfx_vk_exec_xfb.inc	Switch 2 NDSR/HMMA upscaler bypass mode
 DM_VK_VALIDATE	str		debug	start	gfx_vk_core.c	Khronos validation layer; its messages go to the log. The APK must carry it (`mkapk.py --extra-so <libVkLayer_khronos_validation.so>`; built copy in `tools/vvl`)
 DM_VK_VATTR_LOG	hex		debug	start	gfx_vk_exec.c	once, the vertex inputs that shader's first draw really has: location, NVN format, stream, offset, stride, divisor, buffer address
 DM_VK_VBOUND	hex		debug	live	gfx_vk_exec.c	a direct draw whose last vertex reads past its vertex stream's bound size reads on into the pool, as before (default: the stream is bound as a copy padded with zeros, as Maxwell reads zeros there; Super Mario Odyssey's agl full-screen passes draw 9 vertices from a 36-byte stream)
@@ -410,6 +424,7 @@ DM_VK_X_NOSHC	bool		debug	?	gfx_vk_exec.c
 DM_VK_X_NOTARGET	bool		debug	start	gfx_vk_exec.c	skip draws with no colour or depth target set, as before (A/B); default 1 runs them in an attachment-less pass the size of viewport 0
 DM_VK_X_RDKEEP	hex		debug	live	gfx_vk_exec.c	runs of rasterizer-discard draws (vertex shaders that write memory) stay in the pass of the draws around them instead of a pass of their own: Xenoblade Chronicles 3 then draws thin black slivers over cliffs and grass in a few percent of frames
 DM_VK_X_SETVERIFY	bool		debug	live	gfx_vk_exec.c	1 = one memo hit in 64 is collected anyway and compared, and c2 segments found by hash are built again and compared: a [RED] line on any difference (docs/ARCHITECTURE.md, Descriptor cache hashing)
+DM_VK_X_SKIPCS	hex		debug	live	gfx_vk_exec_state.inc	Diagnostic only: skip compute dispatches matching the given shader key
 DM_VK_X_SKIPFS	hex		debug	live	gfx_vk_exec.c	Skip draws with one of up to 16 fragment shader keys for pass/shader bisection. Diagnostic only: this deliberately removes rendering. `=0` clears the list.
 DM_VK_X_SKIPVS	hex		debug	live	gfx_vk_exec.c	leave out the draws whose vertex shader key (hex, as the traces print it; up to 8) is listed: bisect which shaders an artifact needs, a group at a time (it found XC3's slivers from 40 candidates in 4 rounds)
 DM_VK_ZC_CHUNK_MB	int		profile	start	gfx_vk_core.c	the chunk size in MB that a memory pool over it is cut into (unset: 256 MB, or the largest of 128 / 64 / 32 MB that this gralloc takes when it refuses 256 MB, as an OPPO Pad's does for exactly 256)

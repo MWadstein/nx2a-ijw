@@ -36,9 +36,14 @@ def harness():
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-static struct { VkDevice dev; VkPhysicalDeviceProperties props; } V;
+#define DMSH_C0_SSBO_TS 0x670
+#define DMSH_C0_SSBO_MS 0x770
+#define DMSH_C0_DISPATCH_NVN2 4
+#define DMSH_PUSH_BANK 24
+static int dm_sdk_ounce(void) { return 0; }
+static struct { VkDevice dev; VkPhysicalDeviceProperties props; int has_bda; } V;
 typedef struct { int stage, index; uint64_t addr, size; } p_bind_buf;
-static struct { p_bind_buf ssbo[6][16], ubo[6][16]; uint64_t tex[6][256], img[6][8], samp[6][128]; } S;
+static struct { p_bind_buf ssbo[8][16], ubo[8][16]; uint64_t tex[8][256], img[8][8], samp[8][128]; uint8_t push[2][0x800]; } S;
 static uint32_t g_dispatch[3], g_draw_binst;
 static uint64_t g_set_epoch = 1;
 static int g_x_nodrvc;
@@ -231,7 +236,7 @@ static void growth(void) {
 static void live_range(void) {
     for (int bank=0;bank<=2;bank+=2) {
         clean(); ref first = get(5,bank,0); VkDeviceSize n=used();
-        expected_compare=bank ? 0x968 : 0x648;
+        expected_compare=bank ? 0x968 : 0x870;
         assert(same(first,get(5,bank,0)) && used()==n && comparisons==1);
     }
 }

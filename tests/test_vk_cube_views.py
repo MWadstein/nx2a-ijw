@@ -61,6 +61,7 @@ static VkImageView dummy;
 static int dummy_dim, dummy_arr, dummy_ms, dummy_storage, dummy_int;
 static const vkfmt_t format = {.vk=VK_FORMAT_R8G8B8A8_UNORM, .kind=1, .bpb=4};
 static const vkfmt_t *vk_fmt(int f) { (void)f; return &format; }
+static int dm_sdk_ounce(void) { return 0; }
 static vkimg_t *vk_tex(const tex_t *t) { (void)t; return &image; }
 static void alias_check(vkimg_t *im) { (void)im; }
 // gfx_vk.h declares this; vk_tex_view calls it before its definition

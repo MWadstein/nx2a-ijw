@@ -32,6 +32,8 @@ typedef unsigned NVNdeviceInfo;
 #define OLOG(...) ((void)0)
 static int sdk, compiler_major, compiler_minor;
 static int dm_sdk_major(void) { return sdk; }
+static int dm_sdk_ounce(void) { return 0; }
+static int dm_sdk_nvn2_item(unsigned w, int *out) { (void)w; (void)out; return 0; }
 static int dm_glslc_gpu_code(int *major, int *minor) {
     *major = compiler_major; *minor = compiler_minor;
     return compiler_major > 0;
@@ -61,7 +63,7 @@ int main(int argc, char **argv) {
         with tempfile.TemporaryDirectory(prefix='nx2a-nvn-code-') as tmp:
             c, exe = Path(tmp) / 'query.c', Path(tmp) / 'query'
             c.write_text(harness, encoding='utf-8')
-            subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror', '-I', str(ROOT), str(c), '-o', str(exe)], check=True)
+            subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror', '-Wno-unused-variable', '-I', str(ROOT), str(c), '-o', str(exe)], check=True)
             for sdk in (6, 7, 8, 10, 11, 13, 20, 0):
                 with self.subTest(sdk=sdk):
                     subprocess.run([str(exe), str(sdk)], check=True, timeout=10, env={k: v for k, v in os.environ.items() if k != 'DM_NVN_API'})

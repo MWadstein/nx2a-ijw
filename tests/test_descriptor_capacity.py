@@ -98,6 +98,7 @@ static VkBufferView vk_dummy_tbuf(int storage) { (void)storage; return VK_NULL_H
 static VkBufferView vk_tbuf_view(const tex_t *t, int storage) { (void)t; (void)storage; return VK_NULL_HANDLE; }
 static void collect(dmsv_bind *bindings, int nbind, uint32_t want_count, VkDescriptorType want_type) {
 ''' + declarations + r'''
+    VkDescriptorImageInfo ii[384]; VkBufferView bv[128]; uint32_t g_ss_ii_cap = 384, g_ss_bv_cap = 128; (void)g_ss_bv_cap;
     (void)bi; (void)bv;
     memset(ii, 0xa5, sizeof ii); images = ii; image_capacity = sizeof ii / sizeof *ii; view_mode = 0;
     int st = 0, dynslots = 0;
@@ -139,6 +140,7 @@ static void run(int kind, int desc, unsigned count, unsigned before, int refuse,
 }
 static void collect_tbuf(dmsv_bind *bindings, int nbind, uint32_t want_count, VkDescriptorType want_type) {
 ''' + declarations + r'''
+    VkDescriptorImageInfo ii[384]; VkBufferView bv[128]; uint32_t g_ss_ii_cap = 384, g_ss_bv_cap = 128; (void)ii; (void)g_ss_ii_cap;
     (void)bi;
     memset(bv, 0xa5, sizeof bv); views = bv; view_capacity = sizeof bv / sizeof *bv; view_mode = 1;
     int st = 0, dynslots = 0;

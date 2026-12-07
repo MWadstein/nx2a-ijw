@@ -185,7 +185,7 @@ int main(int argc,char **argv) {
 
     def test_prewarm_records_keyed_on_game_build_and_shader_bundle(self):
         src = (DM / 'android/gfx_vk_exec_pipelines.inc').read_text(encoding='utf-8')
-        self.assertIn('#define PIPE_MAGIC 0x34455050u', src)
+        self.assertIn('#define PIPE_MAGIC 0x35455050u', src)
         self.assertIn('vk_cache_identity((uint8_t *)&hdr[2])', src)
 
 

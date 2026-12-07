@@ -29,6 +29,8 @@ static int g_img_mu, marked;
 #define pthread_mutex_lock(p) ((void)(p))
 #define pthread_mutex_unlock(p) ((void)(p))
 static void mtl_tex_cpu_written(const tex_t *t) { (void)t; marked++; }
+static int nvn_flushed(const void *p, uint64_t n) { (void)p; (void)n; return 0; }
+#define DM_GAME_TEX_DIRTY_UPLOAD 0
 #define VKLOG(...) ((void)0)
 static const char *fixture_getenv(const char *name) {
     if (!strcmp(name, "DM_NVN_CPU_TEX2D_FIRST_USE")) return TEX2D_ON ? "1" : NULL;
@@ -74,7 +76,7 @@ int main(void) {
  alias.off=16; alias.gpu_w=0; assert(cpu_content_tex(&t,&rgba)==1); g_by_key.vals[0]=0;
  rgba.depth=1; assert(cpu_content_tex(&t,&rgba)==0); rgba.depth=0;
  t.d.flags=NVN_TEXTURE_FLAGS_IMAGE; assert(cpu_content_tex(&t,&rgba)==0); t.d.flags=0;
- pool.flags=NVN_MEMORY_POOL_FLAGS_CPU_NO_ACCESS; assert(cpu_content_tex(&t,&rgba)==0); pool.flags=0;
+ pool.flags=NVN_MEMORY_POOL_FLAGS_CPU_NO_ACCESS; assert(cpu_content_tex(&t,&rgba)==TEX_CONTENT_INITIAL); pool.flags=0;
  memset(pixels,0,sizeof pixels); assert(cpu_content_tex(&t,&rgba)==0);
  pixels[63]=255; assert(cpu_content_tex(&t,&bc)==1);
  assert(cpu_content_tex(&t,&dec_bc)==1);   /* the same for a CPU-decoded BC format, with the 2D switch on */

@@ -37,6 +37,7 @@ void mtl_tex_release(tex_t *t) {(void)t;releases++;}
 void mtl_tex_init(const tex_t *t) {(void)t;}
 void mtl_tex_cpu_written(const tex_t *t) {(void)t;marks++;}
 uint64_t nvn_new_serial(void) {static uint64_t serial;return ++serial;}
+static int dm_sdk_ounce(void) { return 0; }
 '''+init+r'''
 int main(void) {
     uint8_t memory[4096]={0}, packaged[4096];memset(packaged,0x83,sizeof packaged);

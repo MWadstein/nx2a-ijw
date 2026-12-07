@@ -302,7 +302,7 @@ class ProductValidation(unittest.TestCase):
     def test_module_header_framing_and_stage_rejected(self):
         import shader_products
         good = module('cs')
-        cases = [good[:-1], b'NOPE'+good[4:], good[:4]+struct.pack('<I', 0x10400)+good[8:],
+        cases = [good[:-1], b'NOPE'+good[4:], good[:4]+struct.pack('<I', 0x10500)+good[8:],
                  good[:16]+struct.pack('<I', 1)+good[20:], good+struct.pack('<I', 0),
                  good+struct.pack('<I', 5<<16|17)]
         for data in cases:

@@ -316,7 +316,7 @@ int main(int argc, char **argv) {   // each shader: key, stage, words, FNV-1a 64
     def test_invalid_index_contract(self):
         good = v1_reference(ENTRIES)
         fields = list(dmsv.ENT.unpack_from(good, dmsv.HDR.size))
-        mutations = [('stage', 1, 6), ('spv_in_index', 2, 12), ('reflection_in_index', 4, 12),
+        mutations = [('stage', 1, 8), ('spv_in_index', 2, 12), ('reflection_in_index', 4, 12),
                      ('v1_compressed', 6, fields[3]), ('short_reflection', 5, 19)]
         for name, field, value in mutations:
             data = bytearray(good); entry = fields.copy(); entry[field] = value
@@ -362,7 +362,7 @@ int main(int argc, char **argv) {   // each shader: key, stage, words, FNV-1a 64
     def test_malformed_module_is_rejected_before_rewriting(self):
         original = bytearray(spirv(1, 2))
         for name, word, value in (('zero_word_count', 5, 71), ('instruction_overrun', 5, (20 << 16) | 71),
-                                  ('version', 1, 0x20000), ('too_new', 1, 0x10400), ('revision', 1, 0x10301), ('schema', 4, 1)):
+                                  ('version', 1, 0x20000), ('too_new', 1, 0x10500), ('revision', 1, 0x10301), ('schema', 4, 1)):
             module = original.copy(); struct.pack_into('<I', module, word*4, value)
             entries = [ENTRIES[0], (0x77, 5, bytes(module), refl(0, b''))]
             p = self.d / f'{name}.dmsv'; dmsv.write(p, entries, level=0); r = self.run_host(p)

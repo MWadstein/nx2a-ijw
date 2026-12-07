@@ -33,9 +33,15 @@ def driver_source():
 #include <assert.h>
 #include <stdint.h>
 #include <string.h>
+#define DMSH_C0_SSBO_TS 0x670
+#define DMSH_C0_SSBO_MS 0x770
+#define DMSH_C0_DISPATCH_NVN2 4
+#define DMSH_PUSH_BANK 24
+static int dm_sdk_ounce(void) { return 0; }
 static struct {
-    struct { uint64_t addr, size; } ssbo[6][16], ubo[6][16];
-    uint64_t img[6][8], tex[6][256], samp[6][128];
+    struct { uint64_t addr, size; } ssbo[8][16], ubo[8][16];
+    uint64_t img[8][8], tex[8][256], samp[8][128];
+    uint8_t push[2][0x800];
 } S;
 static uint32_t g_dispatch[3], g_draw_binst;
 static uint64_t c2_handle(int st, int off) { (void)st; (void)off; return 0; }

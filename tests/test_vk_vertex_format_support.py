@@ -43,6 +43,7 @@ static int build_begin(void) { return 0; }
 static void build_end(int slot) { assert(slot == 0); g_build[slot].phase = 0; }
 static vkshader_t *vk_shader_gs_topo(vkshader_t *s, VkPrimitiveTopology t) { (void)t; return s; }
 static int vk_shader_gs_split_ready(vkshader_t *s) { (void)s; return 1; }
+static VkShaderModule vk_shader_gs_split_mod(vkshader_t *s, int mode, uint32_t xo) { (void)s; (void)mode; (void)xo; return (VkShaderModule)(uintptr_t)12; }
 static uint64_t last_vi;
 static int no_variant;   /* the vertex variant could not be made: vk_shader_module hands back the original module */
 static VkShaderModule vk_shader_module(vkshader_t *s, uint64_t a, uint64_t b, uint32_t c, int d, uint64_t e) {

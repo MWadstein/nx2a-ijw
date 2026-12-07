@@ -116,7 +116,8 @@ def main_nso(path):
     header = bytearray(0x100)
     header[:4] = b'NSO0'
     struct.pack_into('<III', header, 0x10, 0x100, 0, len(image))
-    struct.pack_into('<III', header, 0x30, 0x100 + len(image), len(image), 0)
+    struct.pack_into('<III', header, 0x20, 0x100 + len(image), 0x1000, 0)
+    struct.pack_into('<III', header, 0x30, 0x100 + len(image), 0x1000, 0)
     struct.pack_into('<I', header, 0x60, len(image))
     path.write_bytes(header + image)
 

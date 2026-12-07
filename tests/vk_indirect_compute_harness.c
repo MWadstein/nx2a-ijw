@@ -21,7 +21,13 @@ VK_FNS(DEFINE) VK_DEV_FNS(DEFINE)
 static vkpool_t g_pool[MAXPOOL]; static int g_npool, g_pool_ord[MAXPOOL]; static uint32_t g_pool_gen;
 static pthread_rwlock_t g_pool_mu = PTHREAD_RWLOCK_INITIALIZER;
 static uint64_t g_set_epoch = 1, g_tex_gen, g_samp_gen, g_num_um, g_num_im, g_num_fm, g_num_fh, g_ubolog_key, g_tex_sseq;
-static uint64_t g_c2h[6], g_sseqh[6], g_ssboh[6]; static int g_c2fast; static int g_c2_check; static uint64_t g_c2_checked, g_c2_bad;
+static uint64_t g_pushh[2], g_c2h[8], g_sseqh[8], g_ssboh[8]; static int g_c2fast; static int g_c2_check; static uint64_t g_c2_checked, g_c2_bad;
+static int g_x_nskipcs; static uint64_t g_x_skipcs[16];
+static int dm_sdk_ounce(void) { return 0; }
+static int ndve_blit_dispatch(vkshader_t *cs, const p_dispatch *d) { (void)cs; (void)d; return 0; }
+static int ndsr_blit_dispatch(vkshader_t *cs, const p_dispatch *d) { (void)cs; (void)d; return 0; }
+void vk_gmem_map_desc(VkDescriptorBufferInfo *bi) { (void)bi; abort(); }
+void vk_gmem_log_desc(VkDescriptorBufferInfo *bi) { (void)bi; abort(); }
 unsigned g_tbuf_copies;   /* (gfx_vk_tex.c: per-bind texel buffer copies) */
 static int g_x_nosetmemo, g_tracing, g_var_now, g_x_nosetc, g_x_nodrvc, g_x_setverify, g_x_nodispbar;
 int g_x_inflkeep;   // gfx_vk_exec.c's (vk_ubd_land reads it)

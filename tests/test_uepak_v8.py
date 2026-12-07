@@ -77,8 +77,8 @@ def nvn_main(path):
     image[0x91:0xA4] = b'nvnBootstrapLoader\0'
     header = bytearray(0x100)
     header[:4] = b'NSO0'
-    struct.pack_into('<III4xIII4xIII', header, 0x10, 0x100, 0, 0x20, 0x120, 0x20, 0x20, 0x140, 0x40, 0xC0)
-    struct.pack_into('<III', header, 0x60, 0x20, 0x20, 0xC0)
+    struct.pack_into('<III4xIII4xIII', header, 0x10, 0x100, 0, len(image), 0x100 + len(image), 0x1000, 0, 0x100 + len(image), 0x1000, 0)
+    struct.pack_into('<III', header, 0x60, len(image), 0, 0)
     path.write_bytes(header + image)
 
 

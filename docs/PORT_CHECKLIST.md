@@ -13,7 +13,7 @@ with — the game is not missing on Android.
 
 These have an official Android release too, and are ported here anyway: Unpacking.
 
-**98 / 205 ported**
+**100 / 207 ported**
 
 This file is generated: `python3 docs/gen_tables.py` reads the profiles and writes it. The facts
 in a row are the profile's own — the name and the version from `game.tsv`, the status, the note
@@ -201,6 +201,7 @@ the author of the commit that introduced them.
 - [x] The Legend of Zelda: Breath of the Wild · `01007EF00011E000` · experimental · update 1.9.0 · 60 fps in the open world and shrines; about 30 in the busiest villages, which hold 60 while the phone is cool (30 on Switch) · the profile turns on `DM_GPU_TURBO=1` (the GPU at its highest clock: the phone runs hot, 67-76 °C; `DM_GPU_TURBO=0` in env.txt turns it off) · tested on the Galaxy S25 Ultra (Adreno 830) with Turnip (Stable Turnip v2, Mesa 26.2.3) · **work in progress**: tested on the Great Plateau, in shrines, villages and teleports · ported by @StepwiseCord804
 - [x] The Legend of Zelda: Echoes of Wisdom · `01008CF01BAAC000` · playable · version 1.1.0 · playable on Retroid Pocket 6 with PurpleVK · **work in progress**: minor transparency artifacts around rifts · ported by @alexsg91
 - [x] The Legend of Zelda: Link's Awakening · `01006BB00C6F0000` · playable · update 1.1.0 · 60 fps (drops to 30 on slow frames by default; uncomment the two NOPs in `patches.py` to hold 60 on fast chips — may cause judder and slow-motion on older devices) · tested on the Lenovo TB323FU (Snapdragon 8 Elite Gen 5, Adreno 840) · needs your console's firmware for its fonts (`--firmware`): without them the game crashes at startup because the fallback font lacks `U+25A1` · a new area can hitch while it loads · ported by @flowkscai
+- [x] The Legend of Zelda: Ocarina of Time · `0400486024DEC000` · experimental
 - [ ] The Legend of Zelda: Skyward Sword HD · `01002DA013484000` · 1.0.1
 - [x] The Legend of Zelda: Tears of the Kingdom · `0100F2C0115B6000` · experimental · update 1.4.3 · 30 fps, 60 in caves and shrines · smoothest with a Turnip Vulkan driver · **work in progress**: 60 fps in the open world · ported by @shirai91
 - [ ] The Rogue Prince of Persia · `01008D9022462000` · 1.1.0 · 60 fps
@@ -225,6 +226,7 @@ the author of the commit that introduced them.
 - [x] Xenoblade Chronicles 3 · `010074F013262000` · wip · update 2.2.0 · 30 fps · **work in progress**: some effects and models don't draw yet · ported by @shirai91
 - [x] Xenoblade Chronicles X: Definitive Edition · `0100453019AA8000` · experimental · 1.0.1 Lenovo Legion Y700 TB321FU (Snapdragon 8 Gen 3, Adreno 750, Android 16, Turnip 26.2.3)
 - [x] Xenoblade Chronicles: Definitive Edition · `0100FF500E34A000` · playable · update 2.0.0 · 30 fps · tested on the AYN Odin 2 with a Turnip driver · **tested to Colony 9**, the pause menu and saving: later maps not checked yet · the scene drops to 896x504 in heavy fights · rarely crashes at boot (restart) · ported by @rospec14
+- [x] Xenoblade Chronicles: Definitive Edition – Nintendo Switch 2 Edition · `0400FF500E34A001` · experimental
 - [ ] Yoshi's Crafted World · `01006000040C2000` · 1.0.1
 - [x] Yu-Gi-Oh! Legacy of the Duelist : Link Evolution · `010022400BE5A000` · experimental · v65536 AYN Odin 2 (Snapdragon 8 Gen 2 QCS8550, Adreno 740, Android 13; Mesa Turnip KIMCHI v26.0.0_R8)
 - [x] ŌKAMI HD · `0100276009872000` · experimental · 1.0.0 AYN Odin 2 (Adreno 740, Android 13, Turnip)

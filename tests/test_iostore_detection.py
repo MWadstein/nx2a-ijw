@@ -26,9 +26,9 @@ def main_nso(path):
     struct.pack_into('<I', image, 0x118, 1)
     image[0x131:0x144] = b'nvnBootstrapLoader\0'
     header = bytearray(0x100); header[:4] = b'NSO0'
-    struct.pack_into('<III4xIII4xIII', header, 0x10, 0x100, 0, 0x40, 0x140, 0x40, 0x60, 0x1a0, 0xa0, 0x160)
+    struct.pack_into('<III4xIII4xIII', header, 0x10, 0x100, 0, len(image), 0x100 + len(image), 0x1000, 0, 0x100 + len(image), 0x1000, 0)
     header[0x40:0x50] = bytes(range(16))
-    struct.pack_into('<III', header, 0x60, 0x40, 0x60, 0x160)
+    struct.pack_into('<III', header, 0x60, len(image), 0, 0)
     path.write_bytes(header + image)
 
 

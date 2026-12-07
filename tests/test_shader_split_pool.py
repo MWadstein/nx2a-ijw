@@ -28,7 +28,7 @@ class Pool(unittest.TestCase):
         cls.tmp = Path(tempfile.mkdtemp(prefix='nx2a-pool-'))
         (cls.tmp / 'romfs').mkdir()
         (cls.tmp / 'romfs' / 'plain.txt').write_bytes(b'no shaders here')
-        (cls.tmp / 'main.nso').write_bytes(bytes(0x100))   # an empty NSO: no shaders in main
+        (cls.tmp / 'main.nso').write_bytes(b'NSO0' + bytes(0xFC))   # an empty NSO: no shaders in main
 
     @classmethod
     def tearDownClass(cls):

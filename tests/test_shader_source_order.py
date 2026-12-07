@@ -56,6 +56,8 @@ class ShaderSourceOrder(unittest.TestCase):
     def setUpClass(cls):
         spec = importlib.util.spec_from_file_location('source_order_shader_split', TOOLS / 'shader_split.py')
         cls.split = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = cls.split
+        cls.addClassCleanup(sys.modules.pop, spec.name, None)
         with mock.patch.dict(os.environ, {'DM_GAME': '0100000000010000'}):
             spec.loader.exec_module(cls.split)
 
@@ -68,7 +70,7 @@ class ShaderSourceOrder(unittest.TestCase):
         split_os = mock.Mock(wraps=os)
         split_os.path, split_os.sep = path, sep
         split_os.environ = os.environ   # the real environment: the split puts its payload folder there (the pool's children read it)
-        split_os.makedirs = os.makedirs  # the real one: the payload folder beside the package is made for real
+        split_os.makedirs = lambda d, exist_ok=False: os.makedirs(os.fspath(d).replace('\\', '/'), exist_ok=exist_ok)  # normalize simulated Windows separators
         split_os.walk = lambda directory: ((d.replace('\\', '/'), dirs, fs) for d, dirs, fs in os.walk(directory))
         with mock.patch.object(self.split.cf, 'ProcessPoolExecutor', SerialPool), mock.patch.object(self.split, 'os', split_os):
             with mock.patch.object(self.split, 'open', open_fixture, create=True), mock.patch.object(sys, 'argv', argv):

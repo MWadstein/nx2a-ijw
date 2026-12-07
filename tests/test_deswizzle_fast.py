@@ -43,7 +43,7 @@ static void expect_level(uint8_t *st, const nvn_texdesc *d, unsigned l, unsigned
     assert(!nvn_deswizzle_geom(d, l, layer, &rb, &rows, &sl, &base, &th, &td, &bpb));
     uint32_t lb = nvn_tex_level_gobs(d, l) * 64; if (lb < rb) lb = rb;
     for (uint32_t z = 0; z < sl; z++) for (uint32_t y = 0; y < rows; y++) for (uint32_t x = 0; x < rb; x++)
-        st[base + nvn_bl_offset(x, y, z, lb, rows, th, td)] = lin[((size_t)z * rows + y) * pitch + x];
+        st[base + nvn_bl_offset(x, y, z, lb, rows, th, td, 0)] = lin[((size_t)z * rows + y) * pitch + x];
 }
 
 static void geometry(int n) {
@@ -97,7 +97,7 @@ static void geometry(int n) {
             if (write_region_bl(&t, l, layer, &r, src, row, bw, bh, bpb)) FAIL("geometry %d: write_region_bl refused", n);
             uint32_t lb = nvn_tex_level_gobs(&d, l) * 64; if (lb < rb) lb = rb;
             for (uint32_t y = 0; y < ht; y++) for (uint32_t x = 0; x < wb; x++)
-                want[base + nvn_bl_offset(x0 * (uint32_t)bpb + x, y0 + y, 0, lb, rows, th, td)] = src[(size_t)y * row + x];
+                want[base + nvn_bl_offset(x0 * (uint32_t)bpb + x, y0 + y, 0, lb, rows, th, td, 0)] = src[(size_t)y * row + x];
             if (memcmp(st, want, L.size + guard))
                 FAIL("geometry %d: write_region_bl %u,%u %ux%u of %dx%d fmt %#x level %u (row %u bytes, tileH %u) differs from nvn_bl_offset",
                      n, x0, y0, wt, ht, (int)w, (int)h, fmt, l, rb, th);

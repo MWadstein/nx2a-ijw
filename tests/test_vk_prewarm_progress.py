@@ -26,13 +26,14 @@ STUBS = r'''
 #include <vulkan/vulkan_core.h>
 
 #define PIPE_PENDING ((VkPipeline)(uintptr_t)2)
-typedef struct { uint64_t key[3]; int raster_discard; } pkey;
+typedef struct { uint64_t key[3]; int raster_discard, mesh; } pkey;
 typedef struct { int set; VkDescriptorSetLayout dsl; } vkshader_t;
 typedef struct { size_t klen; } nvn_hmap;
 static nvn_hmap g_pipes;
 static struct { VkDevice dev; } V;
 static pkey *g_pw;
 static size_t g_pw_n;
+static int g_pw_sync;
 static volatile size_t g_pw_next, g_pw_done;
 static pthread_mutex_t g_pipe_mu = PTHREAD_MUTEX_INITIALIZER;
 
@@ -80,6 +81,7 @@ static void stub_destroy_pipeline(VkDevice device, VkPipeline pipeline, const Vk
 /* Linux names a thread, macOS only the calling one: the test does not read the name. */
 #define pthread_setname_np(...) ((void)0)
 #define VKLOG(...) ((void)0)
+void crash_thread_init(void) {}
 '''
 
 PROBE = r'''
@@ -167,7 +169,7 @@ class PrewarmSource(unittest.TestCase):
     def test_worker_failure_does_not_wait_forever(self):
         source = unit(DM / 'android/gfx_vk_exec.c')
         start = function(source, 'static void prewarm_start_once(void) {', 'prewarm start once')
-        self.assertIn('if (!pthread_create(&t, &a, prewarm_thread, NULL)) created++;', start)
+        self.assertIn('if (!pthread_create(&th[created], &a, prewarm_thread, NULL)) created++;', start)
         self.assertIn('created ? 1 : -1', start)
 
     def test_prewarm_does_not_duplicate_recorded_pipelines(self):
@@ -179,7 +181,8 @@ class PrewarmSource(unittest.TestCase):
         source = unit(DM / 'android/gfx_vk_exec.c')
         status = function(source, 'int vk_prewarm_status(int *done, int *total) {', 'prewarm status')
         self.assertIn('__ATOMIC_ACQUIRE', status)
-        self.assertIn('started == 0 ? -2 : -1', status)
+        self.assertIn('if (started == 0) return -2;', status)
+        self.assertIn('return -1;', status)
         self.assertNotIn('vk_prewarm_start', source)
 
     def test_ui_waits_for_replay_start(self):

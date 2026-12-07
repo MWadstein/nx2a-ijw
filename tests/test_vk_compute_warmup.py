@@ -24,7 +24,7 @@ class ComputeWarmup(unittest.TestCase):
         self.assertIn('vk_compute_pipes.bin', src)           # the record of the dispatched keys
         self.assertIn('compute_used(used,', src)             # the warm-up reads it
         self.assertIn('for (int i = 0; i < nu; i++)', src)   # and builds those, not the bundle's
-        self.assertIn('if (key == skip) continue;', src)    # the one that crashed last time is skipped
+        self.assertIn('if (key == skip ||', src)    # the one that crashed last time is skipped
         self.assertIn('vk_compute_skip.txt', src)            # where the culprit's key is kept
         self.assertIn('compute_skip_set(key);', src)         # written down before the build, not after
 

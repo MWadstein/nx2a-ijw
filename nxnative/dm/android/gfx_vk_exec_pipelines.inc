@@ -16,8 +16,8 @@ static void bind_program(const p_bind_program *bp) {
     // its vertex and fragment shaders in programs of their own (NEO, AI: THE SOMNIUM FILES) binds them one after the other and draws with both.
     // prog_key's index is the position in the program's shader array (as the game passed them to SetShaders), not the stage: the stage is the bundle's.
     int vk_shader_stage(uint64_t key);
-    uint32_t mask = bp->stages ? (uint32_t)bp->stages & 0x3f : 0x3f;
-    for (int st = 0; st < 6; st++) if (mask >> st & 1) S.sh[st] = NULL;
+    uint32_t mask = bp->stages ? (uint32_t)bp->stages & 0xff : 0xff;
+    for (int st = 0; st < 8; st++) if (mask >> st & 1) S.sh[st] = NULL;
     if (mask & 0x20) S.comp_key = 0;
     S.prog = bp->prog;
     if (S.prog) for (unsigned i = 0; i < 6; i++) {
@@ -27,10 +27,10 @@ static void bind_program(const p_bind_program *bp) {
         if (kk && st < 0) {   // the draw or dispatch is skipped. Logged once per shader (the first 16 binds were 4 shaders of Xenoblade Chronicles 3 over and over, which hid others)
             static uint64_t seen[256]; static int nseen; int known = 0; for (int j = 0; j < nseen; j++) if (seen[j] == kk) { known = 1; break; }
             if (!known && nseen < 256) { seen[nseen++] = kk; void vk_shader_missing(uint64_t key); vk_shader_missing(kk); shader_dump(S.prog, i, kk); } }
-        if (st < 0 || st > 5 || !(mask >> st & 1)) continue;
+        if (st < 0 || st > 7 || !(mask >> st & 1)) continue;
         S.sh[st] = vk_shader(kk, st);
     }
-    S.prog_ok = S.sh[0] || S.sh[5];   // a vertex-only program draws depth only (prepare_draw)
+    S.prog_ok = S.sh[0] || S.sh[5] || S.sh[7];   // a vertex-only or mesh-only program draws depth only (prepare_draw)
 }
 typedef struct {
     uint64_t key[3]; uint32_t topo, restart, raster_discard, cull, front, mode, depth_clamp, bias_en, debug_mode;
@@ -39,7 +39,7 @@ typedef struct {
     uint32_t nbind; struct { uint32_t binding, stride, rate, divisor; } bind[17];
     uint32_t ncol, cfmt[8], dfmt, samples, a2c, blend_en, logic_en, logic_op, wmask[8];
     struct { uint32_t src, dst, srca, dsta, eq, eqa; } bl[8];
-    uint32_t clip_neg1, alt, fdz, dual, gs_split, alpha_func, alpha_ref;   // fdz: fragment depth; dual: dual-source blending; gs_split: separated geometry effects/rasterization; alpha_func/alpha_ref: fixed-function NVN alpha test
+    uint32_t clip_neg1, alt, fdz, dual, gs_split, alpha_func, alpha_ref, mesh;   // fdz: fragment depth; dual: dual-source blending; gs_split: separated geometry effects/rasterization; alpha_func/alpha_ref: fixed-function NVN alpha test; mesh: task/mesh pipeline
     uint64_t um[3], im[3];   // each stage's sampled bindings given integer views (vk_shader_module)
 } pkey;
 static nvn_hmap g_pipes = {.klen = sizeof(pkey)}; static pthread_mutex_t g_pipe_mu = PTHREAD_MUTEX_INITIALIZER;   // the replay thread and the prewarm threads
@@ -74,7 +74,8 @@ static void *async_pipe_thread(void *arg) {
         pthread_mutex_lock(&g_apq_mu); while (g_apq_h == g_apq_t) pthread_cond_wait(&g_apq_cv, &g_apq_mu);
         pkey k = g_apq[g_apq_t % APQ]; g_apq_t++; pthread_mutex_unlock(&g_apq_mu);
         vkshader_t *stg[3] = {0}; VkPipeline p = (VkPipeline)1;
-        for (int s = 0; s < 3; s++) if (k.key[s] && !(s == 1 && k.raster_discard)) stg[s] = vk_shader(k.key[s], s);
+        static const int mst[3] = {7, 1, 6};
+        for (int s = 0; s < 3; s++) if (k.key[s] && !(s == 1 && k.raster_discard)) stg[s] = vk_shader(k.key[s], k.mesh ? mst[s] : s);
         if (stg[0]) { VkDescriptorSetLayout dsl[5] = {0}; int nsets = 0;
             for (int s = 0; s < 3; s++) if (stg[s]) { dsl[stg[s]->set] = stg[s]->dsl; if (stg[s]->set + 1 > nsets) nsets = stg[s]->set + 1; }
             uint64_t t0 = tick(); p = build_pipeline(&k, vk_pipeline_layout(dsl, nsets), stg);
@@ -104,7 +105,7 @@ static int async_pipe(const pkey *k) {   // 1: queued (the draw is left out); un
     if (ok) { pthread_mutex_lock(&g_pipe_mu); if (!nvn_hm_get(&g_pipes, k)) nvn_hm_put(&g_pipes, k, PIPE_PENDING); pthread_mutex_unlock(&g_pipe_mu); }
     return ok;
 }
-static VkPipeline graphics_pipeline(const pkey *k, VkPipelineLayout layout) {
+static VkPipeline graphics_pipeline(const pkey *k, VkPipelineLayout layout, vkshader_t *const stg_in[3]) {
     if (g_last_p && !memcmp(k, &g_last_k, sizeof *k)) return g_last_p == (void *)1 ? VK_NULL_HANDLE : g_last_p;
     // The pipelines of the last few hundred keys, in front of the locked map: where materials alternate the one-entry memo above misses most draws, and each miss
     // took the mutex and the map's hash of the whole key (Donkey Kong Bananza's hub on an Odin 3: nvn_hm_get 2.6 % of the replay thread). One slot a hash of a few
@@ -118,8 +119,7 @@ static VkPipeline graphics_pipeline(const pkey *k, VkPipelineLayout layout) {
     if (p == PIPE_PENDING) return VK_NULL_HANDLE;
     if (p) { g_last_k = *k; g_last_p = p; if (fc_on) { fc[fi].k = *k; fc[fi].p = p; } return p == (void *)1 ? VK_NULL_HANDLE : p; }
     if (async_pipe(k)) return VK_NULL_HANDLE;
-    vkshader_t *stg[3] = {S.sh[0], S.sh[1], S.sh[2]};
-    uint64_t tb = g_prof_on || g_sync_pipe_ns ? tick() : 0; p = build_pipeline(k, layout, stg); if (g_prof_on) g_prof_ns[0] += tick() - tb; g_vkst.pipes_built++;
+    uint64_t tb = g_prof_on || g_sync_pipe_ns ? tick() : 0; p = build_pipeline(k, layout, stg_in); if (g_prof_on) g_prof_ns[0] += tick() - tb; g_vkst.pipes_built++;
     if (g_sync_pipe_ns) { if (!sync_pipe_live(tb)) { g_sync_pipe_frame = g_tex_frame; g_sync_pipe_t0 = tb; g_sync_pipe_ns_used = 0; } g_sync_pipe_ns_used += tick() - tb; }
     pthread_mutex_lock(&g_pipe_mu);
     VkPipeline had = nvn_hm_get(&g_pipes, k);
@@ -131,7 +131,7 @@ static VkPipeline graphics_pipeline(const pkey *k, VkPipelineLayout layout) {
 // ---- pipeline prewarm: every pipeline the game needed is recorded (DM_ROOT/vk_pipelines.bin) and made again at the next boot on background
 // threads, before the game reaches it, so a scene seen once never stalls a frame on a pipeline compile again (the driver's compile, not the
 // pipeline cache's lookup, is the cost: tens of milliseconds per pipeline on Adreno). DM_VK_NOPREWARM=1 turns it off.
-#define PIPE_MAGIC 0x34455050u   // "PPE4"; records are also keyed on the game build and shader bundle (PPE3 kept stale records across a re-port)
+#define PIPE_MAGIC 0x35455050u   // "PPE5"; records are also keyed on the game build and shader bundle (mesh field added)
 // debug_mode shifted the key's fields without changing its padded size; PPE1 prewarm records otherwise decoded as 76 colour targets and crashed Adreno at startup.
 // The header carries vk_cache_identity() after the magic and key size: a new build or bundle invalidates records without a magic bump.
 enum { PIPE_HDR_WORDS = 2 + 32 / sizeof(uint32_t) };
@@ -163,7 +163,8 @@ static void prewarm_progress(void) {
 }
 static void *prewarm_thread(void *arg) {
     (void)arg; pthread_setname_np(pthread_self(), "vk prewarm");
-    setpriority(PRIO_PROCESS, 0, 10);   // below the game's threads: prewarm uses idle cores
+    { void crash_thread_init(void); crash_thread_init(); }
+    if (!g_pw_sync) setpriority(PRIO_PROCESS, 0, 10);   // async fallback: stay below the game's threads
     for (;;) {
         size_t i = __atomic_fetch_add(&g_pw_next, 1, __ATOMIC_RELAXED); if (i >= g_pw_n) break;
         const pkey *k = &g_pw[i];
@@ -171,7 +172,8 @@ static void *prewarm_thread(void *arg) {
         // PIPE_PENDING is only an async queue marker. Build it here too; the async worker later drops its duplicate.
         if (!have || have == PIPE_PENDING) {
             vkshader_t *stg[3] = {0}; int ok = 1;
-            for (int s = 0; s < 3; s++) if (k->key[s] && !(s == 1 && k->raster_discard)) { stg[s] = vk_shader(k->key[s], s); if (!stg[s]) ok = 0; }
+            static const int mst[3] = {7, 1, 6};
+            for (int s = 0; s < 3; s++) if (k->key[s] && !(s == 1 && k->raster_discard)) { stg[s] = vk_shader(k->key[s], k->mesh ? mst[s] : s); if (!stg[s]) ok = 0; }
             if (ok && stg[0]) {
                 VkDescriptorSetLayout dsl[5] = {0}; int nsets = 0;
                 for (int s = 0; s < 3; s++) if (stg[s]) { dsl[stg[s]->set] = stg[s]->dsl; if (stg[s]->set + 1 > nsets) nsets = stg[s]->set + 1; }
@@ -188,6 +190,8 @@ static void *prewarm_thread(void *arg) {
     return NULL;
 }
 static void prewarm_start_once(void) {
+    const char *se = getenv("DM_VK_PREWARM_SYNC");
+    g_pw_sync = !(se && !atoi(se));   // default on: finish prewarm before frame 0 so the game never runs behind the overlay
     const char *root = getenv("DM_ROOT"); if (!root) { __atomic_store_n(&g_pw_started, -1, __ATOMIC_RELEASE); return; }
     char path[1024]; snprintf(path, sizeof path, "%s/vk_pipelines.bin", root);
     uint32_t hdr[PIPE_HDR_WORDS] = {PIPE_MAGIC, (uint32_t)sizeof(pkey)}, fh[PIPE_HDR_WORDS] = {0};
@@ -205,16 +209,25 @@ static void prewarm_start_once(void) {
         VKLOG("prewarm: %zu pipelines recorded%s", g_pw_n, g_pw_n ? ", off (DM_VK_NOPREWARM)" : "");
         return;
     }
-    long nc = sysconf(_SC_NPROCESSORS_ONLN); int nt = nc >= 8 ? 3 : nc >= 4 ? 2 : 1;
-    VKLOG("prewarm: %zu recorded pipelines on %d threads", g_pw_n, nt);
-    int created = 0;
+    long nc = sysconf(_SC_NPROCESSORS_ONLN);
+    int nt = g_pw_sync ? (nc >= 8 ? 6 : nc >= 4 ? 3 : 1) : (nc >= 8 ? 3 : nc >= 4 ? 2 : 1);
+    if (nt > 6) nt = 6;
+    uint64_t t0 = tick();
+    VKLOG("prewarm: %zu recorded pipelines on %d threads%s", g_pw_n, nt, g_pw_sync ? " (blocking before play)" : "");
+    pthread_t th[6]; int created = 0;
     for (int i = 0; i < nt; i++) {
-        pthread_t t; pthread_attr_t a; pthread_attr_init(&a); pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
-        if (!pthread_create(&t, &a, prewarm_thread, NULL)) created++;
+        pthread_attr_t a; pthread_attr_init(&a);
+        pthread_attr_setstacksize(&a, 16 << 20);
+        if (!g_pw_sync) pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
+        if (!pthread_create(&th[created], &a, prewarm_thread, NULL)) created++;
         pthread_attr_destroy(&a);
     }
     __atomic_store_n(&g_pw_started, created ? 1 : -1, __ATOMIC_RELEASE);
-    if (!created) VKLOG("prewarm: no worker could be started; continuing without warm-up");
+    if (!created) { VKLOG("prewarm: no worker could be started; continuing without warm-up"); return; }
+    if (g_pw_sync) {
+        for (int i = 0; i < created; i++) pthread_join(th[i], NULL);
+        VKLOG("prewarm: finished %zu pipelines in %.0f ms", g_pw_n, (tick() - t0) / 1e6);
+    }
 }
 static void prewarm_start(void) {
     static pthread_once_t once = PTHREAD_ONCE_INIT;
@@ -247,7 +260,7 @@ static VkPipeline build_pipeline(const pkey *k, VkPipelineLayout layout, vkshade
     static _Atomic int scaled_on = -1; int scaled = atomic_load(&scaled_on);
     if (scaled < 0) { const char *e = getenv("DM_VK_SCALED_FETCH"); scaled = e && atoi(e) > 0; atomic_store(&scaled_on, scaled); }
     VkFormat afmt[16]; uint64_t vi_scaled = 0;
-    for (uint32_t i = 0; i < k->nattr; i++) {
+    if (!k->mesh) for (uint32_t i = 0; i < k->nattr; i++) {
         VkFormat format = (VkFormat)k->attr[i].fmt; afmt[i] = format;
         VkFormatProperties properties;
         vkGetPhysicalDeviceFormatProperties(V.pd, format, &properties);
@@ -281,23 +294,25 @@ static VkPipeline build_pipeline(const pkey *k, VkPipelineLayout layout, vkshade
         VKLOG("pipeline %d: shaders %016llx %016llx %016llx topo %u cull %u front %u mode %u depth test %u write %u func %u stencil %u | colour targets %u (formats %u %u %u %u) depth format %u | samples %u a2c %u blend %u logic %u/%u | attrs %u binds %u",
               n, (unsigned long long)k->key[0], (unsigned long long)k->key[1], (unsigned long long)k->key[2], k->topo, k->cull, k->front, k->mode,
               k->dt, k->dw, k->df, k->st, k->ncol, k->cfmt[0], k->cfmt[1], k->cfmt[2], k->cfmt[3], k->dfmt, k->samples, k->a2c, k->blend_en, k->logic_en, k->logic_op, k->nattr, k->nbind); } }
-    VkPipeline p; vkshader_t *stg[3] = {stg_in[0], stg_in[1], stg_in[2] ? vk_shader_gs_topo(stg_in[2], (VkPrimitiveTopology)k->topo) : NULL};
+    VkPipeline p; vkshader_t *stg[3] = {stg_in[0], stg_in[1], stg_in[2] ? (k->mesh ? stg_in[2] : vk_shader_gs_topo(stg_in[2], (VkPrimitiveTopology)k->topo)) : NULL};
     if (k->gs_split && (k->gs_split > 2 || !stg[2] || !vk_shader_gs_split_ready(stg[2]))) return (VkPipeline)1;
     int bs = build_begin();
-    if (bs >= 0) { snprintf(g_build[bs].what, sizeof g_build[bs].what, "graphics pipeline, shaders %016llx %016llx %016llx; topology %u, polygon mode %u, samples %u, "
+    if (bs >= 0) { snprintf(g_build[bs].what, sizeof g_build[bs].what, "%s pipeline, shaders %016llx %016llx %016llx; topology %u, polygon mode %u, samples %u, "
             "%u colour targets (formats %u %u %u %u), depth format %u; raster discard %u, fragment depth variant %u, dual source %u, transform feedback %d, logic op %u, "
             "vertex attributes %u in %u bindings, integer-texel views %#llx/%#llx %#llx/%#llx, alternative code %u",
-            (unsigned long long)k->key[0], (unsigned long long)k->key[1], (unsigned long long)k->key[2], k->topo, k->mode, k->samples, k->ncol, k->cfmt[0], k->cfmt[1], k->cfmt[2], k->cfmt[3],
+            k->mesh ? "mesh" : "graphics", (unsigned long long)k->key[0], (unsigned long long)k->key[1], (unsigned long long)k->key[2], k->topo, k->mode, k->samples, k->ncol, k->cfmt[0], k->cfmt[1], k->cfmt[2], k->cfmt[3],
             k->dfmt, k->raster_discard, k->fdz, k->dual, stg[0] ? stg[0]->xfb : 0, k->logic_en ? k->logic_op : 0, k->nattr, k->nbind,
             (unsigned long long)k->um[0], (unsigned long long)k->im[0], (unsigned long long)k->um[1], (unsigned long long)k->im[1], k->alt); g_build[bs].phase = 1; }
     VkPipelineShaderStageCreateInfo ss[3]; uint32_t ns = 0;
-    VkShaderStageFlagBits fl[3] = {VK_SHADER_STAGE_VERTEX_BIT, VK_SHADER_STAGE_FRAGMENT_BIT, VK_SHADER_STAGE_GEOMETRY_BIT};
+    VkShaderStageFlagBits fl[3] = {k->mesh ? VK_SHADER_STAGE_MESH_BIT_EXT : VK_SHADER_STAGE_VERTEX_BIT, VK_SHADER_STAGE_FRAGMENT_BIT, k->mesh ? VK_SHADER_STAGE_TASK_BIT_EXT : VK_SHADER_STAGE_GEOMETRY_BIT};
     // the outputs each stage must declare for the next (vk_shader_module): vertex → geometry or fragment, geometry → fragment
     const vkshader_t *fs = stg[1] && !k->raster_discard ? stg[1] : NULL; uint32_t xo[3] = {0};
-    if (stg[0]) xo[0] = (stg[2] ? stg[2]->in_locs : fs ? fs->in_locs : 0) & ~stg[0]->out_locs;
-    if (stg[2]) xo[2] = (fs ? fs->in_locs : 0) & ~stg[2]->out_locs;
+    if (!k->mesh) {
+        if (stg[0]) xo[0] = (stg[2] ? stg[2]->in_locs : fs ? fs->in_locs : 0) & ~stg[0]->out_locs;
+        if (stg[2]) xo[2] = (fs ? fs->in_locs : 0) & ~stg[2]->out_locs;
+    }
     uint64_t vi_flip = vi_scaled;
-    if (stg[0]) for (uint32_t a = 0; a < k->nattr; a++) {
+    if (!k->mesh && stg[0]) for (uint32_t a = 0; a < k->nattr; a++) {
         uint32_t l = k->attr[a].loc; int kind = vertex_integer_kind((VkFormat)k->attr[a].fmt);
         if ((kind == 2 && (stg[0]->local[1] >> l & 1)) || (kind == 1 && (stg[0]->local[2] >> l & 1))) vi_flip |= 1u << l;
     }
@@ -356,7 +371,7 @@ static VkPipeline build_pipeline(const pkey *k, VkPipelineLayout layout, vkshade
     VkPipelineRenderingCreateInfo rci = {VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO, NULL, 0, k->ncol, cf, df == VK_FORMAT_S8_UINT ? VK_FORMAT_UNDEFINED : df, has_stencil ? df : VK_FORMAT_UNDEFINED};
     VkRenderPass prp = rp_on() ? rp_compat(k->ncol, k->cfmt, k->dfmt, k->samples) : VK_NULL_HANDLE;   // with render passes, pipelines are made against a compatible one
     if (!prp && !V.has_dynrender) { build_end(bs); return (VkPipeline)1; }   // no compatible render pass and no dynamic rendering: no valid pipeline (pass_commit skips such passes)
-    VkGraphicsPipelineCreateInfo ci = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, prp ? NULL : &rci, 0, ns, ss, &vi, &ia, NULL, &vs, &rs, &ms, &ds, &cb, &dy, layout, prp, 0, VK_NULL_HANDLE, -1};
+    VkGraphicsPipelineCreateInfo ci = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, prp ? NULL : &rci, 0, ns, ss, k->mesh ? NULL : &vi, k->mesh ? NULL : &ia, NULL, &vs, &rs, &ms, &ds, &cb, &dy, layout, prp, 0, VK_NULL_HANDLE, -1};
     if (bs >= 0) g_build[bs].phase = 2;
     VkResult r = vkCreateGraphicsPipelines(V.dev, V.pcache, 1, &ci, NULL, &p);
     { void vk_crash_handlers_after_build(void); vk_crash_handlers_after_build(); }   // the driver has loaded its shader compiler: it may have reset the app's signal handlers (the host's are put back)

@@ -19,6 +19,9 @@
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <sys/socket.h>
+#ifdef __linux__
+#include <sys/eventfd.h>
+#endif
 #include <unistd.h>
 
 int dm_lan_on(void);   // hle_ldn.c: local play over the LAN is on (DM_LAN=1)
@@ -227,7 +230,9 @@ static int lan_poll_(void *fds, uint64_t n, int ms) {
     }
     int bad = 0;
     for (uint64_t i = 0; i < n; i++) if (hp[i].fd == -2) { hp[i].fd = -1; bad = 1; }
-    int r = poll(hp, n, bad ? 0 : ms); if (r < 0) return sk_err();
+    int r;
+    do { r = poll(hp, n, bad ? 0 : ms); } while (r < 0 && errno == EINTR);
+    if (r < 0) return sk_err();
     r = 0;
     for (uint64_t i = 0; i < n; i++) {
         int16_t rv = hp[i].revents & 0x3f;
@@ -246,7 +251,9 @@ static int lan_select_(int nfds, uint64_t *rs, uint64_t *ws, uint64_t *es, const
         if (fd_host(fd) < 0 || k == 64) return sk_seterr(SK_EBADF);
         hp[k] = (struct pollfd){fd_host(fd), (short)ev, 0}; map[k++] = fd;
     }
-    int r = poll(hp, k, tv ? (int)(tv[0] * 1000 + tv[1] / 1000) : -1); if (r < 0) return sk_err();
+    int r;
+    do { r = poll(hp, k, tv ? (int)(tv[0] * 1000 + tv[1] / 1000) : -1); } while (r < 0 && errno == EINTR);
+    if (r < 0) return sk_err();
     for (int i = 0; i < k; i++) { int fd = map[i]; uint64_t b = 1ull << (fd & 63); if (rs) rs[fd >> 6] &= ~b; if (ws) ws[fd >> 6] &= ~b; if (es) es[fd >> 6] &= ~b; }
     r = 0;
     for (int i = 0; i < k; i++) {
@@ -278,6 +285,48 @@ static long lan_sendto(int s, const void *b, unsigned long n, int f, const void 
 static int lan_poll(void *fds, uint64_t n, int ms) { int r = lan_poll_(fds, n, ms); TR(r, "Poll(%llu fds, %d ms)", (unsigned long long)n, ms); return r; }
 static int lan_select(int nfds, uint64_t *rs, uint64_t *ws, uint64_t *es, const int64_t *tv) { int r = lan_select_(nfds, rs, ws, es, tv); TR(r, "Select(%d)", nfds); return r; }
 
+// EventFd (always available, even offline: npln/gRPC creates eventfds at boot and asserts fd >= 0)
+static int sk_has_fd(void *fds, uint64_t n) {
+    sk_pollfd *p = fds;
+    for (uint64_t i = 0; i < n; i++) if (p[i].fd >= 0 && fd_host(p[i].fd) >= 0) return 1;
+    return 0;
+}
+static int sk_has_sel(int nfds, const uint64_t *r, const uint64_t *w, const uint64_t *e) {
+    const uint64_t *sets[3] = {r, w, e};
+    for (int k = 0; k < 3; k++) for (int fd = 0; sets[k] && fd < nfds && fd < SK_MAX; fd++)
+        if ((sets[k][fd >> 6] >> (fd & 63) & 1) && fd_host(fd) >= 0) return 1;
+    return 0;
+}
+static int sk_eventfd(unsigned long v, int f) {
+#ifdef __linux__
+    int hf = (f & 1 ? EFD_SEMAPHORE : 0) | (f & 0x800 ? EFD_NONBLOCK : 0);
+    int h = eventfd((unsigned int)v, hf | EFD_CLOEXEC);
+    if (h < 0) return sk_err();
+    return fd_new(h);
+#else
+    (void)v; (void)f; return sk_fail();
+#endif
+}
+static int sk_eventfd_read(int s, unsigned long *v) {
+    HFD(s);
+    uint64_t val = 0;
+    ssize_t r;
+    do { r = read(h, &val, sizeof val); } while (r < 0 && errno == EINTR);
+    if (r < 0) return sk_err();
+    if (r != sizeof val) return sk_seterr(SK_EINVAL);
+    if (v) *v = (unsigned long)val;
+    return 0;
+}
+static int sk_eventfd_write(int s, unsigned long v) {
+    HFD(s);
+    uint64_t val = (uint64_t)v;
+    ssize_t r;
+    do { r = write(h, &val, sizeof val); } while (r < 0 && errno == EINTR);
+    if (r < 0) return sk_err();
+    if (r != sizeof val) return sk_seterr(SK_EINVAL);
+    return 0;
+}
+
 // ---------- the entry points: offline unless the LAN is on (or the profile's sock_loopback: the host's sockets on the loopback interface) ----------
 #define LAN (dm_lan_on() || DM_GAME_SOCK_LOOPBACK)
 #define WHY "bsd socket service: offline (-1, ENETDOWN) or the host's sockets with local play over the LAN (DM_LAN)"
@@ -301,8 +350,8 @@ HLE_FORCE("nnsocketListen", WHY, int, h_nsk_Listen, int s, int n) { return LAN ?
 HLE_FORCE("_ZN2nn6socket6AcceptEiPNS0_8SockAddrEPj", WHY, int, h_sk_Accept, int s, void *a, unsigned *n) { return LAN ? lan_accept(s, a, n) : sk_fail(); }
 HLE_FORCE("_ZN2nn6socket6AcceptEiP8sockaddrPj", WHY, int, h_sk_Accept2, int s, void *a, unsigned *n) { return LAN ? lan_accept(s, a, n) : sk_fail(); }
 HLE_FORCE("nnsocketAccept", WHY, int, h_nsk_Accept, int s, void *a, unsigned *n) { return LAN ? lan_accept(s, a, n) : sk_fail(); }
-HLE_FORCE("_ZN2nn6socket5CloseEi", WHY, int, h_sk_Close, int s) { return LAN ? lan_close(s) : sk_fail(); }
-HLE_FORCE("nnsocketClose", WHY, int, h_nsk_Close, int s) { return LAN ? lan_close(s) : sk_fail(); }
+HLE_FORCE("_ZN2nn6socket5CloseEi", WHY, int, h_sk_Close, int s) { return (LAN || fd_host(s) >= 0) ? lan_close(s) : sk_fail(); }
+HLE_FORCE("nnsocketClose", WHY, int, h_nsk_Close, int s) { return (LAN || fd_host(s) >= 0) ? lan_close(s) : sk_fail(); }
 HLE_FORCE("_ZN2nn6socket8ShutdownEii", WHY, int, h_sk_Shutdown, int s, int how) { return LAN ? lan_shutdown(s, how) : sk_fail(); }
 HLE_FORCE("nnsocketShutdown", WHY, int, h_nsk_Shutdown, int s, int how) { return LAN ? lan_shutdown(s, how) : sk_fail(); }
 HLE_FORCE("_ZN2nn6socket11GetPeerNameEiPNS0_8SockAddrEPj", WHY, int, h_sk_GetPeerName, int s, void *a, unsigned *n) { return LAN ? lan_name(s, a, n, 1) : sk_fail(); }
@@ -317,20 +366,20 @@ HLE_FORCE("_ZN2nn6socket10SetSockOptEiNS0_5LevelENS0_6OptionEPKvj", WHY, int, h_
 HLE_FORCE("_ZN2nn6socket10SetSockOptEiiiPKvj", WHY, int, h_sk_SetSockOpt2, int s, int l, int o, const void *v, unsigned n) { return LAN ? lan_setsockopt(s, l, o, v, n) : sk_fail(); }
 HLE_FORCE("nnsocketSetSockOpt", WHY, int, h_nsk_SetSockOpt, int s, int l, int o, const void *v, unsigned n) { return LAN ? lan_setsockopt(s, l, o, v, n) : sk_fail(); }
 // Fcntl is variadic: on the Switch its third argument is in w2 like a fixed one
-HLE_FORCE("_ZN2nn6socket5FcntlEiNS0_12FcntlCommandEz", WHY, int, h_sk_Fcntl, int s, int c, int v) { return LAN ? lan_fcntl(s, c, v) : sk_fail(); }
-HLE_FORCE("_ZN2nn6socket5FcntlEiiz", WHY, int, h_sk_Fcntl2, int s, int c, int v) { return LAN ? lan_fcntl(s, c, v) : sk_fail(); }
-HLE_FORCE("nnsocketFcntl", WHY, int, h_nsk_Fcntl, int s, int c, int v) { return LAN ? lan_fcntl(s, c, v) : sk_fail(); }
-HLE_FORCE("_ZN2nn6socket4PollEPNS0_6PollFdEmi", "offline: waits out the timeout when there is nothing to wait on, else fails; the host's poll with the LAN on", int, h_sk_Poll,
-          void *f, uint64_t n, int t) { return LAN ? lan_poll(f, n, t) : off_poll(f, n, t); }
-HLE_FORCE("_ZN2nn6socket4PollEP6pollfdmi", "offline: waits out the timeout when there is nothing to wait on, else fails; the host's poll with the LAN on", int, h_sk_Poll2,
-          void *f, uint64_t n, int t) { return LAN ? lan_poll(f, n, t) : off_poll(f, n, t); }
-HLE_FORCE("nnsocketPoll", "offline: waits out the timeout when there is nothing to wait on, else fails; the host's poll with the LAN on", int, h_nsk_Poll,
-          void *f, uint64_t n, int t) { return LAN ? lan_poll(f, n, t) : off_poll(f, n, t); }
-HLE_FORCE("_ZN2nn6socket6SelectEiPNS0_5FdSetES2_S2_PNS0_7TimeValE", "offline: waits out the timeout when there is nothing to wait on, else fails; the host's poll with the LAN on", int,
-          h_sk_Select, int n, void *r, void *w, void *e, void *t) { return LAN ? lan_select(n, r, w, e, t) : off_select(n, r, w, e, t); }
+HLE_FORCE("_ZN2nn6socket5FcntlEiNS0_12FcntlCommandEz", WHY, int, h_sk_Fcntl, int s, int c, int v) { return (LAN || fd_host(s) >= 0) ? lan_fcntl(s, c, v) : sk_fail(); }
+HLE_FORCE("_ZN2nn6socket5FcntlEiiz", WHY, int, h_sk_Fcntl2, int s, int c, int v) { return (LAN || fd_host(s) >= 0) ? lan_fcntl(s, c, v) : sk_fail(); }
+HLE_FORCE("nnsocketFcntl", WHY, int, h_nsk_Fcntl, int s, int c, int v) { return (LAN || fd_host(s) >= 0) ? lan_fcntl(s, c, v) : sk_fail(); }
+HLE_FORCE("_ZN2nn6socket4PollEPNS0_6PollFdEmi", "offline: waits out the timeout when there is nothing to wait on, else fails; the host's poll with the LAN on or eventfds", int, h_sk_Poll,
+          void *f, uint64_t n, int t) { return (LAN || sk_has_fd(f, n)) ? lan_poll(f, n, t) : off_poll(f, n, t); }
+HLE_FORCE("_ZN2nn6socket4PollEP6pollfdmi", "offline: waits out the timeout when there is nothing to wait on, else fails; the host's poll with the LAN on or eventfds", int, h_sk_Poll2,
+          void *f, uint64_t n, int t) { return (LAN || sk_has_fd(f, n)) ? lan_poll(f, n, t) : off_poll(f, n, t); }
+HLE_FORCE("nnsocketPoll", "offline: waits out the timeout when there is nothing to wait on, else fails; the host's poll with the LAN on or eventfds", int, h_nsk_Poll,
+          void *f, uint64_t n, int t) { return (LAN || sk_has_fd(f, n)) ? lan_poll(f, n, t) : off_poll(f, n, t); }
+HLE_FORCE("_ZN2nn6socket6SelectEiPNS0_5FdSetES2_S2_PNS0_7TimeValE", "offline: waits out the timeout when there is nothing to wait on, else fails; the host's poll with the LAN on or eventfds", int,
+          h_sk_Select, int n, void *r, void *w, void *e, void *t) { return (LAN || sk_has_sel(n, r, w, e)) ? lan_select(n, r, w, e, t) : off_select(n, r, w, e, t); }
 // SDK 4's Select with plain fd_set / timeval (Dark Souls Remastered)
-HLE_FORCE("_ZN2nn6socket6SelectEiP6fd_setS2_S2_P7timeval", "offline: waits out the timeout when there is nothing to wait on, else fails; the host's poll with the LAN on", int,
-          h_sk_Select2, int n, void *r, void *w, void *e, void *t) { return LAN ? lan_select(n, r, w, e, t) : off_select(n, r, w, e, t); }
+HLE_FORCE("_ZN2nn6socket6SelectEiP6fd_setS2_S2_P7timeval", "offline: waits out the timeout when there is nothing to wait on, else fails; the host's poll with the LAN on or eventfds", int,
+          h_sk_Select2, int n, void *r, void *w, void *e, void *t) { return (LAN || sk_has_sel(n, r, w, e)) ? lan_select(n, r, w, e, t) : off_select(n, r, w, e, t); }
 HLE_FORCE("_ZN2nn6socket4RecvEiPvmNS0_7MsgFlagE", WHY, long, h_sk_Recv, int s, void *b, unsigned long n, int f) { return LAN ? lan_recvfrom(s, b, n, f, NULL, NULL) : sk_fail(); }
 HLE_FORCE("_ZN2nn6socket4RecvEiPvmi", WHY, long, h_sk_Recv2, int s, void *b, unsigned long n, int f) { return LAN ? lan_recvfrom(s, b, n, f, NULL, NULL) : sk_fail(); }
 HLE_FORCE("nnsocketRecv", WHY, long, h_nsk_Recv, int s, void *b, unsigned long n, int f) { return LAN ? lan_recvfrom(s, b, n, f, NULL, NULL) : sk_fail(); }
@@ -347,9 +396,9 @@ HLE_FORCE("_ZN2nn6socket6SendToEiPKvmNS0_7MsgFlagEPKNS0_8SockAddrEj", WHY, long,
 HLE_FORCE("_ZN2nn6socket6SendToEiPKvmiPK8sockaddrj", WHY, long, h_sk_SendTo2, int s, const void *b, unsigned long n, int f, const void *a, unsigned al) { return LAN ? lan_sendto(s, b, n, f, a, al) : sk_fail(); }
 HLE_FORCE("nnsocketRecvMsg", "bsd socket service (cut)", int, h_nsk_RecvMsg, void) { return sk_fail(); }
 HLE_FORCE("nnsocketSendMsg", "bsd socket service (cut)", int, h_nsk_SendMsg, void) { return sk_fail(); }
-HLE_FORCE("_ZN2nn6socket7EventFdEmNS0_12EventFdFlagsE", "bsd socket service (cut)", int, h_sk_EventFd, unsigned long v, int f) { (void)v; (void)f; return sk_fail(); }
-HLE_FORCE("_ZN2nn6socket11EventFdReadEiPm", "bsd socket service (cut)", int, h_sk_EventFdRead, int s, unsigned long *v) { (void)s; (void)v; return sk_fail(); }
-HLE_FORCE("_ZN2nn6socket12EventFdWriteEim", "bsd socket service (cut)", int, h_sk_EventFdWrite, int s, unsigned long v) { (void)s; (void)v; return sk_fail(); }
+HLE_FORCE("_ZN2nn6socket7EventFdEmNS0_12EventFdFlagsE", "eventfd backed by host eventfd (works offline)", int, h_sk_EventFd, unsigned long v, int f) { return sk_eventfd(v, f); }
+HLE_FORCE("_ZN2nn6socket11EventFdReadEiPm", "read host eventfd", int, h_sk_EventFdRead, int s, unsigned long *v) { return sk_eventfd_read(s, v); }
+HLE_FORCE("_ZN2nn6socket12EventFdWriteEim", "write host eventfd", int, h_sk_EventFdWrite, int s, unsigned long v) { return sk_eventfd_write(s, v); }
 HLE_FORCE("_ZN2nn6socket17ResolverGetOptionEPNS0_14ResolverOptionENS0_17ResolverOptionKeyE", "resolver (cut)", int, h_sk_ResGet, void *o, int k) { (void)o; (void)k; return sk_fail(); }
 HLE_FORCE("_ZN2nn6socket17ResolverSetOptionERKNS0_14ResolverOptionE", "resolver (cut)", int, h_sk_ResSet, const void *o) { (void)o; return sk_fail(); }
 HLE_FORCE("nnsocketResolverGetOption", "resolver (cut)", int, h_nsk_ResGet, void *o, int k) { (void)o; (void)k; return sk_fail(); }

@@ -1,8 +1,8 @@
 // ---------------- NVN state shadow ----------------
-static struct {
-    const prog_t *prog; vkshader_t *sh[6]; uint64_t comp_key; int prog_ok;
-    p_bind_buf ubo[6][16], ssbo[6][16];
-    uint64_t tex[6][256], samp[6][128], img[6][32], tex_sseq[6][256], samp_sseq[6][128];   // *_sseq: the sampler registrations made before the bind (gfx_vk_tex.c vk_samp_at)
+typedef struct {
+    const prog_t *prog; vkshader_t *sh[8]; uint64_t comp_key; int prog_ok;
+    p_bind_buf ubo[8][16], ssbo[8][16];
+    uint64_t tex[8][256], samp[8][128], img[8][32], tex_sseq[8][256], samp_sseq[8][128];   // *_sseq: the sampler registrations made before the bind (gfx_vk_tex.c vk_samp_at)
     blend_st blend[8]; color_st color; chmask_st chmask; ms_st ms; poly_st poly; ds_st ds;
     uint32_t vattr[16]; vs_st vstream[16]; NVNbufferRange vbuf[16];
     float vp[16][4]; float dnear, dfar; p_scissor sc; int sc_set; uint8_t vp_sw[16][4];   // vp_sw: viewport swizzles XOR the identity (p_vp_swizzle)
@@ -14,7 +14,8 @@ static struct {
     // the open render pass
     int pass_open; uint32_t pass_w, pass_h; VkFormat cfmt[8], dfmt; VkImageAspectFlags daspect; uint32_t samples; int ncol;
     VkPipeline bound_pipe; int rp_pass;   // rp_pass: the open pass began with vkCmdBeginRenderPass
-} S;
+} exec_state_t;
+static exec_state_t S;
 static p_tf_bind g_tf[4]; static uint64_t g_tf_off[4]; static int g_tf_on, g_tf_in_pass; static uint32_t g_tf_verts;   // transform feedback: buffers, bytes written into each, capture on, a capture in the open pass (xfb_begin), vertices captured since Begin
 static int g_depth_zero = 1, g_lower_left;
 static int g_queue_origin_ll;   // the raster flip is NVN queue state, captured at initialization rather than changed with the device origin
@@ -30,8 +31,12 @@ static int g_x_depth_clear_color;
 // Lower-left mode then stores the window image bottom-up (GL's rows), so the present flips it as nvn_mtl.m does (Celeste's MonoGame keeps NVN's default lower-left origin)
 int vk_window_bottom_up(void) { return g_lower_left && g_flipy; }
 static uint64_t g_pushh[2];
+static uint64_t g_c2h[8];
+static int g_c2_check; static uint64_t g_c2_checked, g_c2_bad;   // DM_VK_X_SETVERIFY: c2 segments found by g_c2h built again and compared (drv_shared)
+static uint64_t g_sseqh[8], g_ssboh[8];   // the same for the slots' sampler registration counts (S.tex_sseq, S.samp_sseq) and the storage buffers (S.ssbo): with g_c2h, a stage's bindings (rmemo_key)
 static void state_reset(void) {
     memset(&S, 0, sizeof S); g_pushh[0] = g_pushh[1] = 0;
+    memset(g_c2h, 0, sizeof g_c2h); memset(g_sseqh, 0, sizeof g_sseqh); memset(g_ssboh, 0, sizeof g_ssboh);
     S.dnear = 0; S.dfar = 1;
     S.chmask.mask = 0xffffffffu;
     S.color.logic_op = 3;
@@ -40,7 +45,43 @@ static void state_reset(void) {
     S.smask[0] = S.smask[1] = S.swmask[0] = S.swmask[1] = 0xff;
     for (int i = 0; i < 8; i++) { S.blend[i].target = i; S.blend[i].src_rgb = S.blend[i].src_a = 2; S.blend[i].dst_rgb = S.blend[i].dst_a = 1; S.blend[i].eq_rgb = S.blend[i].eq_a = 1; }
 }
-static void prewarm_start(void); static void compute_warm_start(void); static void build_dump(void);
+// Per-NVN-queue state shadow: multi-queue games (e.g. OoT's 7 queues interleaved via WaitEvent) expect each queue to retain its own bound state.
+enum { MAX_NVN_QST = 16 };
+typedef struct { const void *q; exec_state_t st; uint64_t pushh[2], c2h[8], sseqh[8], ssboh[8]; } nvn_qst_t;
+static nvn_qst_t *g_qst; static int g_nqst, g_cur_qst = -1;
+void vk_set_queue(const void *q) {
+    if (!q) return;
+    if (g_cur_qst >= 0 && g_qst[g_cur_qst].q == q) return;
+    if (!g_qst) g_qst = calloc(MAX_NVN_QST, sizeof *g_qst);
+    if (!g_qst) return;
+    if (g_cur_qst >= 0) {
+        g_qst[g_cur_qst].st = S;
+        memcpy(g_qst[g_cur_qst].pushh, g_pushh, sizeof g_pushh);
+        memcpy(g_qst[g_cur_qst].c2h, g_c2h, sizeof g_c2h);
+        memcpy(g_qst[g_cur_qst].sseqh, g_sseqh, sizeof g_sseqh);
+        memcpy(g_qst[g_cur_qst].ssboh, g_ssboh, sizeof g_ssboh);
+    }
+    for (int i = 0; i < g_nqst; i++) if (g_qst[i].q == q) {
+        S = g_qst[i].st;
+        memcpy(g_pushh, g_qst[i].pushh, sizeof g_pushh);
+        memcpy(g_c2h, g_qst[i].c2h, sizeof g_c2h);
+        memcpy(g_sseqh, g_qst[i].sseqh, sizeof g_sseqh);
+        memcpy(g_ssboh, g_qst[i].ssboh, sizeof g_ssboh);
+        g_cur_qst = i;
+        return;
+    }
+    int idx = g_nqst < MAX_NVN_QST ? g_nqst++ : MAX_NVN_QST - 1;
+    state_reset();
+    g_qst[idx].q = q;
+    g_qst[idx].st = S;
+    memcpy(g_qst[idx].pushh, g_pushh, sizeof g_pushh);
+    memcpy(g_qst[idx].c2h, g_c2h, sizeof g_c2h);
+    memcpy(g_qst[idx].sseqh, g_sseqh, sizeof g_sseqh);
+    memcpy(g_qst[idx].ssboh, g_ssboh, sizeof g_ssboh);
+    g_cur_qst = idx;
+}
+static void prewarm_start(void); static void compute_warm_start(void); static void compute_warm_wait(void); static void build_dump(void);
+static _Atomic int g_cw_running; static int g_pw_sync;
 static uint64_t g_set_epoch = 1;   // the submission the descriptor set cache belongs to (stage_set)
 static int32_t g_pass_bb[4];   // bounding box of the scissors the open pass's draws used (x0 y0 x1 y1)
 static int g_cb_draws;   // draws in the command buffer being recorded (vk_cmd_split after DM_VK_CB_DRAWS draws, 0 = never)
@@ -69,9 +110,6 @@ static int g_c2fast = 1;   // DM_VK_C2_FAST (x_read; drv_shared)
 // and only bind_handles_rec changes those, so it keeps g_c2h[st], an order-free hash of every non-zero slot (O(1) a bind). drv_shared then finds an equal
 // segment by that hash instead of building 4 KB and hashing 2.4 KB of it for every draw whose bindings changed (Sifu's bindless pool shaders all read c2:
 // the driver segments went from 4 to 12 ms a frame), and builds a new one straight into the scratch memory
-static uint64_t g_c2h[6];
-static int g_c2_check; static uint64_t g_c2_checked, g_c2_bad;   // DM_VK_X_SETVERIFY: c2 segments found by g_c2h built again and compared (drv_shared)
-static uint64_t g_sseqh[6], g_ssboh[6];   // the same for the slots' sampler registration counts (S.tex_sseq, S.samp_sseq) and the storage buffers (S.ssbo): with g_c2h, a stage's bindings (rmemo_key)
 static inline uint64_t c2mix(uint64_t k, uint64_t v) {
     if (!v) return 0;
     uint64_t x = (k + 1) * 0x9E3779B97F4A7C15ull ^ v; x ^= x >> 31; x *= 0xBF58476D1CE4E5B9ull; x ^= x >> 29; x *= 0x94D049BB133111EBull; return x ^ (x >> 32);
@@ -108,6 +146,7 @@ static uint64_t g_x_flat[8]; static int g_x_flat_mode[8], g_x_nflat;   // DM_VK_
 static uint64_t g_x_logfs;   // DM_VK_LOG_FS=<fragment shader key> (live): one line per draw with it, with its samplers as the draw sees them
 static int g_rd_touch = 1, g_x_rdkeep, g_x_nskipvs; static uint64_t g_x_skipvs[8];   // DM_VK_RD_TOUCH, DM_VK_X_RDKEEP, DM_VK_X_SKIPVS (see prepare_draw)
 static int g_x_nskipfs; static uint64_t g_x_skipfs[16];   // DM_VK_X_SKIPFS: bounded live fragment-shader bisection
+static int g_x_nskipcs; static uint64_t g_x_skipcs[16];   // DM_VK_X_SKIPCS: bounded live compute-shader bisection
 static uint64_t g_x_cutfs, g_prev_fs;   // DM_VK_X_CUTFS: isolate a fragment shader between pass dumps
 static uint64_t g_list_vs, g_list_fs;
 static char g_x_tracesize[40], g_x_traceframe[40]; static int g_x_traceframe_on;
@@ -196,6 +235,7 @@ static void x_read(void) { cpu_ready_config(); { const char *e = getenv("DM_VK_D
       if ((e = getenv("DM_VK_SAMP_LOG")) && atoi(e) > 0) { if (!(first && atoi(e) == g_vk_samp_log_boot)) g_vk_samp_log = atoi(e); setenv("DM_VK_SAMP_LOG", "0", 1); } first = 0; } g_x_nosetmemo = (e = getenv("DM_VK_X_NOSETMEMO")) && atoi(e); g_x_setverify = (e = getenv("DM_VK_X_SETVERIFY")) && atoi(e); g_gs_split = (e = getenv("DM_VK_GS_SPLIT")) && atoi(e); g_gs_split_batch = !((e = getenv("DM_VK_GS_SPLIT_BATCH")) && !atoi(e));
     g_x_nskipvs = 0; for (const char *q = getenv("DM_VK_X_SKIPVS"); q && *q && g_x_nskipvs < 8;) { char *n; uint64_t v = strtoull(q, &n, 16); if (n == q) break; if (v) g_x_skipvs[g_x_nskipvs++] = v; q = *n ? n + 1 : n;  }
     g_x_nskipfs = 0; for (const char *q = getenv("DM_VK_X_SKIPFS"); q && *q && g_x_nskipfs < 16;) { char *n; uint64_t v = strtoull(q, &n, 16); if (n == q) break; if (v) g_x_skipfs[g_x_nskipfs++] = v; q = *n ? n + 1 : n; }
+    g_x_nskipcs = 0; for (const char *q = getenv("DM_VK_X_SKIPCS"); q && *q && g_x_nskipcs < 16;) { char *n; uint64_t v = strtoull(q, &n, 16); if (n == q) break; if (v) g_x_skipcs[g_x_nskipcs++] = v; q = *n ? n + 1 : n; }
     g_x_cutfs = (e = getenv("DM_VK_X_CUTFS")) ? strtoull(e, NULL, 16) : 0;
     g_defer_clear = (e = getenv("DM_VK_DEFER_CLEAR")) && atoi(e);
     g_blend_copy = !((e = getenv("DM_VK_BLEND_COPY")) && !atoi(e));

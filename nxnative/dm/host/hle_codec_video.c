@@ -35,14 +35,159 @@ static inline void dm_movie_stopped(const void *d) { (void)d; }
 typedef struct movie_vt_control { int cancelled; } movie_vt_control;
 static inline void movie_vt_cancel(movie_vt_control *c) { if (c) c->cancelled = 1; }
 static inline void movie_vt_continue(movie_vt_control *c) { if (c) c->cancelled = 0; }
-typedef struct mav1 mav1;
 typedef struct { const uint8_t *y, *uv; size_t ystride, uvstride; int w, h, matrix, full_range; int64_t ts; } mav1_picture;
-static inline mav1 *mav1_new(movie_vt_control *c) { (void)c; static int once; if (!once++) LOG("[RED] nn::codec AV1: decoder not wired on Android yet"); return NULL; }
+#ifdef __ANDROID__
+#include <media/NdkMediaCodec.h>
+#include <media/NdkMediaFormat.h>
+typedef struct mav1 {
+    AMediaCodec *mc;
+    int fw, fh, fstride, fslice, fcolor, cl, ct, cr, cb, fstandard, ffull;
+    int64_t nin, nout;
+    uint8_t *buf; size_t cap;
+    char name[64];
+    int red;
+} mav1;
+static void mav1_read_format(mav1 *a) {
+    AMediaFormat *f = AMediaCodec_getOutputFormat(a->mc); int32_t v;
+    a->fw = AMediaFormat_getInt32(f, AMEDIAFORMAT_KEY_WIDTH, &v) ? v : 0;
+    a->fh = AMediaFormat_getInt32(f, AMEDIAFORMAT_KEY_HEIGHT, &v) ? v : 0;
+    a->fstride = AMediaFormat_getInt32(f, AMEDIAFORMAT_KEY_STRIDE, &v) && v >= a->fw ? v : a->fw;
+    a->fslice = AMediaFormat_getInt32(f, AMEDIAFORMAT_KEY_SLICE_HEIGHT, &v) && v >= a->fh ? v : a->fh;
+    a->fcolor = AMediaFormat_getInt32(f, AMEDIAFORMAT_KEY_COLOR_FORMAT, &v) ? v : 0;
+    a->fstandard = AMediaFormat_getInt32(f, "color-standard", &v) ? v : 0;
+    a->ffull = AMediaFormat_getInt32(f, "color-range", &v) && v == 1;
+    int32_t l, t, r, b;
+    if (AMediaFormat_getRect(f, AMEDIAFORMAT_KEY_DISPLAY_CROP, &l, &t, &r, &b) && l >= 0 && t >= 0 && r >= l && b >= t && r < a->fw && b < a->fh) {
+        a->cl = l; a->ct = t; a->cr = r; a->cb = b;
+    } else {
+        a->cl = a->ct = 0; a->cr = a->fw > 0 ? a->fw - 1 : -1; a->cb = a->fh > 0 ? a->fh - 1 : -1;
+    }
+    LOG("[movie] AV1: output %dx%d stride %d slice %d color %#x crop %d,%d-%d,%d std %d full %d",
+        a->fw, a->fh, a->fstride, a->fslice, a->fcolor, a->cl, a->ct, a->cr, a->cb, a->fstandard, a->ffull);
+    AMediaFormat_delete(f);
+}
+static int mav1_dequeue(mav1 *a, int64_t wait_us, mav1_picture *o) {
+    if (!a || !a->mc) return 0;
+    for (;;) {
+        AMediaCodecBufferInfo bi;
+        ssize_t i = AMediaCodec_dequeueOutputBuffer(a->mc, &bi, wait_us);
+        if (i == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED) { mav1_read_format(a); continue; }
+        if (i == AMEDIACODEC_INFO_OUTPUT_BUFFERS_CHANGED) continue;
+        if (i < 0) return 0;
+        if (!a->fw) mav1_read_format(a);
+        size_t n = 0; uint8_t *b = AMediaCodec_getOutputBuffer(a->mc, (size_t)i, &n);
+        int ok = 0;
+        if (b && bi.size > 0 && !(bi.flags & AMEDIACODEC_BUFFER_FLAG_CODEC_CONFIG) &&
+            bi.offset >= 0 && (size_t)bi.offset <= n && (size_t)bi.size <= n - (size_t)bi.offset) {
+            const uint8_t *src = b + bi.offset; size_t sn = (size_t)bi.size;
+            int cw = a->fw, ch = a->fh, stride = a->fstride, slice = a->fslice;
+            int l = a->cl, t = a->ct, r = a->cr, bot = a->cb;
+            int cf = (a->fcolor == 19) ? 19 : 21;
+            if (cw > 0 && ch > 0 && stride >= cw && slice >= ch && l >= 0 && t >= 0 && r >= l && bot >= t && r < cw && bot < ch) {
+                int w = r - l + 1, h = bot - t + 1, uvw = (w + 1) / 2, uvh = (h + 1) / 2;
+                size_t ysz = (size_t)stride * slice, cs = cf == 19 ? (size_t)(stride + 1) / 2 : (size_t)stride;
+                size_t cbase = ysz + (size_t)(t / 2) * cs + (size_t)(cf == 19 ? l / 2 : l);
+                size_t vbase = cf == 19 ? cbase + cs * (size_t)((slice + 1) / 2) : cbase + 1;
+                size_t step = cf == 19 ? 1 : 2;
+                if ((size_t)bot * stride + (size_t)r < sn && vbase + (size_t)(uvh - 1) * cs + (size_t)(uvw - 1) * step < sn) {
+                    size_t need = (size_t)w * h + (size_t)uvw * 2 * uvh;
+                    if (need > a->cap) { uint8_t *nb = realloc(a->buf, need); if (nb) { a->buf = nb; a->cap = need; } }
+                    if (a->buf && a->cap >= need) {
+                        for (int y = 0; y < h; y++) memcpy(a->buf + (size_t)y * w, src + (size_t)(t + y) * stride + l, (size_t)w);
+                        uint8_t *uv = a->buf + (size_t)w * h;
+                        for (int y = 0; y < uvh; y++) for (int x = 0; x < uvw; x++) {
+                            size_t at = (size_t)y * cs + (size_t)x * step;
+                            *uv++ = src[cbase + at]; *uv++ = src[vbase + at];
+                        }
+                        o->y = a->buf; o->uv = a->buf + (size_t)w * h;
+                        o->ystride = (size_t)w; o->uvstride = (size_t)uvw * 2;
+                        o->w = w; o->h = h;
+                        o->matrix = a->fstandard == 1 ? 2 : a->fstandard == 6 ? 5 : (h >= 720 ? 2 : 1);
+                        o->full_range = a->ffull;
+                        o->ts = bi.presentationTimeUs * 1000;
+                        a->nout++;
+                        ok = 1;
+                    }
+                }
+            }
+        }
+        AMediaCodec_releaseOutputBuffer(a->mc, (size_t)i, false);
+        if (ok) return 1;
+        if (bi.flags & AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM) return 0;
+        wait_us = 0;
+    }
+}
+static mav1 *mav1_new(movie_vt_control *c) {
+    (void)c;
+    AMediaCodec *mc = AMediaCodec_createDecoderByType("video/av01");
+    if (!mc) { LOG("[RED] nn::codec AV1: MediaCodec has no video/av01 decoder"); return NULL; }
+    AMediaFormat *f = AMediaFormat_new();
+    AMediaFormat_setString(f, AMEDIAFORMAT_KEY_MIME, "video/av01");
+    AMediaFormat_setInt32(f, AMEDIAFORMAT_KEY_WIDTH, 1920);
+    AMediaFormat_setInt32(f, AMEDIAFORMAT_KEY_HEIGHT, 1080);
+    AMediaFormat_setInt32(f, AMEDIAFORMAT_KEY_MAX_INPUT_SIZE, 4 << 20);
+    media_status_t st = AMediaCodec_configure(mc, f, NULL, NULL, 0);
+    if (st == AMEDIA_OK) st = AMediaCodec_start(mc);
+    AMediaFormat_delete(f);
+    if (st != AMEDIA_OK) { LOG("[RED] nn::codec AV1: MediaCodec configure/start failed (%d)", (int)st); AMediaCodec_delete(mc); return NULL; }
+    mav1 *a = calloc(1, sizeof *a);
+    a->mc = mc;
+    char *nm = NULL; AMediaCodec_getName(mc, &nm);
+    snprintf(a->name, sizeof a->name, "%s", nm ? nm : "MediaCodec");
+    if (nm) AMediaCodec_releaseName(mc, nm);
+    LOG("[movie] AV1: MediaCodec decoder %s", a->name);
+    return a;
+}
+static void mav1_free(mav1 *a) {
+    if (!a) return;
+    if (a->mc) { AMediaCodec_stop(a->mc); AMediaCodec_delete(a->mc); }
+    free(a->buf); free(a);
+}
+static void mav1_reset(mav1 *a) {
+    if (!a || !a->mc) return;
+    AMediaCodec_flush(a->mc);
+    a->nin = a->nout = 0;
+}
+static int mav1_decode(mav1 *a, const uint8_t *d, size_t n, int64_t ts, mav1_picture *o) {
+    if (!a || !a->mc || !d || !n) return 0;
+    ssize_t idx = -1;
+    for (int tries = 0; tries < 50; tries++) {
+        idx = AMediaCodec_dequeueInputBuffer(a->mc, 2000);
+        if (idx >= 0) break;
+        if (mav1_dequeue(a, 0, o) == 1) {
+            idx = AMediaCodec_dequeueInputBuffer(a->mc, 2000);
+            if (idx >= 0) {
+                size_t cap = 0; uint8_t *ib = AMediaCodec_getInputBuffer(a->mc, (size_t)idx, &cap);
+                if (ib && cap >= n) { memcpy(ib, d, n); AMediaCodec_queueInputBuffer(a->mc, (size_t)idx, 0, n, (uint64_t)(ts / 1000), 0); a->nin++; }
+                else AMediaCodec_queueInputBuffer(a->mc, (size_t)idx, 0, 0, (uint64_t)(ts / 1000), 0);
+            }
+            return 1;
+        }
+    }
+    if (idx < 0) { if (!a->red++) LOG("[RED] nn::codec AV1: no free MediaCodec input buffer"); return -1; }
+    size_t cap = 0; uint8_t *ib = AMediaCodec_getInputBuffer(a->mc, (size_t)idx, &cap);
+    if (!ib || cap < n) { if (!a->red++) LOG("[RED] nn::codec AV1: packet %zu exceeds input buffer %zu", n, cap); AMediaCodec_queueInputBuffer(a->mc, (size_t)idx, 0, 0, (uint64_t)(ts / 1000), 0); return -1; }
+    memcpy(ib, d, n);
+    if (AMediaCodec_queueInputBuffer(a->mc, (size_t)idx, 0, n, (uint64_t)(ts / 1000), 0) != AMEDIA_OK) return -1;
+    a->nin++;
+    return mav1_dequeue(a, 0, o);
+}
+static int mav1_next(mav1 *a, int dr, mav1_picture *o) {
+    if (!a || !a->mc) return 0;
+    if (!dr) return mav1_dequeue(a, 0, o);
+    if (a->nin > a->nout) return mav1_dequeue(a, 2000, o);
+    return mav1_dequeue(a, 0, o);
+}
+static const char *mav1_backend(const mav1 *a) { return a && a->name[0] ? a->name : "none"; }
+#else
+typedef struct mav1 mav1;
+static inline mav1 *mav1_new(movie_vt_control *c) { (void)c; static int once; if (!once++) LOG("[RED] nn::codec AV1: decoder not wired on this host"); return NULL; }
 static inline void mav1_free(mav1 *a) { (void)a; }
 static inline void mav1_reset(mav1 *a) { (void)a; }
 static inline int mav1_decode(mav1 *a, const uint8_t *d, size_t n, int64_t ts, mav1_picture *o) { (void)a; (void)d; (void)n; (void)ts; (void)o; return 0; }
 static inline int mav1_next(mav1 *a, int dr, mav1_picture *o) { (void)a; (void)dr; (void)o; return 0; }
 static inline const char *mav1_backend(const mav1 *a) { (void)a; return "none"; }
+#endif
 
 #define CV_MAGIC 0x56436d44u        // 'DmCV'
 #define CV_SYNC 0x53436d44u         // 'DmCS': a sync handle the host made (dec id, index, generation)

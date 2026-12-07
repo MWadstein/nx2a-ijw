@@ -247,7 +247,11 @@ static vkimg_t *img_new(const tex_t *t, const vkfmt_t *f) {
     VkImageUsageFlags u = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     if (fp.optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT) u |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
     if (fp.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT) u |= VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+    int ext_storage = 0;
     if ((dm_sdk_ounce() || (d->flags & NVN_TEXTURE_FLAGS_IMAGE)) && (fp.optimalTilingFeatures & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT)) u |= VK_IMAGE_USAGE_STORAGE_BIT;
+    else if ((dm_sdk_ounce() || (d->flags & NVN_TEXTURE_FLAGS_IMAGE)) && !f->compressed && im->aspect == VK_IMAGE_ASPECT_COLOR_BIT && vk_int_fmt(f->bpb, 0) != VK_FORMAT_UNDEFINED) {
+        u |= VK_IMAGE_USAGE_STORAGE_BIT; ext_storage = 1;
+    }
     // a block-compressed texture can be drawn into through a view in the uncompressed format of its block size (Mario Kart 8 Deluxe writes BC3 blocks into its
     // reflection cubemaps through RGBA32UI views): with EXTENDED_USAGE the image may carry a usage its own format lacks, and an attachment view needs it on the image
     if (f->compressed && !f->dec && (f->bpb == 16 || f->bpb == 8)) { VkFormatProperties up; vkGetPhysicalDeviceFormatProperties(V.pd, f->bpb == 16 ? VK_FORMAT_R32G32B32A32_UINT : VK_FORMAT_R32G32_UINT, &up);
@@ -261,7 +265,7 @@ static vkimg_t *img_new(const tex_t *t, const vkfmt_t *f) {
     if (im->samples > 1) ci.flags &= ~(VkImageCreateFlags)VK_IMAGE_CREATE_2D_ARRAY_COMPATIBLE_BIT;
     VkFormat fl[4] = {f->vk, srgb_twin(f->vk), 0, 0}; uint32_t nfl = fl[1] ? 2 : 1;
     VkImageFormatListCreateInfo fli = {VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO, NULL, nfl, fl};
-    if (!f->compressed && (ubwc_mode() & (im->aspect == VK_IMAGE_ASPECT_COLOR_BIT ? 1 : 2))) {   // (a depth format has no twin: a list of itself, no MUTABLE_FORMAT)
+    if (!f->compressed && !ext_storage && (ubwc_mode() & (im->aspect == VK_IMAGE_ASPECT_COLOR_BIT ? 1 : 2))) {   // (a depth format has no twin: a list of itself, no MUTABLE_FORMAT)
         im->fixed_fmt = 1; im->fmt2 = fl[1]; ci.pNext = &fli;
         // a colour image flagged as an image may be stored into as integers (a shader declares r32ui over an RGBA8 texture, FINAL FANTASY TACTICS' UI composite:
         // tex_desc_for): with DM_VK_UBWC bit 4, its list takes the uint and the sint format of its texel size, which a storage view in them then may use
@@ -401,6 +405,13 @@ extern uint64_t g_tex_frame;   // presents so far, for the packaged textures' la
 // last EVICT_KEEP presents go (their memory now holds another texture; one drawn again is made and filled again). Called with g_img_mu held
 enum { EVICT_KEEP = 60 };
 static uint64_t g_img_n, g_img_bytes, g_img_evicted;   // live images and their bytes, images evicted so far (vk_tex_sweep's line)
+void vk_tex_mem_stats(uint64_t *n, uint64_t *bytes, uint64_t *evicted) {
+    pthread_mutex_lock(&g_img_mu);
+    if (n) *n = g_img_n;
+    if (bytes) *bytes = g_img_bytes;
+    if (evicted) *evicted = g_img_evicted;
+    pthread_mutex_unlock(&g_img_mu);
+}
 static void img_drop(vkimg_t *im) { if (im->bc_draw) { vkimg_t *d = im->bc_draw; vk_lrz_forget(d); vk_tex_view_drop_all(d); if (d->sub) vk_defer_free_image_sub(d->img, d->sub); else vk_defer_free_image(d->img, d->mem); free(d); }
     vk_lrz_forget(im); if (im->lin_mem) nvn_dirty_release(im->lin_mem, im->lin_len); if (im->packaged && !im->pkg_released && im->pkg_mem) nvn_dirty_release(im->pkg_mem, im->pkg_len); g_img_n--; g_img_bytes -= im->size > 0 ? (uint64_t)im->size : 0; alias_unlink(im); vk_tex_view_drop_all(im); if (im->full) vk_defer_free_view(im->full); if (im->sub) vk_defer_free_image_sub(im->img, im->sub); else vk_defer_free_image(im->img, im->mem); free(im); }
 static void evict_overlaps(uint64_t pool, int64_t off, int64_t size) {
@@ -530,8 +541,16 @@ void vk_tex_drop_pool(const void *pool) {   // the pool is finalized: its textur
     pthread_mutex_unlock(&g_img_mu);
 }
 // CPU-written textures (WriteTexels / a dirty first use): packaged from now on
+extern uint64_t g_tex_gen;
 static nvn_hmap g_cpu_written = {.klen = sizeof(uint64_t)}; static pthread_mutex_t g_cw_mu = PTHREAD_MUTEX_INITIALIZER;
-void mtl_tex_cpu_written(const tex_t *t) { if (!t->serial) return; pthread_mutex_lock(&g_cw_mu); nvn_hm_put(&g_cpu_written, &t->serial, (void *)1); pthread_mutex_unlock(&g_cw_mu); }
+void mtl_tex_cpu_written(const tex_t *t) {
+    if (!t->serial) return;
+    pthread_mutex_lock(&g_cw_mu);
+    int added = nvn_hm_get(&g_cpu_written, &t->serial) == NULL;
+    if (added) nvn_hm_put(&g_cpu_written, &t->serial, (void *)1);
+    pthread_mutex_unlock(&g_cw_mu);
+    if (added) __atomic_fetch_add(&g_tex_gen, 1, __ATOMIC_RELEASE);
+}
 // Linear textures (LINEAR) in a pool are their storage on the Switch: the CPU writes the pool memory and the GPU reads it (Metal's tex_linear makes them on the pool buffer).
 // Hades II rasterizes its glyphs on the CPU into a 1024x1216 R8 IMAGE|LINEAR atlas (pool CPU_UNCACHED|GPU_CACHED, no flush, no WriteTexels) and decodes its Bink movies
 // into linear planes: as GPU-only images of zeros all text, the title art and the movies were blank. A Vulkan image cannot be bound to the pool's memory (a dedicated
@@ -588,6 +607,7 @@ static int cpu_storage_gpu_written(const tex_t *t) {
     pthread_mutex_unlock(&g_img_mu);
     return written;
 }
+int nvn_flushed(const void *p, uint64_t n);
 static int cpu_content_tex(const tex_t *t, const vkfmt_t *f) {
     static int on = -1; if (on < 0) { const char *e = getenv("DM_NVN_STORAGE_FIRST_USE"); on = !e || atoi(e) != 0; }
     if (!on || !t->pool || t->has_layout || t->d.samples > 1) return 0;
@@ -599,33 +619,46 @@ static int cpu_content_tex(const tex_t *t, const vkfmt_t *f) {
     // (1024x1024, 4 to 18 layers) into CPU-uncached pools with no flush; left out, they were images of zeros and no text was drawn anywhere
     if (t->d.flags & ((DM_GAME_TEX_CPU_UNCACHED && guest_comp ? 0 : NVN_TEXTURE_FLAGS_COMPRESSIBLE) | NVN_TEXTURE_FLAGS_LINEAR | NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET | NVN_TEXTURE_FLAGS_SPARSE)) return 0;
     int no_cpu = (t->pool->flags & NVN_MEMORY_POOL_FLAGS_CPU_NO_ACCESS) != 0;
+    static int flush_fill = -1; if (flush_fill < 0) { const char *e = getenv("DM_NVN_FLUSH_FILL"); flush_fill = !e || atoi(e) != 0; }
+    int flushed = !no_cpu && flush_fill && nvn_flushed(t->mem, t->L.size);
     int initial_only = 0;
     // IMAGE (a render target or storage image) does not exclude a compressed texture: BC and ASTC are neither, so its bytes at first use are the CPU's.
     if (!guest_comp && (t->d.flags & NVN_TEXTURE_FLAGS_IMAGE)) {
-        if (!no_cpu || t->d.target != NVN_TEXTURE_TARGET_2D) return 0;
-        // Luigi's Mansion 3 binds prefilled R8 and RGB9E5 atlases this way. Profiles
-        // can seed these images once, without treating their storage as CPU-writable.
-        static int enabled = -1;
-        if (enabled < 0) { const char *e = getenv("DM_NVN_CPU_NO_ACCESS_IMAGE_FIRST_USE"); enabled = e && atoi(e) != 0; }
-        if (!enabled) return 0;
-        initial_only = 1;
+        if (flushed) {
+            initial_only = 1;
+        } else {
+            if (!no_cpu || t->d.target != NVN_TEXTURE_TARGET_2D) return 0;
+            // Luigi's Mansion 3 binds prefilled R8 and RGB9E5 atlases this way. Profiles
+            // can seed these images once, without treating their storage as CPU-writable.
+            static int enabled = -1;
+            if (enabled < 0) { const char *e = getenv("DM_NVN_CPU_NO_ACCESS_IMAGE_FIRST_USE"); enabled = e && atoi(e) != 0; }
+            if (!enabled) return 0;
+            initial_only = 1;
+        }
     }
     // CPU-filled 2D tables need the same first upload as compressed/3D textures. NieR's
     // 256x16 RGBA8 LUT had 16,384 nonzero storage bytes but an all-black GPU image; its
     // final colour pass consequently erased an otherwise correct title image.
-    // CPU-accessible 2D storage has its own opt-in and uses the tracked upload path.
+    // Storage flushed by nvnMemoryPoolFlushMappedRange before first use (matching nvn_mtl.m
+    // tex_init_fill) or in a CPU_NO_ACCESS pool is also uploaded on first use.
     static int tex2d = -1; if (tex2d < 0) { const char *e = getenv("DM_NVN_CPU_TEX2D_FIRST_USE"); tex2d = e && atoi(e) != 0; }
-    if (!guest_comp && t->d.target != 2 &&
-        ((!initial_only && (!tex2d || no_cpu)) || f->depth || f->stencil ||
-         (t->d.flags & (NVN_TEXTURE_FLAGS_DISPLAY | NVN_TEXTURE_FLAGS_VIDEO_DECODE)) || cpu_storage_gpu_written(t))) return 0;
+    if (!guest_comp && t->d.target != 2) {
+        if (f->depth || f->stencil || (t->d.flags & (NVN_TEXTURE_FLAGS_DISPLAY | NVN_TEXTURE_FLAGS_VIDEO_DECODE)) || cpu_storage_gpu_written(t)) return 0;
+        if (!initial_only) {
+            if (flushed) { if (!DM_GAME_TEX_DIRTY_UPLOAD) initial_only = 1; }
+            else if (no_cpu) initial_only = 1;
+            else if (!tex2d) return 0;
+        }
+    }
     if (!mem_any(t->mem, t->L.size)) return 0;
     if (initial_only) {
         static int n;
-        if (n++ < 16) VKLOG("texture %ux%u nvn format %#x at pool %p+%#llx: initial IMAGE data uploaded from CPU_NO_ACCESS storage",
-                            t->d.width, t->d.height, t->d.format, (const void *)t->pool, (unsigned long long)t->off);
+        if (n++ < 16) VKLOG("texture %ux%ux%u nvn format %#x at pool %p+%#llx (pool flags %#x): initial data uploaded (%s)",
+                            t->d.width, t->d.height, t->d.depth, t->d.format, (const void *)t->pool, (unsigned long long)t->off, t->pool->flags,
+                            flushed ? "flushed before first use" : "CPU_NO_ACCESS storage");
         return TEX_CONTENT_INITIAL;
     }
-    static int n; if (n++ < 8) VKLOG("texture %ux%ux%u nvn format %#x at %p (pool flags %#x): the CPU filled it before its first use: uploaded from its storage", t->d.width, t->d.height, t->d.depth, t->d.format, (const void *)t->mem, t->pool->flags);
+    static int n; if (n++ < 16) VKLOG("texture %ux%ux%u nvn format %#x at %p (pool flags %#x): the CPU filled it before its first use (%s): uploaded from its storage", t->d.width, t->d.height, t->d.depth, t->d.format, (const void *)t->mem, t->pool->flags, flushed ? "flushed" : "storage");
     mtl_tex_cpu_written(t);
     return TEX_CONTENT_TRACKED;
 }

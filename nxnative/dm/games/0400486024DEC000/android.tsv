@@ -1,0 +1,9 @@
+# The Legend of Zelda: Ocarina of Time (Switch 2, update v131072) on Android
+status	experimental
+package	org.nx2a.t0400486024dec000
+orientation	landscape
+graphics	nvn
+# OoT's NDSR pre-pass and anti-aliasing write RGBA8/RGB9E5 targets through R32_UINT storage views (vk_tex_view_as).
+env	DM_VK_UBWC=7
+# Ampere shaders assume 32-lane warp/subgroup operations (Adreno 830 otherwise picks 64/128).
+env	DM_VK_SUBGROUP_PIN=32

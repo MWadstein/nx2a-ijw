@@ -59,7 +59,7 @@ static int lazy_peek_stage(uint64_t key) {
     uint8_t hdr[44]; ssize_t nr = read(fd, hdr, sizeof hdr); close(fd);
     if (nr != (ssize_t)sizeof hdr || memcmp(hdr, "DMSV", 4)) return -1;
     uint32_t ver, n; bent e; memcpy(&ver, hdr + 4, 4); memcpy(&n, hdr + 8, 4); memcpy(&e, hdr + 12, sizeof e);
-    if (ver < 1 || ver > 2 || n != 1 || e.key != key || e.stage > 5) return -1;
+    if (ver < 1 || ver > 2 || n != 1 || e.key != key || e.stage > 7) return -1;
     return (int)e.stage;
 }
 // Validate only the index before publishing pointers into the mapping. Payloads
@@ -75,7 +75,7 @@ void vk_shaders_open(const char *path) {
     uint64_t table_end = 12 + 32ull * n;
     if (table_end > sz) bad = 1;
     else for (uint32_t i = 0; i < n; i++) { const bent *e = &t[i];
-        if (e->stage > 5 || (i && e->key <= t[i - 1].key) || (ver == 1 && e->spv_size) ||
+        if (e->stage > 7 || (i && e->key <= t[i - 1].key) || (ver == 1 && e->spv_size) ||
             e->spv_off < table_end || (uint64_t)e->spv_off + e->spv_len > sz ||
             e->refl_off < table_end || (uint64_t)e->refl_off + e->refl_len > sz || e->refl_len < 20) { bad++; continue; }
         raw += e->spv_size ? e->spv_size : e->spv_len; stored += e->spv_len; nz += e->spv_size != 0; }
@@ -128,7 +128,7 @@ static uint32_t *decode_spv(const uint8_t *base, const bent *e, uint32_t *nw) {
     else if (r != n) snprintf(why, sizeof why, "its SPIR-V decompresses to %zu bytes, its entry says %u", r, n);
     else if (w[0] != 0x07230203) snprintf(why, sizeof why, "not SPIR-V (first word %#x)", w[0]);
     else if (w[4]) snprintf(why, sizeof why, "invalid SPIR-V schema %u", w[4]);
-    else if (w[1] < 0x10000 || w[1] > 0x10300 || (w[1] & 0xff)) snprintf(why, sizeof why, "unsupported SPIR-V version %#x", w[1]);
+    else if (w[1] < 0x10000 || w[1] > 0x10400 || (w[1] & 0xff)) snprintf(why, sizeof why, "unsupported SPIR-V version %#x", w[1]);
     // Our translator emits SPIR-V 1.3 for Vulkan 1.1; check framing before any
     // runtime patcher walks instructions. This is not semantic spirv-val.
     if (!*why) for (uint32_t at = 5; at < n / 4;) {
@@ -153,7 +153,7 @@ static int lazy_load_file(uint64_t key, uint32_t **spv_out, uint32_t *nw_out, ui
     uint32_t ver = 0, n = 0; bent e; memset(&e, 0, sizeof e);
     if (memcmp(b, "DMSV", 4)) { VKLOG("[RED] lazy shader %s: not a DMSV file", path); munmap((void *)b, sz); return 0; }
     memcpy(&ver, b + 4, 4); memcpy(&n, b + 8, 4); memcpy(&e, b + 12, sizeof e);
-    if (ver < 1 || ver > 2 || n != 1 || e.key != key || e.stage > 5 || (ver == 1 && e.spv_size) ||
+    if (ver < 1 || ver > 2 || n != 1 || e.key != key || e.stage > 7 || (ver == 1 && e.spv_size) ||
         e.spv_off < 44 || (uint64_t)e.spv_off + e.spv_len > sz ||
         e.refl_off < 44 || (uint64_t)e.refl_off + e.refl_len > sz || e.refl_len < 20) {
         VKLOG("[RED] lazy shader %s: invalid DMSV record", path); munmap((void *)b, sz); return 0;
@@ -177,16 +177,16 @@ static int lazy_load_file(uint64_t key, uint32_t **spv_out, uint32_t *nw_out, ui
 typedef struct { uint64_t key, data; uint32_t nctl, ncode; uint8_t *ctl; } pend_t;
 enum { NPEND = 4096, NHMMA = 256 };
 static pend_t g_pend[NPEND]; static unsigned g_npend; static pthread_mutex_t g_pend_mu = PTHREAD_MUTEX_INITIALIZER;
-static uint64_t g_hmma_keys[NHMMA]; static unsigned g_nhmma; static pthread_mutex_t g_hmma_mu = PTHREAD_MUTEX_INITIALIZER;
-static void hmma_key_add(uint64_t key) {
+static uint64_t g_hmma_keys[NHMMA]; static uint8_t g_hmma_flags[NHMMA]; static unsigned g_nhmma; static pthread_mutex_t g_hmma_mu = PTHREAD_MUTEX_INITIALIZER;
+static void hmma_key_add(uint64_t key, uint8_t flags) {
     pthread_mutex_lock(&g_hmma_mu);
-    for (unsigned i = 0; i < g_nhmma; i++) if (g_hmma_keys[i] == key) { pthread_mutex_unlock(&g_hmma_mu); return; }
-    if (g_nhmma < NHMMA) g_hmma_keys[g_nhmma++] = key;
+    for (unsigned i = 0; i < g_nhmma; i++) if (g_hmma_keys[i] == key) { g_hmma_flags[i] |= flags; pthread_mutex_unlock(&g_hmma_mu); return; }
+    if (g_nhmma < NHMMA) { g_hmma_keys[g_nhmma] = key; g_hmma_flags[g_nhmma] = flags; g_nhmma++; }
     pthread_mutex_unlock(&g_hmma_mu);
 }
 int vk_shader_has_hmma(uint64_t key) {
     pthread_mutex_lock(&g_hmma_mu);
-    int found = 0; for (unsigned i = 0; i < g_nhmma; i++) if (g_hmma_keys[i] == key) { found = 1; break; }
+    int found = 0; for (unsigned i = 0; i < g_nhmma; i++) if (g_hmma_keys[i] == key) { found = g_hmma_flags[i]; break; }
     pthread_mutex_unlock(&g_hmma_mu);
     return found;
 }
@@ -195,11 +195,24 @@ static void shader_set(const uint8_t k[8], const void *control, uint64_t data, u
     if (!key || !control || !data || !ncode || ncode >= (1u << 24)) return;
     if (dm_sdk_ounce() && nvn_ctl_is_nvn2(control) && ncode >= 16) {
         uint32_t own = 0; memcpy(&own, (const uint8_t *)control + 0x30, 4);
-        if (own >= 0x57 && ((const uint8_t *)control)[0x56] == 5) {
+        if ((own == 0 || own >= 0x57) && ((const uint8_t *)control)[0x56] == 5) {
             const uint8_t *code = (const uint8_t *)(uintptr_t)data;
+            int has_hmma = 0, has_pow = 0, sq_hits = 0;
             for (size_t o = 0; o + 16 <= ncode; o += 16) {
-                uint64_t lo; memcpy(&lo, code + o, 8);
-                if ((lo & 0xfff) == 0x23c) { hmma_key_add(key); VKLOG("upscaler: detected HMMA compute shader %016llx (ncode %u)", (unsigned long long)key, ncode); break; }
+                uint64_t lo, hi; memcpy(&lo, code + o, 8); memcpy(&hi, code + o + 8, 8);
+                unsigned op = lo & 0xfff;
+                if (op == 0x23c) has_hmma = 1;
+                if ((lo & 0x1ff) == 0x108 && ((hi >> 10) & 0x3f) - 2 < 2) has_pow = 1;   // MUFU.EX2 / LG2
+                if (sq_hits < 8 && (op == 0x220 || op == 0x232)) {   // FMUL / HMUL2 x * |x| (agl_ndsr_vr / _vr_light)
+                    unsigned ra = (lo >> 24) & 0xff, rb = (lo >> 32) & 0xff;
+                    if (ra == rb && ra != 0xff && ((hi >> 9) & 1) != ((lo >> 62) & 1) &&
+                        (op != 0x232 || ((hi >> 10) & 3) == ((lo >> 60) & 3))) sq_hits++;
+                }
+            }
+            if (has_hmma) {
+                uint8_t fl = (uint8_t)(1 | (sq_hits >= 8 && !has_pow ? 2 : 0));
+                hmma_key_add(key, fl);
+                VKLOG("upscaler: detected HMMA compute shader %016llx (ncode %u%s)", (unsigned long long)key, ncode, (fl & 2) ? ", sqrt-input" : "");
             }
         }
     }
@@ -243,9 +256,10 @@ void vk_shader_missing(uint64_t key) {
 }
 static VkShaderStageFlags stage_flag(int st) {
     switch (st) { case 0: return VK_SHADER_STAGE_VERTEX_BIT; case 1: return VK_SHADER_STAGE_FRAGMENT_BIT; case 2: return VK_SHADER_STAGE_GEOMETRY_BIT;
-                  case 3: return VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT; case 4: return VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT; default: return VK_SHADER_STAGE_COMPUTE_BIT; }
+                  case 3: return VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT; case 4: return VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT;
+                  case 6: return VK_SHADER_STAGE_TASK_BIT_EXT; case 7: return VK_SHADER_STAGE_MESH_BIT_EXT; default: return VK_SHADER_STAGE_COMPUTE_BIT; }
 }
-static int set_of(int st) { return st == 5 ? 0 : st == 0 ? 0 : st == 1 ? 1 : st == 2 ? 2 : st; }
+static int set_of(int st) { return st == 5 || st == 0 || st == 7 ? 0 : st == 1 ? 1 : st == 2 || st == 6 ? 2 : st; }
 static VkDescriptorType desc_type(int d) {
     switch (d) { case RD_UBO: return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER; case RD_SSBO: return VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; case RD_SAMPLED: return VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
                  case RD_STORAGE: return VK_DESCRIPTOR_TYPE_STORAGE_IMAGE; case RD_TBUF: return VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER; case RD_STORAGE_TBUF: return VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER;

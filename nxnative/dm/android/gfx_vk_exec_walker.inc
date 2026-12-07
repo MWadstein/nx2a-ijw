@@ -31,7 +31,7 @@ static void set_rt(const p_set_rt *r) {
 static void bind_handles_rec(uint32_t op, const void *a) {
     p_bind_handles tmp; const p_bind_handles *b = bind_rec(op, a, &tmp);
     if (b->defer && b->src && b->n > 0 && b->n <= 32) memcpy((void *)b->h, (const void *)(uintptr_t)b->src, 8 * (size_t)b->n);
-    int st = b->stage; if (st < 0 || st > 5) return;
+    int st = b->stage; if (st < 0 || st > 7) return;
     for (int i = 0; i < b->n; i++) {
         int slot = b->first + i;
         uint64_t *d = NULL;
@@ -130,6 +130,7 @@ static void exec_ops(const uint8_t *p) {
         case OP_JUMP: { const uint8_t *t; memcpy(&t, a, 8); p = t; continue; }
         case OP_CALL: { uint64_t t; memcpy(&t, a, 8); exec_ops((const uint8_t *)(uintptr_t)t); break; }
         case OP_SIGNAL_EVENT: { volatile uint32_t *val; uint32_t m, v; memcpy(&val, a, 8); memcpy(&m, a + 8, 4); memcpy(&v, a + 12, 4); mtl_sub_event(val, m, v); break; }
+        case OP_WAIT_EVENT: break;
         case OP_REPORT_COUNTER: { uint64_t t, ad; memcpy(&t, a, 8); memcpy(&ad, a + 8, 8); if (DM_GAME_RENDER_COND || dm_sdk_ounce()) rc_note(ad, t == 0 || t == 0x10 ? 1 : 2); if (g_x_tracepass == -2) VKLOG("--- report counter type %#llx to %#llx", (unsigned long long)t, (unsigned long long)ad); mtl_sub_counter(ad, (uint32_t)t); break; }
         case OP_RESET_COUNTER: { uint64_t t; memcpy(&t, a, 8); if (t == NVN_COUNTER_TYPE_SAMPLES_PASSED) vk_occ_reset(); break; }
         case OP_FENCE_SYNC: { sync_t *s; memcpy(&s, a, 8);
@@ -164,8 +165,8 @@ static void exec_ops(const uint8_t *p) {
         case OP_BIND_VATTR: { const p_bind_vattr *v = (const p_bind_vattr *)a; memset(S.vattr, 0, sizeof S.vattr); for (int i = 0; i < v->n && i < 16; i++) S.vattr[v->first + i] = v->st[i]; break; }
         case OP_BIND_VSTREAM: { const p_bind_vstream *v = (const p_bind_vstream *)a; for (int i = 0; i < v->n && v->first + i < 16; i++) S.vstream[v->first + i] = v->st[i]; break; }
         case OP_BIND_VBUF: { const p_bind_vbuf *v = (const p_bind_vbuf *)a; for (int i = 0; i < v->n && v->first + i < 16; i++) S.vbuf[v->first + i] = v->r[i]; break; }
-        case OP_BIND_UBO: { const p_bind_buf *b = (const p_bind_buf *)a; if (b->stage >= 0 && b->stage < 6 && b->index >= 0 && b->index < 16 && memcmp(&S.ubo[b->stage][b->index], b, sizeof *b)) { S.ubo[b->stage][b->index] = *b; g_ubo_gen[b->stage]++; } break; }
-        case OP_BIND_SSBO: { const p_bind_buf *b = (const p_bind_buf *)a; if (b->stage >= 0 && b->stage < 6 && b->index >= 0 && b->index < 16 && memcmp(&S.ssbo[b->stage][b->index], b, sizeof *b)) {
+        case OP_BIND_UBO: { const p_bind_buf *b = (const p_bind_buf *)a; if (b->stage >= 0 && b->stage < 8 && b->index >= 0 && b->index < 16 && memcmp(&S.ubo[b->stage][b->index], b, sizeof *b)) { S.ubo[b->stage][b->index] = *b; g_ubo_gen[b->stage]++; } break; }
+        case OP_BIND_SSBO: { const p_bind_buf *b = (const p_bind_buf *)a; if (b->stage >= 0 && b->stage < 8 && b->index >= 0 && b->index < 16 && memcmp(&S.ssbo[b->stage][b->index], b, sizeof *b)) {
             const p_bind_buf *o = &S.ssbo[b->stage][b->index]; uint64_t k = 0x60000ull | (uint64_t)b->index;
             g_ssboh[b->stage] ^= c2mix(k, o->addr) ^ c2mix(k | 0x100, o->size) ^ c2mix(k, b->addr) ^ c2mix(k | 0x100, b->size);
             S.ssbo[b->stage][b->index] = *b; g_bind_gen[b->stage]++; } break; }
@@ -182,7 +183,7 @@ static void exec_ops(const uint8_t *p) {
             if ((size_t)b->offset + b->size <= sizeof S.push[g] && memcmp(S.push[g] + b->offset, b->data, b->size)) {
                 memcpy(S.push[g] + b->offset, b->data, b->size);
                 g_pushh[g] = fnv(0xcbf29ce484222325ull, S.push[g], sizeof S.push[g]);
-                for (int st = 0; st < 6; st++) if ((st == 5) == g) g_bind_gen[st]++;
+                for (int st = 0; st < 8; st++) if ((st == 5) == g) g_bind_gen[st]++;
             }
             break;
         }

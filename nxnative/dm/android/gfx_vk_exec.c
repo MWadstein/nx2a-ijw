@@ -35,8 +35,16 @@ int prog_key(const prog_t *p, unsigned st, uint8_t key[8]);
 // captured from an empty module table. -2 means replay has not reached that point yet; -1 means no warm-up is needed.
 int vk_prewarm_status(int *done, int *total) {
     int started = __atomic_load_n(&g_pw_started, __ATOMIC_ACQUIRE);
-    if (started <= 0) return started == 0 ? -2 : -1;
-    *done = (int)__atomic_load_n(&g_pw_done, __ATOMIC_RELAXED);
-    *total = (int)g_pw_n;
+    int cw = atomic_load(&g_cw_running);
+    if (started == 0) return -2;
+    if (started < 0) {
+        if (cw) { *done = 0; *total = 1; return 1; }
+        return -1;
+    }
+    int d = (int)__atomic_load_n(&g_pw_done, __ATOMIC_RELAXED);
+    int t = (int)g_pw_n;
+    if (cw && t > 0 && d >= t) d = t - 1;
+    *done = d;
+    *total = t;
     return 1;
 }

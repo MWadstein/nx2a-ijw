@@ -214,7 +214,7 @@ static void vk_init_once(void) {
     VkExtensionProperties *ex = calloc(ne, sizeof *ex); vkEnumerateDeviceExtensionProperties(V.pd, NULL, &ne, ex);
     const char *want[] = {"VK_KHR_swapchain", "VK_ANDROID_external_memory_android_hardware_buffer", "VK_EXT_queue_family_foreign", "VK_EXT_custom_border_color",
                           "VK_EXT_robustness2", "VK_EXT_depth_clip_control", "VK_EXT_provoking_vertex", "VK_EXT_index_type_uint8", "VK_EXT_transform_feedback",
-                          "VK_GOOGLE_display_timing"};
+                          "VK_EXT_mesh_shader", "VK_GOOGLE_display_timing"};
     const char *on[64]; uint32_t non = 0;
     for (unsigned i = 0; i < sizeof want / sizeof *want; i++) if (has_ext(ex, ne, want[i])) on[non++] = want[i]; else VKLOG("device has no %s", want[i]);
     // NVN vertex streams step per N instances (gfx_vk_exec.c build_pipeline's divisor state): VK_EXT_vertex_attribute_divisor, or the KHR one (core in Vulkan 1.4, the same
@@ -281,8 +281,11 @@ static void vk_init_once(void) {
     VkPhysicalDeviceIndexTypeUint8FeaturesEXT fu8 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_INDEX_TYPE_UINT8_FEATURES_EXT, &fdc};
     VkPhysicalDeviceTransformFeedbackFeaturesEXT fxf = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TRANSFORM_FEEDBACK_FEATURES_EXT, &fu8};
     VkPhysicalDeviceVertexAttributeDivisorFeaturesEXT fdv = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VERTEX_ATTRIBUTE_DIVISOR_FEATURES_EXT, &fxf};
-    VkPhysicalDeviceFeatures2 fx = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &fdv};
+    VkPhysicalDeviceMeshShaderFeaturesEXT fms = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT, &fdv};
+    VkPhysicalDeviceFeatures2 fx = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &fms};
     vkGetPhysicalDeviceFeatures2(V.pd, &fx);
+    { const char *nm = getenv("DM_VK_NOMESH"); V.has_mesh = fms.meshShader && fms.taskShader && has_ext(ex, ne, "VK_EXT_mesh_shader") && !(nm && atoi(nm)); }
+    fms.multiviewMeshShader = 0; fms.primitiveFragmentShadingRateMeshShader = 0; fms.meshShaderQueries = 0;
     V.has_divisor = div_ext && fdv.vertexAttributeInstanceRateDivisor;
     if (!V.has_divisor) VKLOG("no vertexAttributeInstanceRateDivisor (%s): vertex streams stepping per N > 1 instances are read per instance", div_ext ? div_ext : "no vertex attribute divisor extension");
     else if (div_ext[3] == 'K') {   // the KHR one says whether a draw may start past instance 0 with such a stream (the EXT one always may)
@@ -350,7 +353,8 @@ static void vk_init_once(void) {
     fxf.pNext = &fu8;
     VkBaseOutStructure *t = ff.pNext; while (t->pNext) t = t->pNext;   // the queried chain (core / promoted features), then the extensions'
     fdv.pNext = V.has_xfb ? (void *)&fxf : (void *)&fu8;
-    t->pNext = V.has_divisor ? (VkBaseOutStructure *)&fdv : V.has_xfb ? (VkBaseOutStructure *)&fxf : (VkBaseOutStructure *)&fu8;
+    fms.pNext = V.has_divisor ? (void *)&fdv : fdv.pNext;
+    t->pNext = V.has_mesh ? (VkBaseOutStructure *)&fms : (VkBaseOutStructure *)fms.pNext;
     VkPhysicalDeviceFeatures2 enf = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, ff.pNext, en};
     float prio = 1;
     VkDeviceQueueCreateInfo qci = {VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, NULL, 0, V.qf, 1, &prio};
@@ -359,6 +363,10 @@ static void vk_init_once(void) {
     vkGetDeviceProcAddr = (PFN_vkGetDeviceProcAddr)p_vkGetInstanceProcAddr(V.inst, "vkGetDeviceProcAddr");
 #define VK_LOADD(f) f = (PFN_##f)vkGetDeviceProcAddr(V.dev, #f); if (!f) f = (PFN_##f)vkGetDeviceProcAddr(V.dev, #f "KHR"); if (!f) f = (PFN_##f)p_vkGetInstanceProcAddr(V.inst, #f);   // a promoted function by its extension's name (Vulkan 1.1 / 1.2 devices)
     VK_DEV_FNS(VK_LOADD)
+    if (V.has_mesh && (!vkCmdDrawMeshTasksEXT || !vkCmdDrawMeshTasksIndirectEXT)) {
+        VKLOG("mesh shaders reported but vkCmdDrawMeshTasksEXT / vkCmdDrawMeshTasksIndirectEXT did not load");
+        V.has_mesh = 0;
+    }
     V.has_bda = (v12 ? f12.bufferDeviceAddress : featx(xf, nxf, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES)[0]) && vkGetBufferDeviceAddress != NULL;
     // A driver can report the timeline-semaphore feature (and Vulkan 1.3) and still export no vkWaitSemaphores: the emulator's ranchu / gfxstream driver does
     // (both the device and the instance dispatcher return null for it and for vkGetSemaphoreCounterValue), and the first wait then called address 0
@@ -371,9 +379,9 @@ static void vk_init_once(void) {
     { void vk_dq_init(void); vk_dq_init(); }   // DM_VK_MT_REPLAY: the vkCmd* calls through the recorder thread (gfx_vk_dq.c)
     vkGetDeviceQueue(V.dev, V.qf, 0, &V.q);
     size_t dn = pcache_load(); free(ex);
-    VKLOG("%s, Vulkan %u.%u, driver %#x; timeline semaphores %s, BC %s, ASTC %s, geometry shaders %s, nullDescriptor %s, custom border colours %s, depth clip control %s, transform feedback %s; pipeline cache %zu bytes",
+    VKLOG("%s, Vulkan %u.%u, driver %#x; timeline semaphores %s, BC %s, ASTC %s, geometry shaders %s, mesh shaders %s, nullDescriptor %s, custom border colours %s, depth clip control %s, transform feedback %s; pipeline cache %zu bytes",
           V.props.deviceName, VK_API_VERSION_MAJOR(V.props.apiVersion), VK_API_VERSION_MINOR(V.props.apiVersion), V.props.driverVersion, V.has_timeline ? "yes" : "no (fences)",
-          V.has_bc ? "yes" : "no (decoded on the CPU)", V.has_astc ? "yes" : "no", V.has_gs ? "yes" : "no", V.has_robust2 ? "yes" : "no", V.has_custom_border ? "yes" : "no", V.has_depth_clip_ctl ? "yes" : "no", V.has_xfb ? "yes" : "no", dn);
+          V.has_bc ? "yes" : "no (decoded on the CPU)", V.has_astc ? "yes" : "no", V.has_gs ? "yes" : "no", V.has_mesh ? "yes" : "no", V.has_robust2 ? "yes" : "no", V.has_custom_border ? "yes" : "no", V.has_depth_clip_ctl ? "yes" : "no", V.has_xfb ? "yes" : "no", dn);
     if (mem_diag_on()) VKLOG("[memdiag] enabled storage-image features: extended-formats %s, read-without-format %s, write-without-format %s",
         en.shaderStorageImageExtendedFormats ? "yes" : "no", en.shaderStorageImageReadWithoutFormat ? "yes" : "no", en.shaderStorageImageWriteWithoutFormat ? "yes" : "no");
     slots_init();
@@ -1168,7 +1176,110 @@ static void gmem_alloc_buf(VkDeviceSize sz, VkBuffer *b, VkDeviceMemory *m, void
     VKCHK(vkMapMemory(V.dev, *m, 0, VK_WHOLE_SIZE, 0, map)); memset(*map, 0, (size_t)sz);
 }
 static uint64_t g_fence;
+static uint32_t g_bda_touch_gen;
+void vk_pool_touch(uint64_t addr, uint64_t len) {
+    if (!addr) return;
+    if (!len) len = 1;
+    uint64_t end = len > UINT64_MAX - addr ? UINT64_MAX : addr + len;
+    int touched = 0;
+    pthread_rwlock_rdlock(&g_pool_mu);
+    int lo = 0, hi = g_npool;
+    while (lo < hi) { int m = (lo + hi) / 2; if (g_pool[g_pool_ord[m]].lo <= addr) lo = m + 1; else hi = m; }
+    if (lo > 0) {
+        vkpool_t *p = &g_pool[g_pool_ord[lo - 1]];
+        if (addr >= p->lo && end <= p->hi && !__atomic_load_n(&p->has_inner, __ATOMIC_ACQUIRE)) {
+            if (__atomic_load_n(&p->lazy, __ATOMIC_ACQUIRE) == 1 && !__atomic_load_n(&p->bda_want, __ATOMIC_RELAXED))
+                if (!__atomic_exchange_n(&p->bda_want, 1, __ATOMIC_RELEASE)) touched = 1;
+            pthread_rwlock_unlock(&g_pool_mu);
+            if (touched) __atomic_fetch_add(&g_bda_touch_gen, 1, __ATOMIC_RELEASE);
+            return;
+        }
+    }
+    for (int i = 0; i < g_npool; i++) {
+        vkpool_t *p = &g_pool[i];
+        if (p->lo < end && p->hi > addr && __atomic_load_n(&p->lazy, __ATOMIC_ACQUIRE) == 1 && !__atomic_load_n(&p->bda_want, __ATOMIC_RELAXED))
+            if (!__atomic_exchange_n(&p->bda_want, 1, __ATOMIC_RELEASE)) touched = 1;
+    }
+    pthread_rwlock_unlock(&g_pool_mu);
+    if (touched) __atomic_fetch_add(&g_bda_touch_gen, 1, __ATOMIC_RELEASE);
+}
+void vk_pool_touch_ctl(uint64_t addr, uint64_t len) {
+    if (!addr) return;
+    if (!len) len = 1;
+    uint64_t end = len > UINT64_MAX - addr ? UINT64_MAX : addr + len;
+    int found = 0, touched = 0;
+    pthread_rwlock_rdlock(&g_pool_mu);
+    for (int i = 0; i < g_npool; i++) {
+        vkpool_t *p = &g_pool[i];
+        if (p->lo < end && p->hi > addr) {
+            found++;
+            int lz = __atomic_load_n(&p->lazy, __ATOMIC_ACQUIRE);
+            int bw = __atomic_load_n(&p->bda_want, __ATOMIC_ACQUIRE);
+            VKLOG("DM_CTL pooltouch %#llx: pool[%d] %#llx..%#llx (%.2f MB, base %#llx..%#llx) lazy=%d bda_want=%d zc=%d flags=%#x bda=%#llx",
+                  (unsigned long long)addr, i, (unsigned long long)p->lo, (unsigned long long)p->hi,
+                  (p->hi - p->lo) / 1048576.0, (unsigned long long)p->base, (unsigned long long)p->end,
+                  lz, bw, p->zero_copy, p->flags, (unsigned long long)p->bda);
+            if (lz == 1) { __atomic_store_n(&p->bda_want, 1, __ATOMIC_RELEASE); touched = 1; }
+        }
+    }
+    pthread_rwlock_unlock(&g_pool_mu);
+    if (!found) VKLOG("DM_CTL pooltouch %#llx: NO pool in g_pool[%d]", (unsigned long long)addr, g_npool);
+    if (touched) __atomic_fetch_add(&g_bda_touch_gen, 1, __ATOMIC_RELEASE);
+}
 void vk_gmem_map_desc(VkDescriptorBufferInfo *out) {
+    static uint32_t cpu_touch_gen = ~0u;
+    static uint64_t retry_at = 0, last_cap_mb = ~0ull;
+    uint32_t tgen = __atomic_load_n(&g_bda_touch_gen, __ATOMIC_ACQUIRE);
+    const char *ce = getenv("DM_VK_BDA_MAX_MB");
+    uint64_t cap_mb = ce && *ce ? (uint64_t)strtoull(ce, NULL, 0) : 512ull;
+    if (tgen != cpu_touch_gen || cap_mb != last_cap_mb || (retry_at && pool_ns() >= retry_at)) {
+        last_cap_mb = cap_mb;
+        enum { BDA_BATCH = 256 };
+        struct { vkpool_t *p; uint64_t serial; uint64_t size; } todo[BDA_BATCH];
+        int ntodo = 0, more = 0;
+        uint64_t now = pool_ns(), next_retry = 0;
+        pthread_rwlock_rdlock(&g_pool_mu);
+        for (int i = 0; i < g_npool; i++) {
+            vkpool_t *p = &g_pool[i];
+            if (!__atomic_load_n(&p->bda_want, __ATOMIC_ACQUIRE)) continue;
+            if (__atomic_load_n(&p->lazy, __ATOMIC_ACQUIRE) != 1) continue;
+            if (p->lazy_at && now < p->lazy_at) {
+                if (!next_retry || p->lazy_at < next_retry) next_retry = p->lazy_at;
+                continue;
+            }
+            if (ntodo < BDA_BATCH) { todo[ntodo].p = p; todo[ntodo].serial = p->serial; todo[ntodo].size = p->hi - p->lo; ntodo++; }
+            else more = 1;
+        }
+        pthread_rwlock_unlock(&g_pool_mu);
+        static uint64_t tot_n, tot_b;
+        static int cap_said;
+        uint64_t cap_b = cap_mb << 20;
+        uint64_t backed_n = 0, backed_b = 0;
+        for (int i = 0; i < ntodo; i++) {
+            if (cap_b && tot_b + backed_b + todo[i].size > cap_b) {
+                if (cap_said++ < 16) VKLOG("raw global memory: BDA lazy cap %llu MB reached (skipped pool %#llx +%.1f MB)", (unsigned long long)cap_mb, (unsigned long long)todo[i].p->lo, todo[i].size / 1048576.0);
+                continue;
+            }
+            uint64_t plo = todo[i].p->lo;
+            int rc = pool_back(todo[i].p, todo[i].serial);
+            if (!rc) {
+                backed_n++; backed_b += todo[i].size;
+                static int nplog;
+                if (nplog++ < 24) VKLOG("raw global memory: backed BDA pool %#llx +%.2f MB", (unsigned long long)plo, todo[i].size / 1048576.0);
+            }
+            else if (rc < 0) {
+                uint64_t t = pool_ns() + 1000000000ull;
+                if (!next_retry || t < next_retry) next_retry = t;
+            }
+        }
+        if (backed_n) {
+            tot_n += backed_n; tot_b += backed_b;
+            VKLOG("raw global memory: backed %llu lazy BDA pools (+%.1f MB; total %llu pools, %.1f MB)",
+                  (unsigned long long)backed_n, backed_b / 1048576.0, (unsigned long long)tot_n, tot_b / 1048576.0);
+        }
+        if (!more) cpu_touch_gen = tgen;
+        retry_at = more ? now : next_retry;
+    }
     pthread_mutex_lock(&g_gmem_mu);
     static gmem_ent_t cpu_tbl[DMSH_GMEM_MAP_ENTRIES];
     static uint32_t cpu_gen = ~0u, sub_gen = ~0u;
@@ -1203,7 +1314,8 @@ void vk_gmem_map_desc(VkDescriptorBufferInfo *out) {
                 cpu_tbl[c & (DMSH_GMEM_MAP_ENTRIES - 1)].hint = ((uint32_t)c << 13) | k;
         }
         cpu_gen = gen;
-        static int logged; if (!logged++) VKLOG("raw global memory map built: %u backed pools (BDA %s, %u overlapping skipped)", n, V.has_bda ? "yes" : "no", ovl);
+        static int logged; static uint32_t last_n;
+        if (logged < 8 && n != last_n) { logged++; last_n = n; VKLOG("raw global memory map built: %u backed pools (BDA %s, %u overlapping skipped)", n, V.has_bda ? "yes" : "no", ovl); }
     }
     if (sub_fence != g_fence || sub_gen != cpu_gen || !sub_buf) {
         void *dst = vk_scratch(sz, 16, &sub_buf, &sub_off);
@@ -1453,7 +1565,8 @@ static void wait_fence(uint64_t f) {
     if (!f) return;
     if (!V.has_timeline) { mtl_wait(f, ~0ull); return; }
     VkSemaphoreWaitInfo wi = {VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO, NULL, 0, 1, &g_timeline, &f};
-    VkResult r = vkWaitSemaphores(V.dev, &wi, UINT64_MAX); if (r != VK_SUCCESS) die("[vk] GPU timeline wait did not complete: %d", r);
+    VkResult r = vkWaitSemaphores(V.dev, &wi, UINT64_MAX);
+    if (r != VK_SUCCESS) { void vk_crumbs_report(void); vk_crumbs_report(); die("[vk] GPU timeline wait did not complete: %d (fence %llu)", r, (unsigned long long)f); }
 }
 // The slot's command buffers are reset on the completion thread once its submission is done (completion_main), not when the replay begins them again: an
 // implicit reset at vkBeginCommandBuffer took 7% of Xenoblade Chronicles 3's replay thread at a submission's start and more at every part (its battles
@@ -1613,7 +1726,7 @@ void vk_defer_free_bview(VkBufferView v) { df_add(3, (void *)v, NULL); }
 // allocation past a pool's sizes: it succeeds and the submission then fails as a whole at vkEndCommandBuffer (VK_ERROR_OUT_OF_HOST_MEMORY; NEO's
 // handheld frames with 32-slot texture arrays crossed the old 8192 combined-sampler limit at about the 712th draw)
 enum { DP_SETS = 4096 };
-static const uint32_t DP_CAP[9] = {[VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC] = 16384, [VK_DESCRIPTOR_TYPE_SAMPLER] = 1024, [VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER] = 65536, [VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE] = 1024,
+static const uint32_t DP_CAP[9] = {[VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC] = 16384, [VK_DESCRIPTOR_TYPE_SAMPLER] = 65536, [VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER] = 65536, [VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE] = 65536,
     [VK_DESCRIPTOR_TYPE_STORAGE_IMAGE] = 2048, [VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER] = 4096, [VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER] = 2048,
     [VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER] = 32768, [VK_DESCRIPTOR_TYPE_STORAGE_BUFFER] = 4096};
 static nvn_hmap g_dsl_need = {.klen = sizeof(VkDescriptorSetLayout)}; static pthread_mutex_t g_dsl_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -1629,14 +1742,22 @@ VkDescriptorSet vk_alloc_set(VkDescriptorSetLayout l) {
     for (;;) {
         if (s->dp_cur == s->ndp) {
             VkDescriptorPoolSize sz[9]; uint32_t nz = 0;
-            for (int t = 0; t < 9; t++) if (DP_CAP[t]) sz[nz++] = (VkDescriptorPoolSize){(VkDescriptorType)t, DP_CAP[t]};
+            for (int t = 0; t < 9; t++) {
+                uint32_t cap = DP_CAP[t];
+                if (need && need[t] > cap) cap = need[t];
+                if (cap) sz[nz++] = (VkDescriptorPoolSize){(VkDescriptorType)t, cap};
+            }
             VkDescriptorPoolCreateInfo pi = {VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, NULL, 0, DP_SETS, nz, sz};
             if (s->ndp == s->capdp) { s->capdp = s->capdp ? 2 * s->capdp : 4; s->dp = realloc(s->dp, s->capdp * sizeof *s->dp); }
             VKCHK(vkCreateDescriptorPool(V.dev, &pi, NULL, &s->dp[s->ndp++]));
         }
         if (s->dp_cur != s->dp_counted) { memset(s->dp_used, 0, sizeof s->dp_used); s->dp_sets = 0; s->dp_counted = s->dp_cur; }
         int fits = s->dp_sets < DP_SETS;
-        if (need) for (int t = 0; t < 9 && fits; t++) if (need[t] && s->dp_used[t] + need[t] > DP_CAP[t]) fits = 0;
+        if (need) for (int t = 0; t < 9 && fits; t++) {
+            uint32_t cap = DP_CAP[t];
+            if (need[t] > cap) cap = need[t];
+            if (need[t] && s->dp_used[t] + need[t] > cap) fits = 0;
+        }
         if (!fits) { s->dp_cur++; continue; }
         VkDescriptorSetAllocateInfo ai = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, NULL, s->dp[s->dp_cur], 1, &l};
         VkDescriptorSet set; VkResult r = vkAllocateDescriptorSets(V.dev, &ai, &set);
@@ -2060,9 +2181,14 @@ static void *completion_main(void *a) {
             if (!g_ts_set || g_ts_o + qe > now || now - (g_ts_o + qe) > ts_100ms) { g_ts_o = now - qe; g_ts_set = 1; }   // 100 ms in NVN ticks / ns
             ts_end = g_ts_o + qe;
         }
+        int woke_ev = 0;
         for (int i = 0; i < c->n; i++) {
             post_op *o = &c->ops[i];
-            if (o->kind == 1) { if (o->mode == 1) *o->val += o->v; else *o->val = o->v; continue; }
+            if (o->kind == 1) {
+                if (o->mode == 1) __atomic_fetch_add((uint32_t *)o->val, o->v, __ATOMIC_RELEASE);
+                else __atomic_store_n((uint32_t *)o->val, o->v, __ATOMIC_RELEASE);
+                woke_ev = 1; continue;
+            }
             // The guest measures frame time as the difference of two reports; back-dating each to its own submission's completion compressed
             // that difference (the completion thread drains several submissions in one burst), so Unreal's automatic resolution read 17 ms of a
             // frame that took 33 ms and raised the resolution. A report without a usable query takes the submission's end on the same map.
@@ -2089,6 +2215,7 @@ static void *completion_main(void *a) {
         if (g_prereset > 0 && c->rslot >= 0) { vksub_t *s = &g_slot[c->rslot];   // its command buffers reset here (slot_recycle); the slot is not taken before g_done passes this fence
             if (s->fence == c->fence) { for (int i = 0; i < s->nmain_alloc; i++) vkResetCommandBuffer(s->mains[i], 0); for (int i = 0; i < s->nup_alloc; i++) vkResetCommandBuffer(s->ups[i], 0); } }
         pthread_mutex_lock(&g_done_mu); if (c->fence > g_done) __atomic_store_n(&g_done, c->fence, __ATOMIC_RELEASE); pthread_cond_broadcast(&g_done_cv); pthread_mutex_unlock(&g_done_mu);
+        if (woke_ev) { __attribute__((weak)) void nvn_event_wake(void); if (nvn_event_wake) nvn_event_wake(); }
         free(c->ops); free(c);
     }
     return NULL;
@@ -2109,9 +2236,13 @@ static void *memlog_main(void *arg) {
         sleep(s);
         if (!slurp_small("/proc/self/status", st, sizeof st) || !slurp_small("/proc/meminfo", mi, sizeof mi)) continue;
         const char *some = slurp_small("/proc/pressure/memory", ps, sizeof ps) ? strstr(ps, "avg10=") : NULL;
-        VKLOG("[mem] process: anon %ld MB, file %ld MB, shared %ld MB, swapped %ld MB | system: available %ld MB, free %ld MB, swap free %ld MB, pressure %.*s | pools: zero-copy %.0f MB (%.0f MB of it backed when first used, %.0f MB not used yet), copied %.0f MB, used %.0f MB",
+        uint64_t im_n = 0, im_b = 0, im_ev = 0;
+        { void vk_tex_mem_stats(uint64_t *, uint64_t *, uint64_t *); vk_tex_mem_stats(&im_n, &im_b, &im_ev); }
+        VKLOG("[mem] process: anon %ld MB, file %ld MB, shared %ld MB, swapped %ld MB | system: available %ld MB, free %ld MB, swap free %ld MB, pressure %.*s | pools: zero-copy %.0f MB (%.0f MB of it backed when first used, %.0f MB not used yet), copied %.0f MB, used %.0f MB, zcf %.0f MB | images: %llu (%.0f MB, %llu evicted)",
               kb_of(st, "RssAnon:") >> 10, kb_of(st, "RssFile:") >> 10, kb_of(st, "RssShmem:") >> 10, kb_of(st, "VmSwap:") >> 10,
-              kb_of(mi, "MemAvailable:") >> 10, kb_of(mi, "MemFree:") >> 10, kb_of(mi, "SwapFree:") >> 10, some ? 11 : 1, some ? some : "?", (g_zc_bytes + g_lazy_bytes) / 1048576.0, g_lazy_bytes / 1048576.0, (g_lazy_total - g_lazy_bytes) / 1048576.0, g_cp_bytes / 1048576.0, g_used_bytes / 1048576.0);
+              kb_of(mi, "MemAvailable:") >> 10, kb_of(mi, "MemFree:") >> 10, kb_of(mi, "SwapFree:") >> 10, some ? 11 : 1, some ? some : "?",
+              (g_zc_bytes + g_lazy_bytes) / 1048576.0, g_lazy_bytes / 1048576.0, (g_lazy_total - g_lazy_bytes) / 1048576.0, g_cp_bytes / 1048576.0, g_used_bytes / 1048576.0, g_zcf_bytes / 1048576.0,
+              (unsigned long long)im_n, im_b / 1048576.0, (unsigned long long)im_ev);
     }
     return NULL;
 }

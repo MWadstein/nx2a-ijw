@@ -8,8 +8,8 @@ def decode(data):
     words = struct.unpack(f'<{len(data) // 4}I', data)
     if words[0] != 0x07230203:
         raise ValueError('invalid SPIR-V magic')
-    if words[1] not in (0x10000, 0x10100, 0x10200, 0x10300):
-        raise ValueError('SPIR-V version is incompatible with Vulkan 1.1')
+    if words[1] not in (0x10000, 0x10100, 0x10200, 0x10300, 0x10400):
+        raise ValueError('SPIR-V version is incompatible with Vulkan 1.1/1.2')
     at = 5
     instructions = []
     while at < len(words):

@@ -19,7 +19,7 @@ static void cpu_ready(uint64_t addr, uint64_t size) {
     vk_cpu_ready(addr, size);
 }
 static void uniform_ready(int stage, int reg, int64_t off, uint32_t count) {
-    if (stage < 0 || stage >= 6 || reg < 0 || reg >= 16 || off < 0 || !count) return;
+    if (stage < 0 || stage >= 8 || reg < 0 || reg >= 16 || off < 0 || !count) return;
     const p_bind_buf *u = &S.ubo[stage][reg];
     uint64_t extent = u->size ? u->size : 4;   // target ubo_word treats size zero as one word
     if (!u->addr || (uint64_t)off >= extent || u->addr > UINT64_MAX - (uint64_t)off) return;
@@ -39,7 +39,7 @@ static void shader_cpu_ready(const vkshader_t *s, int stage) {
         if (b->kind == RK_TEX_UBO || b->kind == RK_TBUF_UBO || b->kind == RK_IMG_UBO)
             uniform_ready(stage, b->reg, b->off, b->count ? b->count : b->kind == RK_TEX_UBO ? 32 : 1);
         if (b->kind == RK_SBUF_UBO) {
-            if (stage < 0 || stage >= 6 || b->reg < 0 || b->reg >= 16 || b->off < 0) continue;
+            if (stage < 0 || stage >= 8 || b->reg < 0 || b->reg >= 16 || b->off < 0) continue;
             const p_bind_buf *u = &S.ubo[stage][b->reg];
             uint64_t extent = u->size ? u->size : 4;
             if (u->addr && extent >= 4 && (uint64_t)b->off <= extent - 4 && u->addr <= UINT64_MAX - (uint64_t)b->off - 8)
@@ -48,7 +48,7 @@ static void shader_cpu_ready(const vkshader_t *s, int stage) {
         if (b->samp == RS_UBO) uniform_ready(stage, b->samp_arg & 0xff, b->samp_arg >> 8, 1);
     }
 }
-static void graphics_cpu_ready(void) { for (int st = 0; st < 3; st++) shader_cpu_ready(S.sh[st], st); }
+static void graphics_cpu_ready(void) { for (int st = 0; st < 3; st++) shader_cpu_ready(S.sh[st], st); shader_cpu_ready(S.sh[6], 6); shader_cpu_ready(S.sh[7], 7); }
 static uint32_t ubo_word(int st, int reg, int off) {
     const p_bind_buf *u = reg >= 0 && reg < 16 ? &S.ubo[st][reg] : NULL; uint32_t v = 0;
     if (u && u->addr && off >= 0 && (uint64_t)off + 4 <= (u->size ? u->size : 4) && vk_pool_of(u->addr + off, 4)) vk_ubd_read(u->addr + off, 4, (uint8_t *)&v);   // with the deferred updates
@@ -73,10 +73,10 @@ static void drv_segment(int st, int bank, uint8_t *d, int dyn) {
     if (bank == 0) {
         // Geometry's index-building shaders read the bound storage addresses at
         // c0[0x410 + 16*r]; leaving them zero also leaves the later indirect draws empty.
-        int base = st == 0 ? 0x110 : st == 2 ? 0x410 : st == 5 ? 0x310 : st == 1 ? 0x510 : -1;
+        int base = st == 0 ? 0x110 : st == 2 ? 0x410 : st == 5 ? 0x310 : st == 1 ? 0x510 : st == 6 ? DMSH_C0_SSBO_TS : st == 7 ? DMSH_C0_SSBO_MS : -1;
         if (base >= 0) for (int r = 0; r < 16; r++) { uint64_t a = S.ssbo[st][r].addr; uint32_t n = (uint32_t)S.ssbo[st][r].size; memcpy(d + base + 16 * r, &a, 8); memcpy(d + base + 16 * r + 8, &n, 4); }
         if (st != 5) { const float mp = 2047.0f; memcpy(d + 0x610, &mp, 4); memcpy(d + 0x644, &g_draw_binst, 4); }
-        else {
+        else if (st == 5) {
             int ounce = dm_sdk_ounce();
             memcpy(d + 0x200, g_dispatch, 12);
             if (ounce) memcpy(d + DMSH_C0_DISPATCH_NVN2, g_dispatch, 12);
@@ -307,8 +307,8 @@ static void drv_shared(int st, int bank, VkBuffer *buf, VkDeviceSize *off, int d
         g_c2c[k].h = h; g_c2c[k].epoch = g_set_epoch; g_c2c[k].b = *buf; g_c2c[k].o = *off; g_c2c[k].p = p; g_c2_put++; return;
     }
     uint8_t d[0x1000]; drv_segment(st, bank, d, dyn); g_drv_content++;
-    // only the bytes drv_segment can write are hashed (bank 0 ends at 0x648, push bank 24 is 0x800, the c2 table ends at 0x968; the rest is always zero)
-    size_t n = bank == DMSH_PUSH_BANK ? sizeof S.push[0] : bank ? 0x968 : 0x648;
+    // only the bytes drv_segment can write are hashed (bank 0 ends at 0x870 for ts/ms SSBOs, push bank 24 is 0x800, the c2 table ends at 0x968; the rest is always zero)
+    size_t n = bank == DMSH_PUSH_BANK ? sizeof S.push[0] : bank ? 0x968 : 0x870;
     uint64_t h = fnv(0xcbf29ce484222325ull, d, n); unsigned k = (unsigned)(h % DRVC);
     // If different banks hash alike, include the longer live prefix so its tail
     // cannot be mistaken for the shorter bank's implicit zeros.
@@ -340,7 +340,7 @@ static void cbuf_desc(int st, const vkshader_t *s, const dmsv_bind *b, VkDescrip
     // constant buffers (set_memo_get) looks each one up again for most draws, and pool_find's own cache (thread-local, by page) took ~8% of Sifu's replay thread
     // (the last four, most recent first: Sifu's game scene binds a slot's constant buffers from several pools in turn). As pool_find's own caches, a pool with pools inside
     // it (has_inner) is never answered from here: its range holds the inner pool's addresses, whose pages its buffer no longer has (Fire Emblem: Three Houses' device lost, 7a6eba18)
-    static struct { uint32_t gen; vkpool_t *p[4]; } pc[6][16];
+    static struct { uint32_t gen; vkpool_t *p[4]; } pc[8][16];
     vkpool_t *p = NULL;
     if (g_var_now != 9 && u && u->addr) {
         uint32_t vk_pool_gen(void); uint32_t g = vk_pool_gen() + 1; typeof(pc[0][0]) *e = &pc[st][b->reg];
@@ -380,7 +380,7 @@ static void cbuf_desc(int st, const vkshader_t *s, const dmsv_bind *b, VkDescrip
 enum { MEMO_CB = 16 };
 typedef struct { vkshader_t *s; uint64_t epoch, bind, ubo, ubd, tex, samp, h, h2, um, im; uint32_t pool, binst, dofs[96]; int ncb; uint8_t ci[MEMO_CB], cpos[MEMO_CB]; VkDescriptorBufferInfo cd[MEMO_CB]; VkDescriptorSet set; } set_memo_t;
 static set_memo_t g_smemo_own[3], *g_smemo[3] = {&g_smemo_own[0], &g_smemo_own[1], &g_smemo_own[2]};   // each stage's last set: an entry of g_rmemo (rmemo_entry; its own without the table)
-static uint64_t g_bind_gen[6], g_ubo_gen[6];   // a stage's handles or storage buffers changed (bind_handles_rec, OP_BIND_SSBO), its uniform buffers (OP_BIND_UBO)
+static uint64_t g_bind_gen[8], g_ubo_gen[8];   // a stage's handles or storage buffers changed (bind_handles_rec, OP_BIND_SSBO), its uniform buffers (OP_BIND_UBO)
 uint64_t g_set_memo, g_set_memo_bad;   // memo hits, and differences the verify mode found
 extern uint64_t g_ubd_gen; uint32_t vk_pool_gen(void);
 // Where stage_set's time goes and why its memo misses (the Android overlay's descriptor rows, gfx_vk_present.c): collecting by binding kind (0 textures,
@@ -544,7 +544,18 @@ static VkDescriptorSet stage_set(int st, vkshader_t *s, uint32_t *dofs, VkDescri
     g_c2_check = g_x_setverify;   // (DM_VK_X_SETVERIFY: every c2 segment found by its slots' hash built again and compared, drv_shared; not only in the
     // 1-in-64 memo checks, whose collections found none by hash in Super Mario Odyssey: 111,500 of them, 0 c2 checks)
     VkDescriptorSet set = VK_NULL_HANDLE; struct { uint32_t b, o; int i; } dp[96]; int nd = 0; uint64_t tb0 = tick();
-    VkWriteDescriptorSet w[96]; VkDescriptorBufferInfo bi[96]; VkDescriptorImageInfo ii[96 * 4]; VkBufferView bv[128]; uint32_t nw = 0, nii = 0, nbv = 0;
+    static VkDescriptorImageInfo *g_ss_ii; static uint32_t g_ss_ii_cap;
+    static VkBufferView *g_ss_bv; static uint32_t g_ss_bv_cap;
+    uint32_t need_ii = 384, need_bv = 128;
+    for (int i = 0; i < s->nbind && i < 96; i++) {
+        uint32_t c = s->b[i].count ? s->b[i].count : 32;
+        if (s->b[i].desc == RD_SAMPLED || s->b[i].desc == RD_STORAGE || s->b[i].desc == RD_IMAGE || s->b[i].desc == RD_SAMPLER) need_ii += c;
+        else if (s->b[i].desc == RD_TBUF || s->b[i].desc == RD_STORAGE_TBUF) need_bv += c;
+    }
+    if (need_ii > g_ss_ii_cap) { g_ss_ii = realloc(g_ss_ii, need_ii * sizeof *g_ss_ii); g_ss_ii_cap = need_ii; }
+    if (need_bv > g_ss_bv_cap) { g_ss_bv = realloc(g_ss_bv, need_bv * sizeof *g_ss_bv); g_ss_bv_cap = need_bv; }
+    VkDescriptorImageInfo *ii = g_ss_ii; VkBufferView *bv = g_ss_bv;
+    VkWriteDescriptorSet w[96]; VkDescriptorBufferInfo bi[96]; uint32_t nw = 0, nii = 0, nbv = 0;
     int ncb = 0; uint8_t mci[MEMO_CB]; VkDescriptorBufferInfo mcd[MEMO_CB];   // the constant buffers, for the memo
     g_num_um = g_num_im = g_num_fm = g_num_fh = 0;
     int dynslots = 0;
@@ -591,8 +602,7 @@ static VkDescriptorSet stage_set(int st, vkshader_t *s, uint32_t *dofs, VkDescri
             break; }
         case RK_TEX: case RK_TEX_UBO: case RK_TEX_C2A: {
             int cnt = b->count ? b->count : 32;
-            // Twelve 32-entry arrays fill ii; even a scalar after them needs a capacity check, never a truncated write.
-            if (nii + (uint32_t)cnt > sizeof ii / sizeof *ii) die("[RED] [vk] image descriptor array exceeds capacity");
+            if (nii + (uint32_t)cnt > g_ss_ii_cap) die("[RED] [vk] image descriptor array exceeds capacity");
             for (int k = 0; k < cnt; k++) {
                 uint64_t h = b->kind == RK_TEX ? vk_tex_slot_handle(S.tex[st], S.img[st], (unsigned)b->reg) :
                              b->kind == RK_TEX_UBO ? mem_handle(ubo_word(st, b->reg, b->off + 8 * k)) : (b->off >= 0 ? c2_handle(st, b->off + 8 * k) : 0);
@@ -605,7 +615,7 @@ static VkDescriptorSet stage_set(int st, vkshader_t *s, uint32_t *dofs, VkDescri
         case RK_TEXD: case RK_SAMPD: {
             int cnt = b->count ? b->count : 32;
             if (b->desc == RD_TBUF) {
-                if (cnt > 32 || nbv + (uint32_t)cnt > sizeof bv / sizeof *bv) die("[RED] [vk] dynamic texel buffer array exceeds capacity");
+                if (cnt > 32 || nbv + (uint32_t)cnt > g_ss_bv_cap) die("[RED] [vk] dynamic texel buffer array exceeds capacity");
                 for (int k = 0; k < cnt; k++) {
                     uint64_t h = dynslots ? (S.tex[st][128+k] ? S.tex[st][128+k] : S.tex[st][k]) : 0;
                     const view_t *v = NULL; const tex_t *t = NULL;
@@ -618,7 +628,7 @@ static VkDescriptorSet stage_set(int st, vkshader_t *s, uint32_t *dofs, VkDescri
                 wr->descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER;
                 nw++; continue;
             }
-            if (cnt > 32 || nii + (uint32_t)cnt > sizeof ii / sizeof *ii) die("[RED] [vk] dynamic texture array exceeds capacity");
+            if (cnt > 32 || nii + (uint32_t)cnt > g_ss_ii_cap) die("[RED] [vk] dynamic texture array exceeds capacity");
             for (int k = 0; k < cnt; k++) {
                 VkDescriptorImageInfo *di = &ii[nii + k]; memset(di, 0, sizeof *di);
                 if (b->kind == RK_SAMPD) {
@@ -647,7 +657,7 @@ static VkDescriptorSet stage_set(int st, vkshader_t *s, uint32_t *dofs, VkDescri
             nw++; continue;
         }
         case RK_IMG: case RK_IMG_UBO: {
-            if (nii >= sizeof ii / sizeof *ii) die("[RED] [vk] storage image descriptor exceeds capacity");
+            if (nii >= g_ss_ii_cap) die("[RED] [vk] storage image descriptor exceeds capacity");
             uint64_t h = b->kind == RK_IMG ? (b->reg >= 0 && b->reg < 32 ? S.img[st][b->reg] : 0) : mem_handle(ubo_word(st, b->reg, b->off));
             int fmode = 0;
             tex_desc_for(st, b, h, &ii[nii], 1, &fmode);
@@ -655,7 +665,7 @@ static VkDescriptorSet stage_set(int st, vkshader_t *s, uint32_t *dofs, VkDescri
             wr->pImageInfo = &ii[nii++]; wr->descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE; nw++;
             continue; }
         case RK_TBUF: case RK_TBUF_UBO: case RK_IMG_TBUF: {
-            if (nbv >= sizeof bv / sizeof *bv) die("[RED] [vk] texel buffer descriptor exceeds capacity");
+            if (nbv >= g_ss_bv_cap) die("[RED] [vk] texel buffer descriptor exceeds capacity");
             uint64_t h = b->kind == RK_TBUF ? vk_tex_slot_handle(S.tex[st], S.img[st], (unsigned)b->reg) : b->kind == RK_IMG_TBUF ? (b->reg >= 0 && b->reg < 32 ? S.img[st][b->reg] : 0) : mem_handle(ubo_word(st, b->reg, b->off));
             const view_t *v; const tex_t *t = NULL; int tid = (int)(h & 0xfffff);
             bv[nbv] = tid && vk_tex_by_id(tid, &v, &t) && t && t->d.target == NVN_TEXTURE_TARGET_BUFFER ? vk_tbuf_view(t, b->kind == RK_IMG_TBUF) : VK_NULL_HANDLE;
@@ -679,7 +689,7 @@ static VkDescriptorSet stage_set(int st, vkshader_t *s, uint32_t *dofs, VkDescri
             if (b->desc == RD_UBO || b->desc == RD_SSBO) bi[nw] = (VkDescriptorBufferInfo){vk_zero_buffer(), 0, 65536};
             else if (b->desc == RD_SAMPLED || b->desc == RD_STORAGE || b->desc == RD_IMAGE || b->desc == RD_SAMPLER) {
                 int cnt = b->count ? b->count : 32;
-                if (nii + (uint32_t)cnt > sizeof ii / sizeof *ii) die("[RED] [vk] fallback image descriptor array exceeds capacity");
+                if (nii + (uint32_t)cnt > g_ss_ii_cap) die("[RED] [vk] fallback image descriptor array exceeds capacity");
                 VkSampler sm = (b->desc == RD_SAMPLED || b->desc == RD_SAMPLER) ? vk_dummy_sampler() : VK_NULL_HANDLE;
                 VkImageView iv = b->desc == RD_SAMPLER ? VK_NULL_HANDLE : vk_dummy_view(b->dim == 0xff ? 1 : b->dim, b->flags & 1, (b->flags & 2) != 0, b->desc == RD_STORAGE, 0);
                 ii[nii] = (VkDescriptorImageInfo){sm, iv, VK_IMAGE_LAYOUT_GENERAL};
@@ -691,7 +701,7 @@ static VkDescriptorSet stage_set(int st, vkshader_t *s, uint32_t *dofs, VkDescri
                 nw++; continue;
             } else if (b->desc == RD_TBUF || b->desc == RD_STORAGE_TBUF) {
                 int cnt = b->count ? b->count : 32;
-                if (nbv + (uint32_t)cnt > sizeof bv / sizeof *bv) die("[RED] [vk] fallback texel buffer descriptor array exceeds capacity");
+                if (nbv + (uint32_t)cnt > g_ss_bv_cap) die("[RED] [vk] fallback texel buffer descriptor array exceeds capacity");
                 bv[nbv] = vk_dummy_tbuf(b->desc == RD_STORAGE_TBUF);
                 for (int k = 1; k < cnt; k++) bv[nbv + k] = bv[nbv];
                 wr->pTexelBufferView = &bv[nbv]; nbv += (uint32_t)cnt; wr->descriptorCount = (uint32_t)cnt;

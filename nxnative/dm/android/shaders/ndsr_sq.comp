@@ -1,0 +1,24 @@
+#version 450
+// Switch 2 NDSR gamma-2 (square-rooted RGB9E5) upscaler replacement:
+// bilinearly samples the input rect from srcTex (sqrt(linear) color),
+// squares rgb keeping sign (x * |x|) to restore linear color, and writes
+// into dstImg's output rect.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0) uniform sampler2D srcTex;
+layout(set = 0, binding = 1) writeonly uniform image2D dstImg;
+layout(push_constant) uniform P {
+    ivec4 srcRect; // ix, iy, iw, ih
+    ivec4 dstRect; // ox, oy, ow, oh
+} p;
+void main() {
+    ivec2 gid = ivec2(gl_GlobalInvocationID.xy);
+    if (gid.x >= p.dstRect.z || gid.y >= p.dstRect.w) return;
+    vec2 f = (vec2(gid) + vec2(0.5)) / vec2(p.dstRect.zw);
+    vec2 tc = vec2(p.srcRect.xy) + f * vec2(p.srcRect.zw);
+    vec2 lo = vec2(p.srcRect.xy) + vec2(0.5);
+    vec2 hi = vec2(p.srcRect.xy + p.srcRect.zw) - vec2(0.5);
+    vec2 uv = clamp(tc, lo, hi) / vec2(textureSize(srcTex, 0));
+    vec4 c = textureLod(srcTex, uv, 0.0);
+    c.rgb = c.rgb * abs(c.rgb);
+    imageStore(dstImg, p.dstRect.xy + gid, c);
+}

@@ -81,14 +81,14 @@ def pending_captures(capture_dir, lazy_dir, existing_keys=()):
             kctl = ctl[:0x30] + bytes(4) + ctl[0x34:0x48]
             if hashlib.sha256(kctl + code).hexdigest()[:16] != key:
                 continue
-            st = {5: 'cs', 6: 'ts', 7: 'ms', 8: 'rt'}.get(ctl[0x56]) if len(ctl) > 0x56 else None
+            st = {0: 'vs', 1: 'ps', 2: 'gs', 3: 'hs', 4: 'ds', 5: 'cs', 6: 'ts', 7: 'ms', 8: 'rt'}.get(ctl[0x56]) if len(ctl) > 0x56 else None
             if not st and len(code) >= 4:
                 st = sph_stage(bytes(0x30) + code[:4])
         else:
             if hashlib.sha256(ctl + code).hexdigest()[:16] != key:
                 continue
             st = glslc_stage(ctl, code)
-        if not st:
+        if st not in ('vs', 'ps', 'gs', 'hs', 'ds', 'cs', 'ts', 'ms'):
             continue
         rec = bytearray(b'BTCDBTCD' + bytes(0x30))
         struct.pack_into('<2I', rec, 0x28, len(ctl), len(code))

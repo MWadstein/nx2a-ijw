@@ -25,3 +25,5 @@ void guest_thread_init(void) {
     void **prev = pthread_getspecific(g_keyown); if (prev) own_free(prev);   // re-initialised on the same thread: free the previous set first (the new one is what the slots now point to)
     pthread_setspecific(g_keyown, own);
 }
+// Horizon 22+ CurrentThreadHandle at TLR[0x110] (hle_thread.c's thr_t.handle, never 0: 0 is the owner word of an unlocked mutex).
+void guest_thread_set_handle(uint32_t handle) { *(uint32_t *)((uint8_t *)dm_tsd_get(g_keytlr) + 0x110) = handle; }

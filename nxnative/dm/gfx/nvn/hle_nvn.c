@@ -247,6 +247,8 @@ static uint8_t *vpool_reserve(pool_t *o); static void vpool_release(pool_t *o); 
 static void replay_lock(void); static void replay_unlock(void);   // the replay's state, from a game thread (see "Asynchronous replay")
 static void nvn_drain(void); static int job_wait(uint64_t id, uint64_t timeout_ns); static int nvn_async(void); static int nvn_jobs_wait_queued(uint64_t timeout_ns);   // asynchronous replay (see below)
 __attribute__((weak)) void vk_pool_set_flags(const void *mem, int flags) { (void)mem; (void)flags; }
+__attribute__((weak)) void vk_pool_touch(uint64_t addr, uint64_t len) { (void)addr; (void)len; }
+static int bda_touch_mask(void) { const char *e = getenv("DM_VK_BDA_TOUCH"); return e && *e ? atoi(e) : 1; }
 __attribute__((weak)) void dm_perf_replay_thread(void) {}   // Android (perf_android.c): the replay thread's CPU placement   // Android's Vulkan host (gfx_vk_core.c): copied pools by their flags
 NVN(nvnMemoryPoolInitialize, NVNboolean, NVNmemoryPool *p, const NVNmemoryPoolBuilder *b) {
     const pool_builder_t *s = (const pool_builder_t *)b; pool_t *o = (pool_t *)p;
@@ -274,7 +276,15 @@ NVN(nvnMemoryPoolFlushMappedRange, void, const NVNmemoryPool *p, ptrdiff_t off, 
     if (!(o->flags & 0x200)) fl_add(o->mem + off, n);
     ft_flush(o->mem + off, n);
 }
-NVN(nvnMemoryPoolGetBufferAddress, NVNbufferAddress, const NVNmemoryPool *p) { return (NVNbufferAddress)((const pool_t *)p)->mem; }
+NVN(nvnMemoryPoolGetBufferAddress, NVNbufferAddress, const NVNmemoryPool *p) {
+    const pool_t *o = (const pool_t *)p;
+    if ((bda_touch_mask() & 2) && o->mem && !(o->flags & (NVN_MEMORY_POOL_FLAGS_GPU_NO_ACCESS | NVN_MEMORY_POOL_FLAGS_SHADER_CODE | NVN_MEMORY_POOL_FLAGS_VIRTUAL))) {
+        const char *pe = getenv("DM_VK_BDA_POOL_MAX_MB");
+        uint64_t pmax = (pe && *pe ? (uint64_t)strtoull(pe, NULL, 0) : 128ull) << 20;
+        if (!pmax || o->size <= pmax) vk_pool_touch((uint64_t)(uintptr_t)o->mem, o->size);
+    }
+    return (NVNbufferAddress)o->mem;
+}
 
 // ---------- Descriptor pools ----------
 // One ID space per pool. In NVN a texture or sampler ID indexes the pool the command buffer has bound (SetTexturePool / SetSamplerPool), and two pools may use the same IDs. The replay keeps
@@ -819,6 +829,7 @@ NVN_NOPROTO(nvnDeviceGetFlags, int, const NVNdevice *d) { return ((const dev_t_ 
 NVN_NOPROTO(nvnDeviceGetUniformBufferHandle, uint64_t, const NVNdevice *d, NVNbufferAddress addr, size_t size) {
     (void)d;
     static int once; if (!once++) LOG("[nvn] DeviceGetUniformBufferHandle address %#llx size %#zx (first call)", (unsigned long long)addr, size);
+    if ((bda_touch_mask() & 1) && addr) vk_pool_touch(addr, size);
     return addr;
 }
 NVN_NOPROTO(nvnCommandBufferSetRecordingMode, void, NVNcommandBuffer *c, int mode) {
@@ -846,12 +857,22 @@ NVN(nvnSyncFinalize, void, NVNsync *s) { ((sync_t *)s)->magic = 0; }
 NVN(nvnSyncSetDebugLabel, void, NVNsync *s, const char *l) { (void)s; (void)l; }
 // Fence = "all commands previously submitted to the queue have completed": record the fence value of the most recent submit
 static uint64_t nvn_fence_now(void); static int nvn_fence_wait(uint64_t f, uint64_t timeout_ns);
+static int ev_wait_on(void); static int evq_has_queue(NVNqueue *q); static void evq_push_fence(NVNqueue *q, NVNsync *s);
+static void evq_drain_queue(NVNqueue *q, uint64_t timeout_ns); static void evq_drain_all(uint64_t timeout_ns);
+void nvn_event_wake(void);
 static uint64_t g_frame;
 // DM_NVN_SEQ=N (live, a DM_CTL env line): the next N frames' submissions, fences, acquires, sync waits and presents in order, with thread and time
 // (how Xenoblade Chronicles 3's render thread was found waiting in SyncWait on the acquire sync for its whole frame's GPU work)
 static int seq_on(void) { static uint64_t until; const char *e = getenv("DM_NVN_SEQ"); if (e && atoi(e)) { until = g_frame + (uint64_t)atoi(e); setenv("DM_NVN_SEQ", "0", 1); } return g_frame < until; }
 #define SEQ(...) do { if (seq_on()) { char sb_[256]; snprintf(sb_, sizeof sb_, __VA_ARGS__); LOG("[seq] f%llu t%lx %.3f %s", (unsigned long long)g_frame, (unsigned long)(uintptr_t)pthread_self(), now_ns() / 1e6, sb_); } } while (0)
-NVN(nvnQueueFenceSync, void, NVNqueue *q, NVNsync *s, NVNsyncCondition c, int f) { (void)q; (void)c; (void)f; ((sync_t *)s)->fenced = 1; ((sync_t *)s)->fence = nvn_fence_now(); SEQ("fence %p", (void *)s); }
+NVN(nvnQueueFenceSync, void, NVNqueue *q, NVNsync *s, NVNsyncCondition c, int f) {
+    (void)c; (void)f;
+    if (ev_wait_on() && evq_has_queue(q)) {
+        ((sync_t *)s)->fenced = 0; ((sync_t *)s)->fence = 0;
+        evq_push_fence(q, s); SEQ("fence %p (deferred)", (void *)s); return;
+    }
+    ((sync_t *)s)->fenced = 1; ((sync_t *)s)->fence = nvn_fence_now(); SEQ("fence %p", (void *)s);
+}
 // A sync object that was never fenced waits until timeout, as on a real device; a fenced one is released only after the GPU has actually completed up to that fence value
 // A GPU-side wait on a sync: the host has a single Metal queue that executes submissions in order, so commands before the fence are always done first and nothing needs waiting. A sync not fenced yet (fenced later by another thread) is not waited for here; logged once
 NVN(nvnQueueWaitSync, NVNboolean, NVNqueue *q, const NVNsync *s) { (void)q; static int once; if (!((const sync_t *)s)->fenced && !once++) LOG("[nvn] QueueWaitSync: the sync object has no fence yet, the host does not wait"); return 1; }
@@ -863,6 +884,7 @@ NVN(nvnSyncWait, NVNsyncWaitResult, const NVNsync *s, uint64_t timeout) {
     const sync_t *o = (const sync_t *)s;
     // Under asynchronous replay a sync is fenced while the replay thread records the command buffer the game just submitted, so an immediate
     // TIMEOUT for the not-yet-fenced object made Final Fantasy Resonance abort through nn::diag at start-up: wait for the queued jobs first.
+    if (!o->fenced && ev_wait_on()) evq_drain_all(timeout);
     if (!o->fenced && nvn_async()) nvn_jobs_wait_queued(timeout);
     if (!o->fenced) { SEQ("syncwait %p unfenced", (void *)s); return NVN_SYNC_WAIT_RESULT_TIMEOUT_EXPIRED; }
     if (nvn_fence_wait(o->fence, 0)) { SEQ("syncwait %p kind %u already", (void *)s, o->fenced); return NVN_SYNC_WAIT_RESULT_ALREADY_SIGNALED; }
@@ -878,8 +900,12 @@ NVN(nvnEventInitialize, NVNboolean, NVNevent *e, const NVNeventBuilder *b) {
     *(ev_t *)e = (ev_t){MAGIC('E', 'V', 'N', 'T'), (volatile uint32_t *)(s->pool->mem + s->off)}; return 1;
 }
 NVN(nvnEventFinalize, void, NVNevent *e) { ((ev_t *)e)->magic = 0; }
-NVN(nvnEventGetValue, uint32_t, const NVNevent *e) { return *((const ev_t *)e)->val; }
-static void ev_signal(const ev_t *e, int mode, uint32_t v) { if (mode == NVN_EVENT_SIGNAL_MODE_ADD) *e->val += v; else *e->val = v; }
+NVN(nvnEventGetValue, uint32_t, const NVNevent *e) { return __atomic_load_n((const uint32_t *)((const ev_t *)e)->val, __ATOMIC_ACQUIRE); }
+static void ev_signal(const ev_t *e, int mode, uint32_t v) {
+    if (mode == NVN_EVENT_SIGNAL_MODE_ADD) __atomic_fetch_add((uint32_t *)e->val, v, __ATOMIC_RELEASE);
+    else __atomic_store_n((uint32_t *)e->val, v, __ATOMIC_RELEASE);
+    nvn_event_wake();
+}
 NVN(nvnEventSignal, void, NVNevent *e, NVNeventSignalMode m, uint32_t v) { ev_signal((const ev_t *)e, m, v); }
 
 // ---------- Queue ----------
@@ -1108,6 +1134,11 @@ NVN(nvnCommandBufferSignalEvent, void, NVNcommandBuffer *c, const NVNevent *e, N
     const ev_t *ev = (const ev_t *)e; volatile uint32_t *val = ev->val; uint32_t mm = m;
     memcpy(p + 8, &val, 8); memcpy(p + 16, &mm, 4); memcpy(p + 20, &v, 4);
 }
+NVN(nvnCommandBufferWaitEvent, void, NVNcommandBuffer *c, const NVNevent *e, NVNeventWaitMode m, uint32_t v) {
+    uint8_t *p = cmd_alloc(CB(c), 24); put_hdr(p, OP_WAIT_EVENT, 24);
+    const ev_t *ev = (const ev_t *)e; volatile uint32_t *val = ev->val; uint32_t mm = m;
+    memcpy(p + 8, &val, 8); memcpy(p + 16, &mm, 4); memcpy(p + 20, &v, 4);
+}
 // A fence recorded in a command buffer: the replay fences the sync with the submission that reaches this point (OP_FENCE_SYNC). Unreal Engine's NVN RHI fences its command buffers this way (Octopath Traveler 0); Pokémon Legends: Z-A fences once a frame this way and waits on it
 NVN(nvnCommandBufferFenceSync, void, NVNcommandBuffer *c, NVNsync *s, NVNsyncCondition cond, int flags) {
     (void)cond; (void)flags;
@@ -1311,6 +1342,11 @@ NVN(nvnCommandBufferDrawArrays, void, NVNcommandBuffer *c, NVNdrawPrimitive pr, 
 // Indirect: the {count, instances, first, base instance} record at ind is usually written by the GPU earlier in the frame (Hyrule Warriors: Age of Calamity's first battle), so the replay
 // issues a Metal indirect draw from the pool buffer instead of reading it at record or replay time (nvn_mtl.m draw)
 NVN(nvnCommandBufferDrawArraysIndirect, void, NVNcommandBuffer *c, NVNdrawPrimitive pr, NVNbufferAddress ind) { rec_draw(c, (p_draw){pr, 0, 0, 1, 0, ind}); }
+NVN_NOPROTO(nvnCommandBufferDrawMeshTasks, void, NVNcommandBuffer *c, int first, int count) { rec_draw(c, (p_draw){DM_PRIM_MESH_TASKS, first, count, 1, 0, 0}); }
+NVN_NOPROTO(nvnCommandBufferDrawMeshTasksIndirect, void, NVNcommandBuffer *c, NVNbufferAddress ind) { rec_draw(c, (p_draw){DM_PRIM_MESH_TASKS, 0, 0, 1, 0, ind}); }
+NVN_NOPROTO(nvnCommandBufferBindShadingRateImage, void, NVNcommandBuffer *c, const void *t, const void *v) { (void)c; (void)t; (void)v; }
+NVN_NOPROTO(nvnCommandBufferShadingRateImagePalette, void, NVNcommandBuffer *c, int a, int b, const void *p) { (void)c; (void)a; (void)b; (void)p; }
+NVN_NOPROTO(nvnCommandBufferSetShadingRatePaletteMode, void, NVNcommandBuffer *c, int mode) { (void)c; (void)mode; }
 NVN(nvnCommandBufferDrawElementsInstanced, void, NVNcommandBuffer *c, NVNdrawPrimitive pr, NVNindexType it, int n, NVNbufferAddress ib,
     int bv, int bi, int inst) {
     rec_draw_idx(c, (p_draw_idx){pr, it, n, bv, bi, inst, ib});
@@ -1550,10 +1586,313 @@ static int nvn_fence_wait(uint64_t f, uint64_t timeout_ns) {
         if (g_tl_n == 300) { LOG("[timeline] per frame: game gap %.1f ms, queue delay %.1f, replay %.1f, GPU tail %.1f; %.1f jobs", g_tl_sum[0] / 3e8, g_tl_sum[1] / 3e8, g_tl_sum[2] / 3e8, g_tl_sum[3] / 3e8, g_tl_jobs / 300.0); memset(g_tl_sum, 0, sizeof g_tl_sum); g_tl_n = 0; g_tl_jobs = 0; } }
     return r;
 }
-static void nvn_drain(void) { if (nvn_async()) job_wait(g_job_enq, ~0ull); }   // every job queued so far replayed
+// Per-queue event-wait scheduler (DM_NVN_WAIT_EVENT, default on for Switch 2 / Ounce):
+// Multi-queue games submit consumer queues with WaitEvent before submitting the producer queue (or signaling the CPU event).
+// Deferring any submission with an unsatisfied WaitEvent (and preserving per-queue FIFO order) lets the producer submit and
+// run first. Because Vulkan replays all NVN queues onto a single VkQueue in FIFO order, GPU SignalEvent ops take effect for
+// GPU WaitEvent ordering as soon as their submission is committed to VkQueue (tracked in g_ev_infl until completion_main
+// writes guest memory for CPU nvnEventGetValue). Submissions with work/signals before an unsatisfied WaitEvent are split at
+// the WaitEvent so earlier signals fire immediately without deadlocking other queues.
+__attribute__((weak)) uint64_t vk_fence_done(void);
+typedef struct { NVNqueue *q; uint8_t *flat; uint64_t t_enq; int in_flight; } ev_job_t;
+typedef struct { const volatile uint32_t *val; uint32_t mode; uint32_t v; uint64_t fence; } ev_infl_t;
+typedef struct { const volatile uint32_t *val; uint32_t mode; uint32_t v; } ev_sig_t;
+enum { EV_INFL_MAX = 512 };
+static ev_job_t *g_evq; static int g_nevq, g_capevq;
+static ev_infl_t g_ev_infl[EV_INFL_MAX]; static int g_nev_infl;
+static pthread_mutex_t g_ev_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_ev_cv = PTHREAD_COND_INITIALIZER, g_ev_done_cv = PTHREAD_COND_INITIALIZER;
+static int ev_wait_on(void) {
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("DM_NVN_WAIT_EVENT"); v = e && *e ? atoi(e) != 0 : dm_sdk_ounce(); }
+    return v;
+}
+static inline int ev_wait_live(void) { const char *e = getenv("DM_NVN_WAIT_LIVE"); return e && *e ? atoi(e) != 0 : ev_wait_on(); }
+static inline int ev_split_live(void) { const char *e = getenv("DM_NVN_WAIT_SPLIT"); return !(e && *e && !atoi(e)); }
+static inline int ev_infl_live(void) { const char *e = getenv("DM_NVN_WAIT_INFL"); return !(e && *e && !atoi(e)); }
+static inline int ev_check_val(uint32_t cur, uint32_t mode, uint32_t v) {
+    return mode == NVN_EVENT_WAIT_MODE_GEQUAL_WRAP ? (int32_t)(cur - v) >= 0 : cur == v;
+}
+static void ev_infl_prune_locked(uint64_t done) {
+    if (!done || !g_nev_infl) return;
+    int o = 0;
+    for (int i = 0; i < g_nev_infl; i++) if (g_ev_infl[i].fence > done) g_ev_infl[o++] = g_ev_infl[i];
+    g_nev_infl = o;
+}
+static uint32_t ev_effective_locked(const volatile uint32_t *val, uint32_t *out_raw) {
+    uint64_t d1 = 0, d2 = 0; uint32_t cur;
+    if (vk_fence_done) {
+        do { d1 = vk_fence_done(); cur = __atomic_load_n((const uint32_t *)val, __ATOMIC_ACQUIRE); d2 = vk_fence_done(); } while (d1 != d2);
+    } else {
+        cur = __atomic_load_n((const uint32_t *)val, __ATOMIC_ACQUIRE);
+    }
+    if (out_raw) *out_raw = cur;
+    if (!ev_infl_live()) return cur;
+    for (int i = 0; i < g_nev_infl; i++) {
+        if (g_ev_infl[i].val != val) continue;
+        if (vk_fence_done && g_ev_infl[i].fence <= d1) continue;
+        if (g_ev_infl[i].mode == NVN_EVENT_SIGNAL_MODE_ADD) cur += g_ev_infl[i].v;
+        else cur = g_ev_infl[i].v;
+    }
+    return cur;
+}
+static void ev_record_rec_locked(const uint8_t *p, int depth, uint64_t fence, int *added) {
+    for (;;) {
+        op_hdr hd; memcpy(&hd, p, sizeof hd);
+        if (hd.op == OP_END) return;
+        if (hd.op == OP_JUMP) { memcpy(&p, p + 8, 8); continue; }
+        if (hd.op == OP_CALL && depth < 8) { uint64_t t; memcpy(&t, p + 8, 8); ev_record_rec_locked((const uint8_t *)(uintptr_t)t, depth + 1, fence, added); p += hd.size; continue; }
+        if (hd.size < 8 || (hd.size & 7)) return;
+        if (hd.op == OP_SIGNAL_EVENT) {
+            const volatile uint32_t *val; uint32_t m, v; memcpy(&val, p + 8, 8); memcpy(&m, p + 16, 4); memcpy(&v, p + 20, 4);
+            if (val) {
+                if (g_nev_infl == EV_INFL_MAX) { memmove(g_ev_infl, g_ev_infl + 1, (EV_INFL_MAX - 1) * sizeof *g_ev_infl); g_nev_infl--; }
+                g_ev_infl[g_nev_infl++] = (ev_infl_t){val, m, v, fence};
+                (*added)++;
+            }
+        }
+        p += hd.size;
+    }
+}
+static void ev_record_submitted(int n, const NVNcommandHandle *h, uint64_t fence) {
+    if (!vk_fence_done || !fence) return;
+    pthread_mutex_lock(&g_ev_mu);
+    ev_infl_prune_locked(vk_fence_done());
+    int added = 0;
+    for (int i = 0; i < n; i++) ev_record_rec_locked((const uint8_t *)(uintptr_t)h[i], 0, fence, &added);
+    if (added && g_nevq) pthread_cond_broadcast(&g_ev_cv);
+    pthread_mutex_unlock(&g_ev_mu);
+}
+static int rec_has_unsat_wait_locked(const uint8_t *p, int depth, ev_sig_t *sig, int *nsig) {
+    for (;;) {
+        op_hdr hd; memcpy(&hd, p, sizeof hd);
+        if (hd.op == OP_END) return 0;
+        if (hd.op == OP_JUMP) { memcpy(&p, p + 8, 8); continue; }
+        if (hd.op == OP_CALL && depth < 8) { uint64_t t; memcpy(&t, p + 8, 8); if (rec_has_unsat_wait_locked((const uint8_t *)(uintptr_t)t, depth + 1, sig, nsig)) return 1; p += hd.size; continue; }
+        if (hd.size < 8 || (hd.size & 7)) return 0;
+        if (hd.op == OP_SIGNAL_EVENT) {
+            const volatile uint32_t *val; uint32_t m, v; memcpy(&val, p + 8, 8); memcpy(&m, p + 16, 4); memcpy(&v, p + 20, 4);
+            if (val && *nsig < 32) sig[(*nsig)++] = (ev_sig_t){val, m, v};
+        } else if (hd.op == OP_WAIT_EVENT) {
+            const volatile uint32_t *val; uint32_t m, v; memcpy(&val, p + 8, 8); memcpy(&m, p + 16, 4); memcpy(&v, p + 20, 4);
+            if (val) {
+                uint32_t cur = ev_effective_locked(val, NULL);
+                for (int i = 0; i < *nsig; i++) if (sig[i].val == val) cur = sig[i].mode == NVN_EVENT_SIGNAL_MODE_ADD ? cur + sig[i].v : sig[i].v;
+                if (!ev_check_val(cur, m, v)) return 1;
+            }
+        }
+        p += hd.size;
+    }
+}
+static int sub_has_unsat_wait_locked(int n, const NVNcommandHandle *h) {
+    ev_sig_t sig[32]; int nsig = 0;
+    for (int i = 0; i < n; i++) if (rec_has_unsat_wait_locked((const uint8_t *)(uintptr_t)h[i], 0, sig, &nsig)) return 1;
+    return 0;
+}
+static int flat_scan_wait_locked(const uint8_t *flat, size_t *split_off, int *has_sig,
+                                 const volatile uint32_t **w_val, uint32_t *w_raw, uint32_t *w_eff, uint32_t *w_mode, uint32_t *w_want) {
+    ev_sig_t sig[32]; int nsig = 0;
+    size_t last_sig_end = 0;
+    const uint8_t *p = flat;
+    for (;;) {
+        op_hdr hd; memcpy(&hd, p, sizeof hd);
+        if (hd.op == OP_END) return 0;
+        if (hd.size < 8 || (hd.size & 7)) return 0;
+        if (hd.op == OP_SIGNAL_EVENT) {
+            const volatile uint32_t *val; uint32_t m, v; memcpy(&val, p + 8, 8); memcpy(&m, p + 16, 4); memcpy(&v, p + 20, 4);
+            if (val && nsig < 32) sig[nsig++] = (ev_sig_t){val, m, v};
+            last_sig_end = (size_t)((p + hd.size) - flat);
+        } else if (hd.op == OP_WAIT_EVENT) {
+            const volatile uint32_t *val; uint32_t m, v; memcpy(&val, p + 8, 8); memcpy(&m, p + 16, 4); memcpy(&v, p + 20, 4);
+            if (val) {
+                uint32_t raw = 0, cur = ev_effective_locked(val, &raw);
+                for (int i = 0; i < nsig; i++) if (sig[i].val == val) cur = sig[i].mode == NVN_EVENT_SIGNAL_MODE_ADD ? cur + sig[i].v : sig[i].v;
+                if (!ev_check_val(cur, m, v)) {
+                    if (split_off) *split_off = last_sig_end;
+                    if (has_sig) *has_sig = ev_split_live() && last_sig_end > 0;
+                    if (w_val) *w_val = val;
+                    if (w_raw) *w_raw = raw;
+                    if (w_eff) *w_eff = cur;
+                    if (w_mode) *w_mode = m;
+                    if (w_want) *w_want = v;
+                    return 1;
+                }
+            }
+        }
+        p += hd.size;
+    }
+}
+static size_t rec_copy_slice(uint8_t *dst, const uint8_t *src, size_t len) {
+    size_t at = 0;
+    while (at < len) {
+        op_hdr hd; memcpy(&hd, src + at, sizeof hd);
+        if (hd.size < 8 || (hd.size & 7) || at + hd.size > len) break;
+        uint8_t *d = dst + at; const uint8_t *p = src + at;
+        memcpy(d, p, hd.size);
+        for (uint32_t k = 8; k + 8 <= hd.size; k += 8) {
+            uint64_t v; memcpy(&v, d + k, 8);
+            if (v >= (uintptr_t)p && v < (uintptr_t)p + hd.size) { v += (uintptr_t)d - (uintptr_t)p; memcpy(d + k, &v, 8); }
+        }
+        at += hd.size;
+    }
+    return at;
+}
+static void flat_split(const uint8_t *flat, size_t split_off, uint8_t **out_prefix, uint8_t **out_suffix) {
+    const uint8_t *tp = NULL, *sp = NULL; uint32_t tp_sz = 0, sp_sz = 0;
+    const uint8_t *p = flat;
+    while ((size_t)(p - flat) < split_off) {
+        op_hdr hd; memcpy(&hd, p, sizeof hd);
+        if (hd.op == OP_END || hd.size < 8 || (hd.size & 7)) break;
+        if (hd.op == OP_SET_TEX_POOL) { tp = p; tp_sz = hd.size; }
+        else if (hd.op == OP_SET_SAMP_POOL) { sp = p; sp_sz = hd.size; }
+        p += hd.size;
+    }
+    const uint8_t *q = flat + split_off;
+    for (;;) {
+        op_hdr hd; memcpy(&hd, q, sizeof hd);
+        if (hd.op == OP_END || hd.size < 8 || (hd.size & 7)) break;
+        q += hd.size;
+    }
+    size_t rem = (size_t)(q - (flat + split_off));
+    op_hdr e = {OP_END, 8};
+    uint8_t *pre = malloc(split_off + 8); if (!pre) die("evq split prefix alloc");
+    size_t pa = rec_copy_slice(pre, flat, split_off);
+    memcpy(pre + pa, &e, 8);
+    uint8_t *suf = malloc(tp_sz + sp_sz + rem + 8); if (!suf) die("evq split suffix alloc");
+    size_t sa = 0;
+    if (tp) sa += rec_copy_slice(suf + sa, tp, tp_sz);
+    if (sp) sa += rec_copy_slice(suf + sa, sp, sp_sz);
+    sa += rec_copy_slice(suf + sa, flat + split_off, rem);
+    memcpy(suf + sa, &e, 8);
+    *out_prefix = pre; *out_suffix = suf;
+}
+void nvn_event_wake(void) {
+    if (!__atomic_load_n(&g_nevq, __ATOMIC_ACQUIRE)) return;
+    pthread_mutex_lock(&g_ev_mu); pthread_cond_broadcast(&g_ev_cv); pthread_mutex_unlock(&g_ev_mu);
+}
+static int evq_has_queue(NVNqueue *q) {
+    if (!__atomic_load_n(&g_nevq, __ATOMIC_ACQUIRE)) return 0;
+    pthread_mutex_lock(&g_ev_mu);
+    int found = 0; for (int i = 0; i < g_nevq; i++) if (g_evq[i].q == q) { found = 1; break; }
+    pthread_mutex_unlock(&g_ev_mu);
+    return found;
+}
+static void *ev_sched_main(void *arg) {
+    (void)arg; pthread_setname_np(pthread_self(), "nvn evsched");
+    { void crash_thread_init(void); crash_thread_init(); }
+    static uint64_t n_ran, n_tmo, n_split;
+    for (;;) {
+        pthread_mutex_lock(&g_ev_mu);
+        int pick = -1, timed_out = 0, do_split = 0;
+        size_t split_off = 0;
+        const volatile uint32_t *tw_val = NULL; uint32_t tw_raw = 0, tw_eff = 0, tw_mode = 0, tw_want = 0;
+        int tw_infl = 0;
+        for (;;) {
+            uint64_t now = now_ns();
+            for (int i = 0; i < g_nevq; i++) {
+                if (g_evq[i].in_flight) continue;
+                int head = 1;
+                for (int j = 0; j < i; j++) if (g_evq[j].q == g_evq[i].q) { head = 0; break; }
+                if (!head) continue;
+                size_t soff = 0; int hwork = 0;
+                const volatile uint32_t *wv = NULL; uint32_t wr = 0, we = 0, wm = 0, ww = 0;
+                int unsat = flat_scan_wait_locked(g_evq[i].flat, &soff, &hwork, &wv, &wr, &we, &wm, &ww);
+                if (!unsat) { pick = i; timed_out = 0; do_split = 0; break; }
+                if (hwork && soff > 0) { pick = i; timed_out = 0; do_split = 1; split_off = soff; break; }
+                if (now - g_evq[i].t_enq >= 250000000ull) {
+                    pick = i; timed_out = 1; do_split = 0;
+                    tw_val = wv; tw_raw = wr; tw_eff = we; tw_mode = wm; tw_want = ww; tw_infl = g_nev_infl;
+                    break;
+                }
+            }
+            if (pick >= 0) break;
+            if (!g_nevq) pthread_cond_wait(&g_ev_cv, &g_ev_mu);
+            else {
+                struct timespec dl; clock_gettime(CLOCK_REALTIME, &dl);
+                dl.tv_nsec += 1000000L; if (dl.tv_nsec >= 1000000000L) { dl.tv_sec++; dl.tv_nsec -= 1000000000L; }
+                pthread_cond_timedwait(&g_ev_cv, &g_ev_mu, &dl);
+            }
+        }
+        NVNqueue *q = g_evq[pick].q;
+        uint8_t *run_flat = NULL, *keep_flat = NULL;
+        if (do_split) {
+            flat_split(g_evq[pick].flat, split_off, &run_flat, &keep_flat);
+            free(g_evq[pick].flat);
+            g_evq[pick].flat = keep_flat;
+            g_evq[pick].t_enq = now_ns();
+            g_evq[pick].in_flight = 1;
+            n_split++;
+        } else {
+            g_evq[pick].in_flight = 1;
+            run_flat = g_evq[pick].flat;
+        }
+        pthread_mutex_unlock(&g_ev_mu);
+        if (timed_out) {
+            uint64_t k = ++n_tmo;
+            if (k <= 12 || !(k & (k - 1)))
+                LOG("[RED] [nvn] WaitEvent timeout #%llu on queue %p: ev=%p raw=%u eff=%u mode=%u want=%u (inflight=%d)",
+                    (unsigned long long)k, (void *)q, (const void *)tw_val, tw_raw, tw_eff, tw_mode, tw_want, tw_infl);
+        }
+        NVNcommandHandle fh = (NVNcommandHandle)(uintptr_t)run_flat;
+        submit_now(q, 1, &fh);
+        free(run_flat);
+        n_ran++;
+        if (n_ran == 1 || n_ran % 1000 == 0)
+            LOG("[nvn] WaitEvent scheduler: %llu deferred replays (%llu splits, %llu timed out)",
+                (unsigned long long)n_ran, (unsigned long long)n_split, (unsigned long long)n_tmo);
+        pthread_mutex_lock(&g_ev_mu);
+        if (do_split) {
+            for (int i = 0; i < g_nevq; i++) if (g_evq[i].flat == keep_flat) { g_evq[i].in_flight = 0; break; }
+        } else {
+            for (int i = 0; i < g_nevq; i++) if (g_evq[i].flat == run_flat) { memmove(g_evq + i, g_evq + i + 1, sizeof *g_evq * (size_t)(--g_nevq - i)); break; }
+            pthread_cond_broadcast(&g_ev_done_cv);
+        }
+        pthread_cond_broadcast(&g_ev_cv);
+        pthread_mutex_unlock(&g_ev_mu);
+    }
+    return NULL;
+}
+static void ev_sched_start(void) {
+    pthread_t t; pthread_attr_t a; pthread_attr_init(&a); pthread_attr_setstacksize(&a, 8 << 20); pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
+    if (pthread_create(&t, &a, ev_sched_main, NULL)) die("nvn evsched thread");
+    pthread_attr_destroy(&a); LOG("[nvn] WaitEvent scheduler started");
+}
+static void evq_push_flat(NVNqueue *q, uint8_t *flat) {
+    static pthread_once_t once = PTHREAD_ONCE_INIT; pthread_once(&once, ev_sched_start);
+    pthread_mutex_lock(&g_ev_mu);
+    if (g_nevq == g_capevq) { g_capevq = g_capevq ? 2 * g_capevq : 64; g_evq = realloc(g_evq, sizeof *g_evq * (size_t)g_capevq); }
+    g_evq[g_nevq++] = (ev_job_t){q, flat, now_ns(), 0};
+    pthread_cond_broadcast(&g_ev_cv);
+    pthread_mutex_unlock(&g_ev_mu);
+}
+static void evq_push_fence(NVNqueue *q, NVNsync *s) {
+    uint8_t *flat = malloc(24); if (!flat) die("evq fence alloc");
+    op_hdr h1 = {OP_FENCE_SYNC, 16}, h2 = {OP_END, 8};
+    memcpy(flat, &h1, 8); memcpy(flat + 8, &s, 8); memcpy(flat + 16, &h2, 8);
+    evq_push_flat(q, flat);
+}
+static void evq_wait_cond(NVNqueue *q, uint64_t timeout_ns) {
+    if (!__atomic_load_n(&g_nevq, __ATOMIC_ACQUIRE)) return;
+    struct timespec dl; clock_gettime(CLOCK_REALTIME, &dl);
+    uint64_t ns = timeout_ns > 200000000ull ? 200000000ull : timeout_ns;
+    dl.tv_sec += (time_t)(ns / 1000000000ull); dl.tv_nsec += (long)(ns % 1000000000ull);
+    if (dl.tv_nsec >= 1000000000L) { dl.tv_sec++; dl.tv_nsec -= 1000000000L; }
+    pthread_mutex_lock(&g_ev_mu);
+    for (;;) {
+        int pending = 0;
+        for (int i = 0; i < g_nevq; i++) if (!q || g_evq[i].q == q) { pending = 1; break; }
+        if (!pending) break;
+        if (pthread_cond_timedwait(&g_ev_done_cv, &g_ev_mu, &dl) == ETIMEDOUT) break;
+    }
+    pthread_mutex_unlock(&g_ev_mu);
+}
+static void evq_drain_queue(NVNqueue *q, uint64_t timeout_ns) { evq_wait_cond(q, timeout_ns); }
+static void evq_drain_all(uint64_t timeout_ns) { evq_wait_cond(NULL, timeout_ns); }
+
+static void nvn_drain(void) { if (ev_wait_on()) evq_drain_all(100000000ull); if (nvn_async()) job_wait(g_job_enq, ~0ull); }   // every job queued so far replayed
 static int nvn_jobs_wait_queued(uint64_t timeout_ns) { return job_wait(g_job_enq, timeout_ns); }   // the same for a SyncWait: the fence of a command buffer waits only until the replay thread reaches it
-static void replay_lock(void) { if (nvn_async()) pthread_mutex_lock(&g_sub_mu); }
-static void replay_unlock(void) { if (nvn_async()) pthread_mutex_unlock(&g_sub_mu); }
+static void replay_lock(void) { if (nvn_async() || ev_wait_on()) pthread_mutex_lock(&g_sub_mu); }
+static void replay_unlock(void) { if (nvn_async() || ev_wait_on()) pthread_mutex_unlock(&g_sub_mu); }
 // Under asynchronous replay the game may record into its command memory again before the replay thread reaches what it submitted (Unicorn Overlord's skipped
 // scenes: the replay read overwritten records, "unknown record op", and drew nothing while the sound went on). So each submitted handle is copied whole when it
 // is submitted: JUMPs followed, CALLs inlined, and the pointers a record keeps to its own texture snapshots (tex_snap) moved with it. out NULL: only the size
@@ -1580,10 +1919,31 @@ static uint64_t rec_copy(uint64_t h) {
     size_t at = rec_flat(p, c, 0, n - 8, 0); op_hdr e = {OP_END, 8}; memcpy(c + at, &e, 8);
     g_flat_bytes += n; return (uint64_t)(uintptr_t)c;
 }
+static uint8_t *rec_copy_multi(int n, const NVNcommandHandle *h) {
+    size_t tot = 8;
+    for (int i = 0; i < n; i++) tot += rec_flat((const uint8_t *)(uintptr_t)h[i], NULL, 0, 0, 0);
+    uint8_t *c = malloc(tot); if (!c) die("evq submission copy: out of memory (%zu bytes)", tot);
+    size_t at = 0;
+    for (int i = 0; i < n; i++) at = rec_flat((const uint8_t *)(uintptr_t)h[i], c, at, tot - 8, 0);
+    op_hdr e = {OP_END, 8}; memcpy(c + at, &e, 8);
+    return c;
+}
 NVN(nvnQueueSubmitCommands, void, NVNqueue *q, int n, const NVNcommandHandle *h) {
     if (nvn_async()) { uint64_t *c = malloc(sizeof *c * (size_t)(n > 0 ? n : 1)); for (int i = 0; i < n; i++) c[i] = rec_copy(h[i]); ((queue_t *)q)->submits++;
         static uint64_t ns, last; if (++ns % 600 == 0) { LOG("[nvn] submissions copied for the replay thread: %.2f MB each (last 600)", (g_flat_bytes - last) / 600.0 / 1048576); last = g_flat_bytes; }
         job_push((nvn_job){JOB_SUBMIT, n, c, q}); return; }
+    if (ev_wait_live() && n > 0) {
+        pthread_mutex_lock(&g_ev_mu);
+        int defer = 0;
+        for (int i = 0; i < g_nevq; i++) if (g_evq[i].q == q) { defer = 1; break; }
+        if (!defer) defer = sub_has_unsat_wait_locked(n, h);
+        pthread_mutex_unlock(&g_ev_mu);
+        if (defer) {
+            ((queue_t *)q)->submits++;
+            evq_push_flat(q, rec_copy_multi(n, h));
+            return;
+        }
+    }
     submit_now(q, n, h);
 }
 static void submit_now(NVNqueue *q, int n, const NVNcommandHandle *h) {
@@ -1593,6 +1953,7 @@ static void submit_now(NVNqueue *q, int n, const NVNcommandHandle *h) {
     // The raster flip is per queue, not per device: the queue's recorded origin selects the winding for this submission
     // (the submit lock keeps it stable while the replay thread runs).
     mtl_set_queue_origin_lower_left(((const queue_t *)q)->origin_ll);
+    { __attribute__((weak)) void vk_set_queue(const void *q); if (vk_set_queue) vk_set_queue(q); }
     uint64_t t0 = now_ns(), c0 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID), i0, y0, s0 = thr_sys_ns(); thr_counts(&i0, &y0);
     // DM_NVN_SUBPHASE (live) splits a slow synchronous submission into its host phases. Unlike slow replay
     // profiling this also covers the fence wait, the free-list scan and the commit before/after the replay.
@@ -1606,6 +1967,7 @@ static void submit_now(NVNqueue *q, int n, const NVNcommandHandle *h) {
     if (subphase) sp[4] = now_ns();
     mtl_exec_rest(NULL, 0); if (subphase) sp[5] = now_ns();
     mtl_sub_commit(); if (subphase) sp[6] = now_ns();
+    if (ev_wait_on()) ev_record_submitted(n, h, mtl_last_fence());
     pthread_mutex_unlock(&g_sub_mu);
     uint64_t dw = now_ns() - t0;
     atomic_fetch_add(&g_nvn_ns, dw); atomic_fetch_add(&g_sub_wall_ns, dw);
@@ -1637,7 +1999,6 @@ static const char *const g_nops[] = {
     "nvnCommandBufferPushDebugGroupStatic",
     "nvnCommandBufferPopDebugGroupId",
     "nvnCommandBufferInsertDebugMarkerStatic",
-    "nvnCommandBufferWaitEvent",
     "nvnWindowFinalize",
 };
 __attribute__((constructor)) static void nvn_nops_register(void) {
@@ -2249,6 +2610,7 @@ NVN(nvnQueuePresentTexture, void, NVNqueue *q, NVNwindow *w, int idx) {
         int lag = 0; for (int i = 0; i < lag_k; i++) if (o->presents % (uint64_t)lag_n[i] < (uint64_t)lag_run[i]) lag += lag_ms[i];
         if (lag) usleep((useconds_t)lag * 1000);
     }
+    if (ev_wait_on() && evq_has_queue(q)) evq_drain_queue(q, 100000000ull);
     gfx_enter();
     uint64_t t0 = now_ns();
     if (idx >= 0 && idx < o->ntex && idx < 4) {
@@ -2379,7 +2741,13 @@ NVN(nvnBufferInitialize, NVNboolean, NVNbuffer *buf, const NVNbufferBuilder *b) 
 }
 NVN(nvnBufferFinalize, void, NVNbuffer *buf) { ((buf_t *)buf)->magic = 0; }
 NVN(nvnBufferSetDebugLabel, void, NVNbuffer *buf, const char *s) { (void)buf; (void)s; }
-NVN(nvnBufferGetAddress, NVNbufferAddress, const NVNbuffer *buf) { return (NVNbufferAddress)(BF(buf)->pool->mem + BF(buf)->off); }
+NVN(nvnBufferGetAddress, NVNbufferAddress, const NVNbuffer *buf) {
+    const buf_t *b = BF(buf);
+    uint64_t a = (uint64_t)(uintptr_t)(b->pool->mem + b->off);
+    if ((bda_touch_mask() & 4) && b->pool->mem && !(b->pool->flags & (NVN_MEMORY_POOL_FLAGS_GPU_NO_ACCESS | NVN_MEMORY_POOL_FLAGS_SHADER_CODE)))
+        vk_pool_touch(a, b->size);
+    return (NVNbufferAddress)a;
+}
 NVN(nvnBufferMap, void *, const NVNbuffer *buf) { return BF(buf)->pool->mem + BF(buf)->off; }
 NVN(nvnBufferGetSize, size_t, const NVNbuffer *buf) { return (size_t)BF(buf)->size; }
 NVN(nvnBufferGetMemoryPool, NVNmemoryPool *, const NVNbuffer *buf) { return (NVNmemoryPool *)BF(buf)->pool; }

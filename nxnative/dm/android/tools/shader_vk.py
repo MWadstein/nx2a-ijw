@@ -39,7 +39,7 @@ GAME = dmsh_chain.load_game()
 FACTS = dmsh_facts.load()
 MAP = str(GAME.table('shader_map.tsv'))
 XLATE_DLL = str(TOOLS / 'dmsh_xlate_bin/dmsh_xlate.dll')
-STAGES = {'vs': 0, 'ps': 1, 'gs': 2, 'hs': 3, 'ds': 4, 'cs': 5}   # NVN stage numbers
+STAGES = {'vs': 0, 'ps': 1, 'gs': 2, 'hs': 3, 'ds': 4, 'cs': 5, 'ts': 6, 'ms': 7}   # NVN stage numbers
 # Storage buffers are bound from a 256-byte boundary below their address (gfx_vk_exec.c SB_ALIGN, the same number): Vulkan's largest minStorageBufferOffsetAlignment, so a multiple of
 # every device's; the translator offsets every storage access by the address's distance from that boundary (Program.cs QueryHostStorageBufferOffsetAlignment)
 SB_ALIGN = 256
@@ -132,10 +132,20 @@ def xfb_layout(key, ctl):
 def gs_variant_key(key, t):   # the bundle key of a geometry shader translated for input primitive t (0 points, 1 lines, 2 lines with adjacency, 4 triangles with adjacency)
     return key ^ ((t + 1) * 0x9E3779B97F4A7C15 & 0xFFFFFFFFFFFFFFFF)
 
-NVN2_STAGE_INDEX = {'vs': 0, 'hs': 1, 'ms': 1, 'ds': 2, 'gs': 3, 'ps': 4}   # NVN2 graphics stage banks (c[25 + index])
+NVN2_STAGE_INDEX = {'vs': 0, 'hs': 1, 'ts': 1, 'ms': 1, 'ds': 2, 'gs': 3, 'ps': 4}   # NVN2 graphics stage banks (c[25 + index])
+
+def _mesh_sph_planes(sph, include_sys=True):
+    out = []
+    if include_sys:
+        if sph[0x35] >> 3 & 1: out.append(132)   # MeshShaderInfo.PointSizePlane
+        out.extend(c for c in range(4) if sph[0x35] >> (4 + c) & 1)
+    for g in range(32):
+        nib = sph[0x36 + g // 2] >> (4 * (g % 2))
+        out.extend(4 + 4 * g + c for c in range(4) if nib >> c & 1)
+    return out
 
 def job_for(key, stage, rec, w):   # dmsh_build.py job_for; transform feedback is captured natively (xfb_layout), from the vertex or the geometry stage
-    ci = rec.find(bytes.fromhex('34127698')); code = rec[0x38:ci]
+    ci = rec.find(bytes.fromhex('34127698')); area = code = rec[0x38:ci]
     if dmsh_ampere.is_nvn2(rec[ci:]):
         # Switch 2: Ampere code with an 0x80-byte SPH (no code header) and a short control section. The translator's sm86 frontend reads it natively.
         ctl = rec[ci:]
@@ -151,6 +161,22 @@ def job_for(key, stage, rec, w):   # dmsh_build.py job_for; transform feedback i
                             rec[ci + 0xa9] * 4, rec[ci + 0xb4], rec[ci + 0xb5], rec[ci + 0xaa] * 4]
             x, y, z, shared = struct.unpack_from('<4I', rec, ci + 0x58)
             j.update(local=[x, y, z], shared=(shared + 15) // 16 * 16)
+        elif stage == 'ts':
+            threads, payload = struct.unpack_from('<2H', ctl, 0x58)
+            j.update(local=[threads, 1, 1], mesh=[0, 0, payload])
+        elif stage == 'ms':
+            threads, payload = struct.unpack_from('<2H', ctl, 0x58)
+            verts = ctl[0x5f] or 3
+            max_v, max_p = struct.unpack_from('<2H', ctl, 0x60)
+            v_planes = _mesh_sph_planes(area[:0x80], include_sys=True)
+            at = struct.unpack_from('<I', ctl, 0x64)[0] if len(ctl) > 0x68 and (ctl[0x68] & 0x80) else 0
+            p_planes = []
+            if at and at + 0x80 <= len(area):
+                psph = area[at:at + 0x80]
+                sys_bits = psph[0x34] | (psph[0x35] & 0xf) << 8
+                p_planes = [-3] * bin(sys_bits).count('1') + _mesh_sph_planes(psph, include_sys=False)
+            j.update(local=[threads, 1, 1], mesh_topology=verts,
+                     mesh=[max_v, max_p, payload, *v_planes, *([-1, *p_planes] if p_planes else [])])
         if stage in NVN2_STAGE_INDEX: j['stage_bank'] = 25 + NVN2_STAGE_INDEX[stage]
         if stage == 'ps' and dmsh_ampere.early_fragment_tests(ctl): j['early_fragment_tests'] = True
         if key in FACTS: j.update(FACTS[key])
@@ -269,7 +295,7 @@ def compact_bindings(spv, binds, res):
 TEX_BASE, IMG_BASE, IMG_SLOTS, SEPTEX_BASE, SEPTEX_SLOT0, SAMP_BASE = 0x20, 0x120, 8, 0x168, 128, 0x568
 # NVN geometry c0 uses 0x410 + 16 * slot. NieR's IndexBuildIndependent GS reads
 # slots 0 and 2 there to write the later colour draws' indirect indices/counts.
-SSBO = {'vs': 0x110, 'gs': 0x410, 'cs': 0x310, 'ps': 0x510}
+SSBO = {'vs': 0x110, 'hs': 0x210, 'ds': 0x310, 'gs': 0x410, 'cs': 0x310, 'ps': 0x510, 'ts': 0x670, 'ms': 0x770}
 def classify(stage, b, res):
     nm = b['name']; e = dict(b)
     # Dynamic pool arrays use driver c2 slot indices (as the Metal backend). The profile must
@@ -501,7 +527,7 @@ def _final_one(item):
         if remap: spv = remap_handles(spv, *remap)
         cl = [classify(st, b, res) for b in binds]
         # header words 2-4: a compute shader's local size; a vertex shader's input locations (all, signed int, unsigned int); a pixel shader's output locations
-        hdr3 = (local or local_hint or [1, 1, 1]) if st == 'cs' else io[1] if st == 'vs' else io[3] if st == 'ps' else [0, 0, 0]
+        hdr3 = (local or local_hint or [1, 1, 1]) if st in ('cs', 'ts', 'ms') else io[1] if st == 'vs' else io[3] if st == 'ps' else [0, 0, 0]
         path = os.path.join(_FINAL_W, k + '.spv')
         if spv != translated:   # the translator's file stays as it wrote it; the bundle reads the adjusted one
             path = os.path.join(_FINAL_W, k + '.bundle.spv')

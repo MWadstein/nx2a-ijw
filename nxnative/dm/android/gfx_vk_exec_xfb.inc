@@ -631,7 +631,7 @@ static int quad_indirect(uint64_t ind, int n, int stride, VkBuffer *ob, VkDevice
     *ob = g_qi.b; *oo = QI_DST; return 1;
 }
 static void draw(const p_draw *d) {
-    if (gs_split_draw(d->prim, d->ind, 0, 0)) {
+    if (d->prim != DM_PRIM_MESH_TASKS && gs_split_draw(d->prim, d->ind, 0, 0)) {
         vkshader_t *gs = vk_shader_gs_topo(S.sh[2], topo(d->prim == 7 ? 4 : d->prim));
         int batch = gs_batch_can(gs, 0, 0);
         if (batch == 2) { vk_end_pass(); batch = gs_batch_can(gs, 0, 0); }
@@ -662,6 +662,19 @@ static void draw(const p_draw *d) {
     graphics_cpu_ready();
     VkBuffer mcb = VK_NULL_HANDLE; VkDeviceSize mco = 0; if (mdi_group(d->mdi_cnt, d->ind, d->mdi_i, d->mdi_max, d->mdi_stride, 16, &mcb, &mco)) return;
     int prim = d->prim;
+    VkBuffer mib = VK_NULL_HANDLE; VkDeviceSize mio = 0;
+    if (prim == DM_PRIM_MESH_TASKS && d->ind) {
+        VkBuffer sb; VkDeviceSize so;
+        if (!vk_buf_at(d->ind, 8, &sb, &so)) { VKRED_ONCE(53, "indirect mesh task arguments outside the memory pools"); return; }
+        vk_end_pass_land();
+        uint32_t *init = vk_scratch(12, 4, &mib, &mio);
+        init[0] = 0; init[1] = 1; init[2] = 1;
+        VkCommandBuffer icb = vk_cmd();
+        vk_img_barrier_all(icb);
+        VkBufferCopy cp = {so, mio, 4};
+        vkCmdCopyBuffer(icb, sb, mib, 1, &cp);
+        vk_img_barrier_all(icb);
+    }
     VkBuffer qib = VK_NULL_HANDLE; VkDeviceSize qio = 0;   // an indirect quad draw's records, rewritten as indexed ones (before prepare_draw: the rewrite ends the pass)
     if (d->ind && prim == 7 && !g_tf_on) quad_indirect(d->ind, mcb ? d->mdi_max : 1, mcb ? d->mdi_stride : 16, &qib, &qio);
     // before prepare_draw, whose driver segment carries it (c0 + 0x644): set after it, each draw's segment had the draw before's. An indirect draw's is in GPU memory: 0
@@ -669,6 +682,13 @@ static void draw(const p_draw *d) {
     if (!prepare_draw(prim == 7 ? 4 : prim, prim == 7)) return;
     VkCommandBuffer cb = vk_cmd();
     int g_ok = draw_allowed(); if (g_ok == 2 || (g_tracing && g_x_tracepass >= 0)) trace_draw("draw", d->prim, (uint32_t)d->count, (uint32_t)d->instances, -1);
+    if (prim == DM_PRIM_MESH_TASKS) {
+        if (!(dbg_draw() & 1) && g_ok) {
+            if (d->ind) vkCmdDrawMeshTasksIndirectEXT(cb, mib, mio, 1, 12);
+            else if (d->count > 0) vkCmdDrawMeshTasksEXT(cb, (uint32_t)d->count, 1, 1);
+        }
+        return;
+    }
     if (g_tracing && g_x_tracepass >= 0 && !d->ind && S.vbuf[0].address) {   // the first vertices stream 0 gives the draw (with the deferred updates), every word as a float
         uint32_t st = S.vstream[0].stride ? S.vstream[0].stride : 16, nw = st / 4 < 16 ? st / 4 : 16;
         for (uint32_t v = 0; v < (uint32_t)d->count && v < 4; v++) { uint64_t o = (uint64_t)((uint32_t)d->first + v) * st; if (o + nw * 4 > S.vbuf[0].size) break;
@@ -859,21 +879,37 @@ static void compute_skip_set(uint64_t key) {
 // Only the shaders the game has dispatched are built: a bundle holds many more (Fire Emblem: Three Houses: 147), and the driver's shader compiler can die on one of them
 // (the Adreno 750's, libllvm-qgl.so: SIGSEGV, NULL+0x48, on the game's compute shader 00d5d19d07c37895 - the whole process dies a second and a half after the launch,
 // before the title screen, and the app's log has no crash report of it)
+static int ndve_is_net_key(uint64_t key) {
+    static const uint64_t k[] = {
+        0xba079f68ae288dbaull, 0xa8b4fb48fee0ccf8ull, 0xe2eebd7ba18fe35full, 0xe6be82d835fbe4d3ull,
+        0x9442573ee4ace011ull, 0x0a56002cdc7e1fceull, 0xd15370a382630d4eull, 0x7f7ff0f36b54d90full,
+        0x5a7d69b067a7f011ull, 0x4f41ccf24f163e0dull,
+    };
+    for (size_t i = 0; i < sizeof k / sizeof k[0]; i++) if (k[i] == key) return 1;
+    return 0;
+}
+static int ndve_bypass_on(void) {
+    const char *e = getenv("DM_VK_UPSCALER");
+    return !(e && (!strcmp(e, "game") || !strcmp(e, "0")));
+}
+static pthread_t g_cw_thread; static int g_cw_has_thread;
 static void *compute_warm(void *arg) {
-    (void)arg; pthread_setname_np(pthread_self(), "vk compute warm"); setpriority(PRIO_PROCESS, 0, 10);
+    (void)arg; pthread_setname_np(pthread_self(), "vk compute warm");
+    if (!g_pw_sync) setpriority(PRIO_PROCESS, 0, 10);
     { void crash_thread_init(void); crash_thread_init(); }   // the alternate signal stack: the driver's compiler faults (SIGSEGV in libllvm-qgl.so) and the report needs a stack of its own
     int vk_shader_keys(uint32_t stage, uint64_t *out, int max); static uint64_t keys[4096]; int n = vk_shader_keys(5, keys, 4096), made = 0; uint64_t t0 = tick();
     static uint64_t used[4096]; int nu = compute_used(used, 4096);
-    if (!nu) { VKLOG("compute pipelines made ahead: none, the game has not dispatched a compute shader yet (%d in the bundle)", n); return NULL; }
+    if (!nu) { VKLOG("compute pipelines made ahead: none, the game has not dispatched a compute shader yet (%d in the bundle)", n); atomic_store(&g_cw_running, 0); return NULL; }
     // A bundle with many compute shaders is left to the replay: Monster Hunter Rise's (4096 or more) held ~550 MB more from the title on, and a Retroid Pocket 5
     // (Adreno 650, 8 GB) ran out of GPU memory loading the first area (vkAllocateMemory -2 at a 4 MB pool). DM_VK_COMPUTE_WARM_MAX (start-up, default 256): the most made ahead
     { const char *e = getenv("DM_VK_COMPUTE_WARM_MAX"); int cap = e ? atoi(e) : 256;
-      if (nu > cap) { VKLOG("compute pipelines made ahead: none, the game dispatched %d compute shaders (more than %d, DM_VK_COMPUTE_WARM_MAX)", nu, cap); return NULL; } }
+      if (nu > cap) { VKLOG("compute pipelines made ahead: none, the game dispatched %d compute shaders (more than %d, DM_VK_COMPUTE_WARM_MAX)", nu, cap); atomic_store(&g_cw_running, 0); return NULL; } }
     uint64_t skip = compute_skip();
     if (skip) VKLOG("compute pipelines made ahead: the shader %016llx is skipped (its build crashed the driver's compiler last time)", (unsigned long long)skip);
+    int skip_ndve = dm_sdk_ounce() && ndve_bypass_on();
     for (int i = 0; i < nu; i++) {
         uint64_t key = used[i];
-        if (key == skip) continue;
+        if (key == skip || (skip_ndve && ndve_is_net_key(key))) continue;
         uint64_t ck[5] = {key, 0, 0, 0, 0};
         pthread_mutex_lock(&g_cpipe_mu); int have = nvn_hm_get(&g_cpipes, ck) != NULL; pthread_mutex_unlock(&g_cpipe_mu);
         vkshader_t *cs = have ? NULL : vk_shader(key, 5); if (!cs) continue;
@@ -882,13 +918,27 @@ static void *compute_warm(void *arg) {
         pthread_mutex_lock(&g_cpipe_mu); if (!nvn_hm_get(&g_cpipes, ck)) nvn_hm_put(&g_cpipes, ck, p); else if (p != (void *)1) vkDestroyPipeline(V.dev, p, NULL); pthread_mutex_unlock(&g_cpipe_mu);
     }
     VKLOG("compute pipelines made ahead: %d of the %d compute shaders the game dispatched in %.0f ms", made, nu, (tick() - t0) / 1e6);
+    atomic_store(&g_cw_running, 0);
     return NULL;
 }
 static void compute_warm_start(void) {
     if (getenv("DM_VK_NOPREWARM")) return;
-    pthread_t t; pthread_attr_t a; pthread_attr_init(&a);
+    const char *se = getenv("DM_VK_PREWARM_SYNC");
+    g_pw_sync = !(se && !atoi(se));
+    pthread_attr_t a; pthread_attr_init(&a);
     pthread_attr_setstacksize(&a, 16 << 20);   // the driver's shader compiler wants a lot of stack (it faults on a thread that has little)
-    pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED); pthread_create(&t, &a, compute_warm, NULL); pthread_attr_destroy(&a);
+    if (!g_pw_sync) pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
+    atomic_store(&g_cw_running, 1);
+    if (!pthread_create(&g_cw_thread, &a, compute_warm, NULL)) {
+        g_cw_has_thread = g_pw_sync;
+    } else {
+        atomic_store(&g_cw_running, 0);
+    }
+    pthread_attr_destroy(&a);
+}
+static void compute_warm_wait(void) {
+    if (g_cw_has_thread) { pthread_join(g_cw_thread, NULL); g_cw_has_thread = 0; }
+    if (g_pw_sync && !getenv("DM_VK_NOPREWARM")) { void vk_pipeline_cache_save(void); vk_pipeline_cache_save(); }
 }
 // Validate all three indirect argument words before recording any copy. A pool can have several VkBuffers (chunks), and a slab's
 // buffer begins at boff. CPU memory is not a source: a preceding GPU command may generate these counts during this submission.
@@ -922,6 +972,38 @@ static int ndsr_log_once(uint64_t key) {
     if (n < 32) keys[n++] = key;
     return 1;
 }
+#include "ndsr_sq_comp.spv.h"
+static struct { VkPipeline p; VkPipelineLayout pl; VkDescriptorSetLayout dl; VkSampler samp[2]; int bad; } g_ndsr_sq;
+static int ndsr_sq_init(void) {
+    if (g_ndsr_sq.p || g_ndsr_sq.bad) return !g_ndsr_sq.bad;
+    g_ndsr_sq.bad = 1;
+    VkDescriptorSetLayoutBinding lb[2] = {
+        {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
+        {1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
+    };
+    VkDescriptorSetLayoutCreateInfo li = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, NULL, 0, 2, lb};
+    VkPushConstantRange pr = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 32};
+    VkShaderModuleCreateInfo mi = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, NULL, 0, sizeof ndsr_sq_comp_spv, ndsr_sq_comp_spv};
+    VkShaderModule sm = VK_NULL_HANDLE;
+    if (vkCreateDescriptorSetLayout(V.dev, &li, NULL, &g_ndsr_sq.dl) || vkCreateShaderModule(V.dev, &mi, NULL, &sm)) {
+        VKLOG("[RED] upscaler: NDSR sqrt->linear compute shader could not be made"); return 0;
+    }
+    void vk_dsl_register(VkDescriptorSetLayout l, const VkDescriptorSetLayoutBinding *b, uint32_t n);
+    vk_dsl_register(g_ndsr_sq.dl, lb, 2);
+    VkPipelineLayoutCreateInfo pli = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, NULL, 0, 1, &g_ndsr_sq.dl, 1, &pr};
+    VkComputePipelineCreateInfo ci = {VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO, NULL, 0, {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, NULL, 0, VK_SHADER_STAGE_COMPUTE_BIT, sm, "main", NULL}};
+    int bad = vkCreatePipelineLayout(V.dev, &pli, NULL, &g_ndsr_sq.pl) || (ci.layout = g_ndsr_sq.pl, vkCreateComputePipelines(V.dev, VK_NULL_HANDLE, 1, &ci, NULL, &g_ndsr_sq.p));
+    vkDestroyShaderModule(V.dev, sm, NULL);
+    for (int i = 0; i < 2 && !bad; i++) {
+        VkSamplerCreateInfo si = {VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO, NULL, 0, i ? VK_FILTER_LINEAR : VK_FILTER_NEAREST, i ? VK_FILTER_LINEAR : VK_FILTER_NEAREST,
+            VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+            0.0f, VK_FALSE, 1.0f, VK_FALSE, VK_COMPARE_OP_ALWAYS, 0.0f, 0.0f, VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK, VK_FALSE};
+        if (vkCreateSampler(V.dev, &si, NULL, &g_ndsr_sq.samp[i])) bad = 1;
+    }
+    if (bad) { VKLOG("[RED] upscaler: NDSR sqrt->linear compute pipeline could not be made"); return 0; }
+    g_ndsr_sq.bad = 0;
+    return 1;
+}
 static struct { VkImage img; VkDeviceMemory mem; void *sub; VkFormat fmt; uint32_t w, h; } g_ndsr_tmp;
 static VkImage ndsr_tmp_image(VkCommandBuffer cb, VkFormat fmt, uint32_t w, uint32_t h) {
     if (g_ndsr_tmp.img && g_ndsr_tmp.fmt == fmt && g_ndsr_tmp.w >= w && g_ndsr_tmp.h >= h) return g_ndsr_tmp.img;
@@ -931,7 +1013,7 @@ static VkImage ndsr_tmp_image(VkCommandBuffer cb, VkFormat fmt, uint32_t w, uint
         memset(&g_ndsr_tmp, 0, sizeof g_ndsr_tmp);
     }
     VkImageCreateInfo ci = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, NULL, 0, VK_IMAGE_TYPE_2D, fmt, {w, h, 1}, 1, 1, VK_SAMPLE_COUNT_1_BIT,
-        VK_IMAGE_TILING_OPTIMAL, VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_SHARING_MODE_EXCLUSIVE, 0, NULL, VK_IMAGE_LAYOUT_UNDEFINED};
+        VK_IMAGE_TILING_OPTIMAL, VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_SHARING_MODE_EXCLUSIVE, 0, NULL, VK_IMAGE_LAYOUT_UNDEFINED};
     VkImage im; VkResult r = vkCreateImage(V.dev, &ci, NULL, &im);
     if (r == VK_ERROR_DEVICE_LOST) VKCHK(r);
     if (r) return VK_NULL_HANDLE;
@@ -942,9 +1024,9 @@ static VkImage ndsr_tmp_image(VkCommandBuffer cb, VkFormat fmt, uint32_t w, uint
     r = vkBindImageMemory(V.dev, im, mem, off);
     if (r == VK_ERROR_DEVICE_LOST) VKCHK(r);
     if (r) { if (sub) vk_defer_free_image_sub(im, sub); else vk_defer_free_image(im, mem); return VK_NULL_HANDLE; }
-    VkImageMemoryBarrier b = {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, NULL, 0, VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT,
+    VkImageMemoryBarrier b = {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, NULL, 0, VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT,
         VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL, VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, im, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
-    vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 1, &b);
+    vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, NULL, 0, NULL, 1, &b);
     g_ndsr_tmp.img = im; g_ndsr_tmp.mem = mem; g_ndsr_tmp.sub = sub; g_ndsr_tmp.fmt = fmt; g_ndsr_tmp.w = w; g_ndsr_tmp.h = h;
     return im;
 }
@@ -954,7 +1036,7 @@ static int ndsr_blit_dispatch(vkshader_t *cs, const p_dispatch *d) {
     if (e && (!strcmp(e, "game") || !strcmp(e, "0"))) return 0;
     static int last_treg = 0, last_oreg = 1;
     uint64_t key = 0;
-    int treg = last_treg, oreg = last_oreg;
+    int treg = last_treg, oreg = last_oreg, hmma_flags = 0;
     if (cs) {
         if (!cs->ndsr_upscaler) {
             int ti = -1, oi = -1, ok = 1;
@@ -971,10 +1053,11 @@ static int ndsr_blit_dispatch(vkshader_t *cs, const p_dispatch *d) {
         }
         if (cs->ndsr_upscaler != 1) return 0;
         key = cs->key;
+        hmma_flags = vk_shader_has_hmma(key);
         treg = cs->b[cs->ndsr_ti].reg;
         oreg = cs->b[cs->ndsr_oi].reg;
         last_treg = treg; last_oreg = oreg;
-    } else if (S.comp_key && vk_shader_has_hmma(S.comp_key)) {
+    } else if (S.comp_key && (hmma_flags = vk_shader_has_hmma(S.comp_key))) {
         key = S.comp_key;
         if ((oreg < 0 || oreg >= 32 || !S.img[5][oreg]) && S.img[5][0]) oreg = 0;
     } else {
@@ -1005,7 +1088,10 @@ static int ndsr_blit_dispatch(vkshader_t *cs, const p_dispatch *d) {
     VkFormatProperties fp_in, fp_out;
     vkGetPhysicalDeviceFormatProperties(V.pd, in->fmt, &fp_in);
     vkGetPhysicalDeviceFormatProperties(V.pd, out->fmt, &fp_out);
-    if (!(fp_in.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_SRC_BIT) || !(fp_out.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_DST_BIT)) { if (ndsr_log_once(key)) VKLOG("upscaler: %016llx skip blit feat %d->%d", (unsigned long long)key, in->fmt, out->fmt); return 0; }
+    int use_sq = ((hmma_flags & 2) != 0) && V.has_img_rw_nofmt &&
+                 (fp_in.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT) &&
+                 (fp_out.optimalTilingFeatures & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT) && ndsr_sq_init();
+    if (!use_sq && (!(fp_in.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_SRC_BIT) || !(fp_out.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_DST_BIT))) { if (ndsr_log_once(key)) VKLOG("upscaler: %016llx skip blit feat %d->%d", (unsigned long long)key, in->fmt, out->fmt); return 0; }
     VkFilter filt = (fp_in.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
     if (ilv >= in->levels || ily >= in->layers || olv >= out->levels || oly >= out->layers) return 0;
     vk_end_pass_land();
@@ -1020,6 +1106,23 @@ static int ndsr_blit_dispatch(vkshader_t *cs, const p_dispatch *d) {
         src_img = ndsr_tmp_image(cb, in->fmt, (uint32_t)iw, (uint32_t)ih);
         if (!src_img) return 0;
     }
+    VkImageView sv = VK_NULL_HANDLE, dv = VK_NULL_HANDLE;
+    if (use_sq) {
+        VkImageViewCreateInfo sci = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, NULL, 0, src_img, VK_IMAGE_VIEW_TYPE_2D, in->fmt,
+            {VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY},
+            {VK_IMAGE_ASPECT_COLOR_BIT, same_sub ? 0u : ilv, 1, same_sub ? 0u : ily, 1}};
+        VkImageViewCreateInfo dci = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, NULL, 0, out->img, VK_IMAGE_VIEW_TYPE_2D, out->fmt,
+            {VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY},
+            {VK_IMAGE_ASPECT_COLOR_BIT, olv, 1, oly, 1}};
+        if (vkCreateImageView(V.dev, &sci, NULL, &sv) || vkCreateImageView(V.dev, &dci, NULL, &dv)) {
+            if (sv) vkDestroyImageView(V.dev, sv, NULL);
+            if (dv) vkDestroyImageView(V.dev, dv, NULL);
+            sv = dv = VK_NULL_HANDLE; use_sq = 0;
+            if (!(fp_in.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_SRC_BIT) || !(fp_out.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_DST_BIT)) return 0;
+        } else {
+            vk_defer_free_view(sv); vk_defer_free_view(dv);
+        }
+    }
     g_vkst.dispatches++;
     vk_img_barrier_all(cb);
     void vk_pass_ts(int end, uint32_t w, uint32_t h, uint32_t fmt, uint32_t draws); vk_pass_ts(0, 0, 0, 0, 0);
@@ -1032,19 +1135,87 @@ static int ndsr_blit_dispatch(vkshader_t *cs, const p_dispatch *d) {
         bl.srcOffsets[0] = (VkOffset3D){0, 0, 0};
         bl.srcOffsets[1] = (VkOffset3D){iw, ih, 1};
     }
-    vkCmdBlitImage(cb, src_img, VK_IMAGE_LAYOUT_GENERAL, out->img, VK_IMAGE_LAYOUT_GENERAL, 1, &bl, filt);
+    if (use_sq) {
+        VkDescriptorSet set = vk_alloc_set(g_ndsr_sq.dl);
+        VkDescriptorImageInfo ii[2] = {
+            {g_ndsr_sq.samp[filt == VK_FILTER_LINEAR], sv, VK_IMAGE_LAYOUT_GENERAL},
+            {VK_NULL_HANDLE, dv, VK_IMAGE_LAYOUT_GENERAL},
+        };
+        VkWriteDescriptorSet w[2] = {
+            {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, NULL, set, 0, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &ii[0], NULL, NULL},
+            {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, NULL, set, 1, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &ii[1], NULL, NULL},
+        };
+        vkUpdateDescriptorSets(V.dev, 2, w, 0, NULL);
+        int32_t pc[8] = {same_sub ? 0 : ix, same_sub ? 0 : iy, iw, ih, ox, oy, ow, oh2};
+        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, g_ndsr_sq.p);
+        vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, g_ndsr_sq.pl, 0, 1, &set, 0, NULL);
+        vkCmdPushConstants(cb, g_ndsr_sq.pl, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc, pc);
+        vkCmdDispatch(cb, ((uint32_t)ow + 7) / 8, ((uint32_t)oh2 + 7) / 8, 1);
+        S.bound_pipe = VK_NULL_HANDLE;
+    } else {
+        vkCmdBlitImage(cb, src_img, VK_IMAGE_LAYOUT_GENERAL, out->img, VK_IMAGE_LAYOUT_GENERAL, 1, &bl, filt);
+    }
     vk_pass_ts(1, (uint32_t)d->x, (uint32_t)d->y, PT_DISPATCH, (uint32_t)d->z);
     vk_img_barrier_all(cb);
     out->gpu_w = 1;
     in->last_use = out->last_use = mtl_last_fence() + 1;
-    if (ndsr_log_once(key)) VKLOG("upscaler: NDSR compute %016llx replaced with %s blit%s%s %dx%d at %d,%d (%ux%u fmt %d) -> %dx%d at %d,%d (%ux%u fmt %d)",
-          (unsigned long long)key, filt == VK_FILTER_LINEAR ? "linear" : "nearest", same_sub ? " (in-place)" : "", cs ? "" : " (unbundled)", iw, ih, ix, iy, in->w, in->h, in->fmt, ow, oh2, ox, oy, out->w, out->h, out->fmt);
+    if (ndsr_log_once(key)) VKLOG("upscaler: NDSR compute %016llx replaced with %s %s%s%s %dx%d at %d,%d (%ux%u fmt %d) -> %dx%d at %d,%d (%ux%u fmt %d)",
+          (unsigned long long)key, filt == VK_FILTER_LINEAR ? "linear" : "nearest", use_sq ? "sqrt->linear compute" : "blit", same_sub ? " (in-place)" : "", cs ? "" : " (unbundled)", iw, ih, ix, iy, in->w, in->h, in->fmt, ow, oh2, ox, oy, out->w, out->h, out->fmt);
+    return 1;
+}
+// Switch 2 nn::ndve movie enhancement U-Net (12 HMMA dispatches between 49dff010b9832251 NV12->RGBA8 and 4f41ccf24f163e0d resampler):
+// compiling the 47-69 KB HMMA compute shaders crashes Turnip (SIGSEGV in libvulkan_freedreno.so) and costs >30 ms/frame on mobile GPUs.
+// Skip the 11 intermediate U-Net layers and blit the decoded RGBA8 movie frame (TEX reg 4) directly into 5a7d69b067a7f011's RGB10A2 output (IMG reg 0).
+static int ndve_blit_dispatch(vkshader_t *cs, const p_dispatch *d) {
+    if (!dm_sdk_ounce() || d->ind || !ndve_bypass_on()) return 0;
+    uint64_t key = cs ? cs->key : S.comp_key;
+    if (!key || !ndve_is_net_key(key)) return 0;
+    int is_rs = (key == 0x4f41ccf24f163e0dull);
+    if (!is_rs && key != 0x5a7d69b067a7f011ull) return 1;
+    uint64_t th = vk_tex_slot_handle(S.tex[5], S.img[5], is_rs ? 0u : 4u);
+    uint64_t oh = S.img[5][is_rs ? 1 : 0];
+    int tid = (int)(th & 0xfffff), oid = (int)(oh & 0xfffff);
+    const view_t *tv = NULL, *ov = NULL; const tex_t *tt = NULL, *ot = NULL;
+    if (!tid || !oid || !vk_tex_by_id(tid, &tv, &tt) || !tt) return 1;
+    uint32_t ilv = tv && tv->set_levels ? tv->base_level : 0, ily = tv && tv->set_layers ? tv->min_layer : 0;
+    vkimg_t *in = vk_tex(tt);
+    if (!vk_tex_by_id(oid, &ov, &ot) || !ot) return 1;
+    uint32_t olv = ov && ov->set_levels ? ov->base_level : 0, oly = ov && ov->set_layers ? ov->min_layer : 0;
+    vkimg_t *out = vk_tex(ot);
+    int in2d = in && (in->vtype == VK_IMAGE_VIEW_TYPE_2D || in->vtype == VK_IMAGE_VIEW_TYPE_2D_ARRAY);
+    int out2d = out && (out->vtype == VK_IMAGE_VIEW_TYPE_2D || out->vtype == VK_IMAGE_VIEW_TYPE_2D_ARRAY);
+    if (!in2d || !out2d || in->samples != 1 || out->samples != 1) return 1;
+    if ((in->aspect & VK_IMAGE_ASPECT_COLOR_BIT) == 0 || (out->aspect & VK_IMAGE_ASPECT_COLOR_BIT) == 0) return 1;
+    VkFormatProperties fp_in, fp_out;
+    vkGetPhysicalDeviceFormatProperties(V.pd, in->fmt, &fp_in);
+    vkGetPhysicalDeviceFormatProperties(V.pd, out->fmt, &fp_out);
+    if (!(fp_in.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_SRC_BIT) || !(fp_out.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_DST_BIT)) return 1;
+    VkFilter filt = (fp_in.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
+    if (ilv >= in->levels || ily >= in->layers || olv >= out->levels || oly >= out->layers) return 1;
+    vk_end_pass_land();
+    VkCommandBuffer cb = vk_cmd();
+    vk_tex_prepare(cb, in);
+    if (out != in) vk_tex_prepare(cb, out);
+    VkImageBlit bl = {{VK_IMAGE_ASPECT_COLOR_BIT, ilv, ily, 1}, {{0, 0, 0}, {(int32_t)in->w, (int32_t)in->h, 1}},
+                      {VK_IMAGE_ASPECT_COLOR_BIT, olv, oly, 1}, {{0, 0, 0}, {(int32_t)out->w, (int32_t)out->h, 1}}};
+    g_vkst.dispatches++;
+    vk_img_barrier_all(cb);
+    void vk_pass_ts(int end, uint32_t w, uint32_t h, uint32_t fmt, uint32_t draws); vk_pass_ts(0, 0, 0, 0, 0);
+    vkCmdBlitImage(cb, in->img, VK_IMAGE_LAYOUT_GENERAL, out->img, VK_IMAGE_LAYOUT_GENERAL, 1, &bl, filt);
+    vk_pass_ts(1, (uint32_t)d->x, (uint32_t)d->y, PT_DISPATCH, (uint32_t)d->z);
+    vk_img_barrier_all(cb);
+    out->gpu_w = 1;
+    in->last_use = out->last_use = mtl_last_fence() + 1;
+    if (ndsr_log_once(key)) VKLOG("upscaler: NDVE movie network %016llx replaced with %s blit %ux%u (fmt %d) -> %ux%u (fmt %d)",
+          (unsigned long long)key, filt == VK_FILTER_LINEAR ? "linear" : "nearest", in->w, in->h, in->fmt, out->w, out->h, out->fmt);
     return 1;
 }
 static void dispatch(const p_dispatch *d) {
     vkshader_t *cs = S.sh[5];
+    if (ndve_blit_dispatch(cs, d)) return;
     if (ndsr_blit_dispatch(cs, d)) return;
     if (!cs) { VKRED_ONCE(60, "dispatch with no compute shader in the bundle: skipped"); return; }
+    for (int i = 0; i < g_x_nskipcs; i++) if (cs->key == g_x_skipcs[i]) return;
     shader_cpu_ready(cs, 5);
     VkBuffer src[3]; VkBufferCopy spans[3]; int nspans = 0;
     if (d->ind && !(nspans = dispatch_indirect_spans(d->ind, src, spans))) { VKRED_ONCE(61, "indirect dispatch arguments are not a valid aligned memory pool range: %#llx", (unsigned long long)d->ind); return; }
@@ -1086,6 +1257,7 @@ static void dispatch(const p_dispatch *d) {
     vk_pass_ts(1, (uint32_t)d->x, (uint32_t)d->y, PT_DISPATCH, (uint32_t)d->z);
     if (!g_x_nodispbar) vk_img_barrier_all(cb);   // DM_VK_X_NODISPBAR=1 (live, a cost measurement that may draw wrong): no barrier after the dispatch
     if (crumbs_on()) { crumb_t *c = crumb_cur(); if (c->n < 32) { c->k[c->n][0] = 0; c->k[c->n][1] = 0; c->k[c->n][2] = cs->key; c->n++; } crumb_mark(1); }
+
     if (g_x_tracepass == -2 || mdi_log_now()) {   // (DM_VK_TRACE_PASS=-2 lists the dispatches too, with their storage buffers: the addresses for a DM_CTL memdump)
         char sb[512]; int o = 0; for (int r = 0; r < 16 && o < (int)sizeof sb - 40; r++) if (S.ssbo[5][r].addr) o += snprintf(sb + o, sizeof sb - (size_t)o, " s%d %#llx+%#llx", r, (unsigned long long)S.ssbo[5][r].addr, (unsigned long long)S.ssbo[5][r].size);
         VKLOG("--- dispatch %016llx %dx%dx%d%s after pass %d;%s", (unsigned long long)cs->key, d->x, d->y, d->z, d->ind ? " (indirect)" : "", g_sub_pass - 1, o ? sb : " no storage buffers");

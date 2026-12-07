@@ -7,17 +7,17 @@ import struct
 import dmsv
 
 
-MODELS = (0, 4, 3, 1, 2, 5)  # NVN stage -> SPIR-V execution model
+MODELS = (0, 4, 3, 1, 2, 5, 5364, 5365)  # NVN stage -> SPIR-V execution model (6=TaskEXT, 7=MeshEXT)
 
 
 def validate_spirv(data, stage):
     # Bounded decoding adapted from dm/android/tools/spv_module.py in
     # thehobbit85/nxnative at 1f01e28c87da (MIT, see nxnative/LICENSE).
-    if stage not in range(6) or len(data) < 20 or len(data) % 4:
+    if stage not in range(8) or len(data) < 20 or len(data) % 4:
         raise ValueError('invalid shader stage or truncated SPIR-V')
     w = struct.unpack(f'<{len(data) // 4}I', data)
-    if w[0] != 0x07230203 or w[1] not in (0x10000, 0x10100, 0x10200, 0x10300) or not w[3] or w[4]:
-        raise ValueError('invalid SPIR-V header for Vulkan 1.1')
+    if w[0] != 0x07230203 or w[1] not in (0x10000, 0x10100, 0x10200, 0x10300, 0x10400) or not w[3] or w[4]:
+        raise ValueError('invalid SPIR-V header for Vulkan 1.1/1.2')
     at = 5; models = []
     while at < len(w):
         n, op = w[at] >> 16, w[at] & 0xffff
@@ -42,7 +42,7 @@ def check_batch(result, count):
 
 
 def validate_resource(resource, key, stage):
-    if not isinstance(resource, dict) or resource.get('key') != key or resource.get('stage') != ('vs','ps','gs','hs','ds','cs')[stage]:
+    if not isinstance(resource, dict) or resource.get('key') != key or resource.get('stage') != ('vs','ps','gs','hs','ds','cs','ts','ms')[stage]:
         raise ValueError(f'{key}: translator reflection identity mismatch')
     fields = dict(cbufs=('binding','slot'), sbufs=('binding','slot','cb_slot','cb_offset','flags'),
                   textures=('binding','type','cbuf_slot','handle','array','flags'),
@@ -89,7 +89,7 @@ def check_bundle(path, report):
     expected, failed = {}, set()
     for row in report.get('expected', []):
         if (not isinstance(row, list) or len(row) != 2 or not isinstance(row[0], str) or len(row[0]) != 16 or
-                row[1] not in range(6)):
+                row[1] not in range(8)):
             raise ValueError('invalid expected shader')
         key = int(row[0], 16)
         if key in expected: raise ValueError('duplicate expected shader')

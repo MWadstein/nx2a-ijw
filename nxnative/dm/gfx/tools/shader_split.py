@@ -2460,14 +2460,8 @@ def uniq_keys(found):
     return uniq
 
 def nso_image(path):
-    import lz4.block
-    d = read_whole(path)
-    flags = struct.unpack_from('<I', d, 0xc)[0]; segs = [struct.unpack_from('<III', d, 0x10 + i * 0x10) for i in range(3)]; csz = struct.unpack_from('<III', d, 0x60)
-    img = bytearray(segs[2][1] + segs[2][2])
-    for i, (fo, mo, sz) in enumerate(segs):
-        raw = d[fo:fo + csz[i]]
-        img[mo:mo + sz] = lz4.block.decompress(raw, uncompressed_size=sz) if flags >> i & 1 else raw
-    return bytes(img)
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../tools')); import nso
+    return bytes(nso.load(read_whole(path), path).image)
 
 def romfs_sources(root, prefix=''):
     """Paths to scan, ordered by the same forward-slash labels written to the shader table."""

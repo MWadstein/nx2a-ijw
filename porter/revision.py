@@ -58,8 +58,9 @@ PLAYER_API_REVISION = 20
 # The game profiles the player imports (a package of nxnative/dm/games/<title ID>/ folders) into their own folder: what the package was cut from.
 # PROFILES_REVISION orders the profiles a package holds: it is bumped whenever they change, a sync of upstream's profiles and a fix made here
 # alike (1: the first sync, seedds/nxnative at PROFILES_COMMIT; 2: Xenoblade X 1.0.2's malloc cut and camera fix; 3: 2026-12-04 upstream sync
-# adding Android profiles for XCX DE, NieR Asia, DQ I & II, Fate/Samurai Remnant, and Yu-Gi-Oh!). An import never replaces a profile with one
-# of an older revision, so the number has to go up with every change; PROFILES_COMMIT is the upstream commit the profiles come from.
-PROFILES_REVISION = 3
+# adding Android profiles for XCX DE, NieR Asia, DQ I & II, Fate/Samurai Remnant, and Yu-Gi-Oh!; 4: Xenoblade Chronicles DE Switch 2 profile
+# 0400FF500E34A001). An import never replaces a profile with one of an older revision, so the number has to go up with every change;
+# PROFILES_COMMIT is the upstream commit the profiles come from.
+PROFILES_REVISION = 4
 PROFILES_COMMIT = 'bf1e4edd48b448bbe3f8fadab6a14ff1819ac742'
 PROFILES_REPO = 'https://github.com/seedds/nxnative'

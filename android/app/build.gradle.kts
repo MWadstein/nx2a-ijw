@@ -81,7 +81,37 @@ val copyAgentJson by tasks.registering(Copy::class) {
     into(agentAssets.get().asFile)
 }
 
-tasks.named("preBuild").configure { dependsOn(generatePlayerApiRevision, copyGameList, copyAgentJson) }
+// Guard against packing a stale .cache/apk-assets payload during a direct Gradle invocation.
+// When -PnoPayload is omitted, every source under porter/ and nxnative/dm/ must be no newer than payload.pkg.
+val checkPayloadFreshness by tasks.registering {
+    doLast {
+        if (project.hasProperty("noPayload") || project.hasProperty("allowStalePayload")) return@doLast
+        val pkg = assetsDir.asFile.resolve("payload.pkg")
+        if (!pkg.isFile) return@doLast
+        val pkgTime = pkg.lastModified()
+        val skipDirs = setOf("out", "gen", "__pycache__", ".git", ".venv", "build")
+        val roots = listOf(rootProject.file("../porter"), rootProject.file("../nxnative/dm"))
+        val stale = mutableListOf<String>()
+        for (root in roots) {
+            if (!root.exists()) continue
+            root.walkTopDown()
+                .onEnter { it.name !in skipDirs }
+                .filter { it.isFile && it.lastModified() > pkgTime + 2000L }
+                .take(5)
+                .forEach { stale += it.relativeTo(rootProject.file("..")).path }
+            if (stale.size >= 5) break
+        }
+        if (stale.isNotEmpty()) {
+            throw org.gradle.api.GradleException(
+                "Stale APK payload (${pkg.path} is older than ${stale.joinToString(", ")}). " +
+                    "Run 'bash packaging/android-apk/build_apk.sh debug' to refresh assets, " +
+                    "or pass '-PnoPayload' for a UI-only APK build."
+            )
+        }
+    }
+}
+
+tasks.named("preBuild").configure { dependsOn(generatePlayerApiRevision, copyGameList, copyAgentJson, checkPayloadFreshness) }
 
 android {
     namespace = "com.nx.android"

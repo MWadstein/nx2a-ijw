@@ -98,6 +98,24 @@ object Native {
     /** The host's current GPU boost level: "0" / "1" / "auto" */
     @JvmStatic external fun gpuTurboGet(): String
 
+    /**
+     * Switch 2 (NVN2) DLSS upscaler mode from the drawer's Quality tab: "sgsr2" (temporal),
+     * "sgsr1" (spatial), or "bilinear". Takes effect immediately on the next frame.
+     */
+    @JvmStatic external fun dlssModeSet(mode: String)
+
+    /** The host's current DLSS upscaler mode: "sgsr2" / "sgsr1" / "bilinear" */
+    @JvmStatic external fun dlssModeGet(): String
+
+    /** Switch 2 (NVN2) DLSS upscaler sharpness (0..100, default 50). Takes effect immediately. */
+    @JvmStatic external fun dlssSharpSet(pct: Int)
+
+    /** The host's current DLSS upscaler sharpness (0..100) */
+    @JvmStatic external fun dlssSharpGet(): Int
+
+    /** True once the running game has initialized or evaluated NVN2 DLSS. */
+    @JvmStatic external fun dlssActive(): Boolean
+
     /** Host-menu rows from the runtime drawer (display and controls/saves): what 0 overlay 1 opacity 2 rumble 4 docked */
     @JvmStatic external fun menuGet(what: Int): Int
     @JvmStatic external fun menuSet(what: Int, v: Double)

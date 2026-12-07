@@ -400,6 +400,53 @@ Java_com_nx_android_game_Native_gpuTurboGet(JNIEnv *E, jclass c) {
     return (*E)->NewStringUTF(E, out);
 }
 
+// The drawer's Quality tab: Switch 2 (NVN2) DLSS upscaler mode ("sgsr2" / "sgsr1" / "bilinear") and sharpness (0..100).
+// gfx_vk_exec_copies.inc reads both environment variables on every evaluation, so changes take effect immediately.
+JNIEXPORT void JNICALL
+Java_com_nx_android_game_Native_dlssModeSet(JNIEnv *E, jclass c, jstring mode) {
+    (void)c;
+    if (!mode) return;
+    const char *m = (*E)->GetStringUTFChars(E, mode, NULL);
+    if (m) { setenv("DM_VK_DLSS_MODE", m, 1); (*E)->ReleaseStringUTFChars(E, mode, m); }
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_nx_android_game_Native_dlssModeGet(JNIEnv *E, jclass c) {
+    (void)c;
+    const char *e = getenv("DM_VK_DLSS_MODE");
+    const char *out = "sgsr2";
+    if (e && *e) {
+        if (!strcmp(e, "bilinear") || !strcmp(e, "0") || !strcmp(e, "off")) out = "bilinear";
+        else if (!strcmp(e, "sgsr1") || !strcmp(e, "1") || !strcmp(e, "on")) out = "sgsr1";
+    }
+    return (*E)->NewStringUTF(E, out);
+}
+
+JNIEXPORT void JNICALL
+Java_com_nx_android_game_Native_dlssSharpSet(JNIEnv *E, jclass c, jint pct) {
+    (void)E; (void)c;
+    int v = pct < 0 ? 0 : pct > 100 ? 100 : (int)pct;
+    char buf[16];
+    snprintf(buf, sizeof buf, "%d", v);
+    setenv("DM_VK_DLSS_SHARP", buf, 1);
+}
+
+JNIEXPORT jint JNICALL
+Java_com_nx_android_game_Native_dlssSharpGet(JNIEnv *E, jclass c) {
+    (void)E; (void)c;
+    const char *e = getenv("DM_VK_DLSS_SHARP");
+    int v = e && *e ? atoi(e) : 50;
+    return v < 0 ? 0 : v > 100 ? 100 : v;
+}
+
+__attribute__((weak)) int nvn_dlss_active(void) { return 0; }
+
+JNIEXPORT jboolean JNICALL
+Java_com_nx_android_game_Native_dlssActive(JNIEnv *E, jclass c) {
+    (void)E; (void)c;
+    return nvn_dlss_active() ? JNI_TRUE : JNI_FALSE;
+}
+
 // ---- Cheats (hle_cheats.c): the Atmosphère-format cheats of the running build ----
 
 // The cheats the host has, as a JSON array (one object per cheat: its name, whether it is on, why it cannot run).

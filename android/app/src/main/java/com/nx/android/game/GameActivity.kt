@@ -768,6 +768,8 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
         // so the player's choice overrides the profile's DM_FPS_PIN / DM_GPU_TURBO. If no choice was made, nothing is sent and the profile defaults continue to apply.
         rateSettings?.load()?.let { pin -> runCatching { Native.perfPinSet(pin.fps) } }
         rateSettings?.loadTurbo()?.let { mode -> runCatching { Native.gpuTurboSet(mode) } }
+        rateSettings?.loadDlssMode()?.let { mode -> runCatching { Native.dlssModeSet(mode) } }
+        rateSettings?.loadDlssSharp()?.let { pct -> runCatching { Native.dlssSharpSet(pct) } }
         // Cheats-page state: the build ID is unknown until the host starts (whether downloaded files exist, and their source).
         refreshCheatStatus()
         awaitCheatBuild()
@@ -1034,6 +1036,18 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
         runCatching { Native.gpuTurboSet(mode) }
     }
 
+    /** DLSS upscaler mode: stored per game, applied immediately to the running host. */
+    private fun saveDlssMode(mode: String) {
+        rateSettings?.saveDlssMode(mode)
+        runCatching { Native.dlssModeSet(mode) }
+    }
+
+    /** DLSS sharpness (0..100): stored per game, applied immediately to the running host. */
+    private fun saveDlssSharp(pct: Int) {
+        rateSettings?.saveDlssSharp(pct)
+        runCatching { Native.dlssSharpSet(pct) }
+    }
+
     /** The host's current motion-control switches (bit 1 = motion controls on, bit 2 = preserve flick direction): the host is the sole source of truth. */
     private fun motionState(): Int =
         runCatching { Native.motionGet() }.getOrDefault(0)
@@ -1135,6 +1149,8 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
                 settings = fgSettings,
                 onRatePin = { saveRatePin(it) },
                 onGpuTurbo = { saveGpuTurbo(it) },
+                onDlssMode = { saveDlssMode(it) },
+                onDlssSharp = { saveDlssSharp(it) },
                 motion = { motionState() },
                 motionHasGyro = hasGyroscope(this@GameActivity),
                 onMotion = { on, raw -> saveMotion(on, raw) },

@@ -48,8 +48,12 @@ DM_DYN_FPS, DM_ADAPT_OPMODE_RESET). Installed runtimes need rebuilding so the up
 19: opt-in lazy shader overlay (DM_VK_LAZY_SHADERS=1 in gfx_vk_shader.c with 250 ms cooldown retry) and Switch 2 host
 updates (dm_sdk_ounce() detection in loader.c, 6-core I_CoreMask in hle_svc.c, switch2_proto.h). Installed runtimes
 need rebuilding so the updated shared C core reaches every game.
+20: Switch 2 NVN2 DLSS upscaling (SGSR 2.0 temporal / SGSR 1.0 spatial / bilinear) with Quality tab JNI hooks
+(dlssModeSet/Get, dlssSharpSet/Get, dlssActive), Switch 2 HardwareOpusDecoderManager HLE (hle_codec.c), and the
+general SPIR-V NaN-lerp guard (DM_VK_NAN_LERP). Installed runtimes need rebuilding so these hooks and fixes reach
+every game.
 """
-PLAYER_API_REVISION = 19
+PLAYER_API_REVISION = 20
 
 # The game profiles the player imports (a package of nxnative/dm/games/<title ID>/ folders) into their own folder: what the package was cut from.
 # PROFILES_REVISION orders the profiles a package holds: it is bumped whenever they change, a sync of upstream's profiles and a fix made here

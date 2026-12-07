@@ -1387,6 +1387,168 @@ NVN(nvnCommandBufferSetCopyRowStride, void, NVNcommandBuffer *c, ptrdiff_t st) {
 NVN(nvnCommandBufferSetCopyImageStride, void, NVNcommandBuffer *c, ptrdiff_t st) { p_copy_stride *o = REC(c, OP_COPY_STRIDE, p_copy_stride); o->stride = st; o->image = 1; }   // Link's Awakening
 NVN(nvnCommandBufferSetBlendColor, void, NVNcommandBuffer *c, const float *v) { memcpy(REC(c, OP_BLEND_COLOR, p_blend_color)->rgba, v, 16); }
 
+// ---------- Switch 2 (NVN2) DLSS: record OP_DLSS with full temporal inputs ----------
+// Switch 2 games using NVN2 DLSS render the 3D scene into InputColor (e.g. 1024x576..1280x720) with depth,
+// motion vectors, jitter, and optional bias mask, then invoke nvnCommandBufferEvaluateDlss to upscale into OutputColor.
+typedef struct {
+    NVNdevice *dev;
+    int out_w, out_h, method, preset, flags, max_eval;
+    const NVNmemoryPool *pool;
+    ptrdiff_t pool_off;
+    size_t mem_sz;
+    const NVNtexturePool *tex_pool;
+    int tex_id_base, tex_id_cnt;
+} dlss_builder_t;
+typedef struct {
+    uint32_t magic;
+    int out_w, out_h, method, preset, flags;
+    uint64_t serial;
+} dlss_net_t;
+typedef struct {
+    const NVNtexture *tex[DLSS_TEXTURES];
+    int32_t base[DLSS_TEXTURES][2];
+    int in_w, in_h;
+    int history_reset, eval_idx;
+    float jitter[2], mv_scale[2], pre_exposure;
+} dlss_params_t;
+
+NVN_NOPROTO(nvnDlssNetworkBuilderSetDefaults, void, void *b) {
+    NVNdevice *d = ((dlss_builder_t *)b)->dev;
+    memset(b, 0, sizeof(dlss_builder_t));
+    ((dlss_builder_t *)b)->dev = d;
+    ((dlss_builder_t *)b)->max_eval = 1;
+}
+NVN_NOPROTO(nvnDlssNetworkBuilderSetDevice, void, void *b, NVNdevice *d) { ((dlss_builder_t *)b)->dev = d; }
+NVN_NOPROTO(nvnDlssNetworkBuilderGetDevice, NVNdevice *, const void *b) { return ((const dlss_builder_t *)b)->dev; }
+NVN_NOPROTO(nvnDlssNetworkBuilderSetOutputResolution, void, void *b, int w, int h) { ((dlss_builder_t *)b)->out_w = w; ((dlss_builder_t *)b)->out_h = h; }
+NVN_NOPROTO(nvnDlssNetworkBuilderGetOutputResolution, void, const void *b, int *w, int *h) { if (w) *w = ((const dlss_builder_t *)b)->out_w; if (h) *h = ((const dlss_builder_t *)b)->out_h; }
+NVN_NOPROTO(nvnDlssNetworkBuilderSetMethod, void, void *b, int m) { ((dlss_builder_t *)b)->method = m; }
+NVN_NOPROTO(nvnDlssNetworkBuilderGetMethod, int, const void *b) { return ((const dlss_builder_t *)b)->method; }
+NVN_NOPROTO(nvnDlssNetworkBuilderSetPreset, void, void *b, int p) { ((dlss_builder_t *)b)->preset = p; }
+NVN_NOPROTO(nvnDlssNetworkBuilderGetPreset, int, const void *b) { return ((const dlss_builder_t *)b)->preset; }
+NVN_NOPROTO(nvnDlssNetworkBuilderSetFlags, void, void *b, int f) { ((dlss_builder_t *)b)->flags = f; }
+NVN_NOPROTO(nvnDlssNetworkBuilderGetFlags, int, const void *b) { return ((const dlss_builder_t *)b)->flags; }
+NVN_NOPROTO(nvnDlssNetworkBuilderSetMaxEvaluationEntries, void, void *b, int n) { ((dlss_builder_t *)b)->max_eval = n; }
+NVN_NOPROTO(nvnDlssNetworkBuilderGetMaxEvaluationEntries, int, const void *b) { return ((const dlss_builder_t *)b)->max_eval; }
+NVN_NOPROTO(nvnDlssNetworkBuilderSetStorage, void, void *b, const NVNmemoryPool *p, ptrdiff_t off, size_t sz) {
+    ((dlss_builder_t *)b)->pool = p; ((dlss_builder_t *)b)->pool_off = off; ((dlss_builder_t *)b)->mem_sz = sz;
+}
+NVN_NOPROTO(nvnDlssNetworkBuilderGetMemory, const NVNmemoryPool *, const void *b) { return ((const dlss_builder_t *)b)->pool; }
+NVN_NOPROTO(nvnDlssNetworkBuilderGetMemorySize, size_t, const void *b) { (void)b; return 0x1000; }
+NVN_NOPROTO(nvnDlssNetworkBuilderGetStorageSize, size_t, const void *b) { (void)b; return 0x1000; }
+NVN_NOPROTO(nvnDlssNetworkBuilderSetTextureIDs, void, void *b, const NVNtexturePool *tp, int base, int cnt) {
+    ((dlss_builder_t *)b)->tex_pool = tp; ((dlss_builder_t *)b)->tex_id_base = base; ((dlss_builder_t *)b)->tex_id_cnt = cnt;
+}
+NVN_NOPROTO(nvnDlssNetworkBuilderGetTexturePool, const NVNtexturePool *, const void *b) { return ((const dlss_builder_t *)b)->tex_pool; }
+NVN_NOPROTO(nvnDlssNetworkBuilderGetTextureIDs, void, const void *b, int *base, int *cnt) {
+    if (base) *base = ((const dlss_builder_t *)b)->tex_id_base; if (cnt) *cnt = ((const dlss_builder_t *)b)->tex_id_cnt;
+}
+NVN_NOPROTO(nvnDlssNetworkBuilderGetOptimalSettings, NVNboolean, const void *b,
+            int *opt_w, int *opt_h, int *min_w, int *min_h, int *max_w, int *max_h, float *sharpness) {
+    const dlss_builder_t *o = (const dlss_builder_t *)b;
+    int ow = o->out_w > 0 ? o->out_w : 1920, oh = o->out_h > 0 ? o->out_h : 1080;
+    int rw = ow >= 2560 ? ow / 2 : ow, rh = ow >= 2560 ? oh / 2 : oh;
+    if (opt_w) *opt_w = rw;
+    if (opt_h) *opt_h = rh;
+    if (min_w) *min_w = ow / 4 > 0 ? ow / 4 : 1;
+    if (min_h) *min_h = oh / 4 > 0 ? oh / 4 : 1;
+    if (max_w) *max_w = ow;
+    if (max_h) *max_h = oh;
+    if (sharpness) *sharpness = 0.0f;
+    return 1;
+}
+static _Atomic int g_nvn_dlss_active;
+int nvn_dlss_active(void) { return atomic_load(&g_nvn_dlss_active); }
+NVN_NOPROTO(nvnDlssNetworkInitialize, NVNboolean, void *net, const void *b) {
+    const dlss_builder_t *o = (const dlss_builder_t *)b;
+    dlss_net_t *n = (dlss_net_t *)net;
+    n->magic = MAGIC('D', 'L', 'S', 'S');
+    n->out_w = o->out_w; n->out_h = o->out_h; n->method = o->method; n->preset = o->preset; n->flags = o->flags;
+    n->serial = nvn_new_serial();
+    atomic_store(&g_nvn_dlss_active, 1);
+    return 1;
+}
+NVN_NOPROTO(nvnDlssNetworkFinalize, void, void *net) { ((dlss_net_t *)net)->magic = 0; }
+NVN_NOPROTO(nvnDlssNetworkResize, NVNboolean, void *net, int w, int h) {
+    dlss_net_t *n = (dlss_net_t *)net; n->out_w = w; n->out_h = h; return 1;
+}
+
+NVN_NOPROTO(nvnDlssParametersSetDefaults, void, void *p) {
+    memset(p, 0, sizeof(dlss_params_t));
+    ((dlss_params_t *)p)->mv_scale[0] = ((dlss_params_t *)p)->mv_scale[1] = 1.0f;
+    ((dlss_params_t *)p)->pre_exposure = 1.0f;
+}
+NVN_NOPROTO(nvnDlssParametersSetInputColor, void, void *p, const NVNtexture *t, const NVNtextureView *v) {
+    (void)v; ((dlss_params_t *)p)->tex[DLSS_COLOR] = t;
+}
+NVN_NOPROTO(nvnDlssParametersSetOutputColor, void, void *p, const NVNtexture *t, const NVNtextureView *v) {
+    (void)v; ((dlss_params_t *)p)->tex[DLSS_OUTPUT] = t;
+}
+NVN_NOPROTO(nvnDlssParametersSetDepth, void, void *p, const NVNtexture *t, const NVNtextureView *v) {
+    (void)v; ((dlss_params_t *)p)->tex[DLSS_DEPTH] = t;
+}
+NVN_NOPROTO(nvnDlssParametersSetMotionVectors, void, void *p, const NVNtexture *t, const NVNtextureView *v) {
+    (void)v; ((dlss_params_t *)p)->tex[DLSS_MOTION] = t;
+}
+NVN_NOPROTO(nvnDlssParametersSetExposureTexture, void, void *p, const NVNtexture *t, const NVNtextureView *v) {
+    (void)v; ((dlss_params_t *)p)->tex[DLSS_EXPOSURE] = t;
+}
+NVN_NOPROTO(nvnDlssParametersSetBiasCurrentColorMask, void, void *p, const NVNtexture *t, const NVNtextureView *v) {
+    (void)v; ((dlss_params_t *)p)->tex[DLSS_BIAS] = t;
+}
+NVN_NOPROTO(nvnDlssParametersSetInputColorSubrectangleBase, void, void *p, int x, int y) { ((dlss_params_t *)p)->base[DLSS_COLOR][0] = x; ((dlss_params_t *)p)->base[DLSS_COLOR][1] = y; }
+NVN_NOPROTO(nvnDlssParametersGetInputColorSubrectangleBase, void, const void *p, int *x, int *y) { if (x) *x = ((const dlss_params_t *)p)->base[DLSS_COLOR][0]; if (y) *y = ((const dlss_params_t *)p)->base[DLSS_COLOR][1]; }
+NVN_NOPROTO(nvnDlssParametersSetInputSubrectangleSize, void, void *p, int w, int h) { ((dlss_params_t *)p)->in_w = w; ((dlss_params_t *)p)->in_h = h; }
+NVN_NOPROTO(nvnDlssParametersGetInputSubrectangleSize, void, const void *p, int *w, int *h) { if (w) *w = ((const dlss_params_t *)p)->in_w; if (h) *h = ((const dlss_params_t *)p)->in_h; }
+NVN_NOPROTO(nvnDlssParametersSetOutputSubrectangleBase, void, void *p, int x, int y) { ((dlss_params_t *)p)->base[DLSS_OUTPUT][0] = x; ((dlss_params_t *)p)->base[DLSS_OUTPUT][1] = y; }
+NVN_NOPROTO(nvnDlssParametersGetOutputSubrectangleBase, void, const void *p, int *x, int *y) { if (x) *x = ((const dlss_params_t *)p)->base[DLSS_OUTPUT][0]; if (y) *y = ((const dlss_params_t *)p)->base[DLSS_OUTPUT][1]; }
+NVN_NOPROTO(nvnDlssParametersSetDepthSubrectangleBase, void, void *p, int x, int y) { ((dlss_params_t *)p)->base[DLSS_DEPTH][0] = x; ((dlss_params_t *)p)->base[DLSS_DEPTH][1] = y; }
+NVN_NOPROTO(nvnDlssParametersGetDepthSubrectangleBase, void, const void *p, int *x, int *y) { if (x) *x = ((const dlss_params_t *)p)->base[DLSS_DEPTH][0]; if (y) *y = ((const dlss_params_t *)p)->base[DLSS_DEPTH][1]; }
+NVN_NOPROTO(nvnDlssParametersSetMotionVectorSubrectangleBase, void, void *p, int x, int y) { ((dlss_params_t *)p)->base[DLSS_MOTION][0] = x; ((dlss_params_t *)p)->base[DLSS_MOTION][1] = y; }
+NVN_NOPROTO(nvnDlssParametersGetMotionVectorSubrectangleBase, void, const void *p, int *x, int *y) { if (x) *x = ((const dlss_params_t *)p)->base[DLSS_MOTION][0]; if (y) *y = ((const dlss_params_t *)p)->base[DLSS_MOTION][1]; }
+NVN_NOPROTO(nvnDlssParametersSetBiasCurrentColorSubrectangleBase, void, void *p, int x, int y) { ((dlss_params_t *)p)->base[DLSS_BIAS][0] = x; ((dlss_params_t *)p)->base[DLSS_BIAS][1] = y; }
+NVN_NOPROTO(nvnDlssParametersGetBiasCurrentColorSubrectangleBase, void, const void *p, int *x, int *y) { if (x) *x = ((const dlss_params_t *)p)->base[DLSS_BIAS][0]; if (y) *y = ((const dlss_params_t *)p)->base[DLSS_BIAS][1]; }
+NVN_NOPROTO(nvnDlssParametersSetJitterOffset, void, void *p, float x, float y) { ((dlss_params_t *)p)->jitter[0] = x; ((dlss_params_t *)p)->jitter[1] = y; }
+NVN_NOPROTO(nvnDlssParametersGetJitterOffset, void, const void *p, float *x, float *y) { if (x) *x = ((const dlss_params_t *)p)->jitter[0]; if (y) *y = ((const dlss_params_t *)p)->jitter[1]; }
+NVN_NOPROTO(nvnDlssParametersSetMotionVectorScale, void, void *p, float x, float y) { ((dlss_params_t *)p)->mv_scale[0] = x; ((dlss_params_t *)p)->mv_scale[1] = y; }
+NVN_NOPROTO(nvnDlssParametersGetMotionVectorScale, void, const void *p, float *x, float *y) { if (x) *x = ((const dlss_params_t *)p)->mv_scale[0]; if (y) *y = ((const dlss_params_t *)p)->mv_scale[1]; }
+NVN_NOPROTO(nvnDlssParametersSetHistoryReset, void, void *p, uint32_t reset) { ((dlss_params_t *)p)->history_reset = B(reset) != 0; }
+NVN_NOPROTO(nvnDlssParametersGetHistoryReset, NVNboolean, const void *p) { return ((const dlss_params_t *)p)->history_reset != 0; }
+NVN_NOPROTO(nvnDlssParametersSetEvaluationIndex, void, void *p, int idx) { ((dlss_params_t *)p)->eval_idx = idx; }
+NVN_NOPROTO(nvnDlssParametersGetEvaluationIndex, int, const void *p) { return ((const dlss_params_t *)p)->eval_idx; }
+NVN_NOPROTO(nvnDlssParametersSetPreExposure, void, void *p, float v) { ((dlss_params_t *)p)->pre_exposure = v; }
+NVN_NOPROTO(nvnDlssParametersGetPreExposure, float, const void *p) { return ((const dlss_params_t *)p)->pre_exposure; }
+NVN_NOPROTO(nvnDlssParametersSetOverlayDebugLayer, void, void *p, int v) { (void)p; (void)v; }
+NVN_NOPROTO(nvnDlssParametersSetOverlayFullScreen, void, void *p, uint32_t v) { (void)p; (void)v; }
+NVN_NOPROTO(nvnDlssParametersSetOverlayJitterDebug, void, void *p, uint32_t v) { (void)p; (void)v; }
+NVN_NOPROTO(nvnDlssParametersSetOverlayShowNans, void, void *p, uint32_t v) { (void)p; (void)v; }
+
+NVN_NOPROTO(nvnCommandBufferEvaluateDlss, void, NVNcommandBuffer *c, const void *net, const void *params) {
+    const dlss_params_t *p = (const dlss_params_t *)params;
+    const dlss_net_t *n = (const dlss_net_t *)net;
+    if (!p || !p->tex[DLSS_COLOR] || !p->tex[DLSS_OUTPUT]) return;
+    const tex_t *st = CTX(p->tex[DLSS_COLOR]), *dt = CTX(p->tex[DLSS_OUTPUT]);
+    int iw = p->in_w > 0 ? p->in_w : (int)st->d.width - p->base[DLSS_COLOR][0];
+    int ih = p->in_h > 0 ? p->in_h : (int)st->d.height - p->base[DLSS_COLOR][1];
+    int ow = (n && n->magic == MAGIC('D', 'L', 'S', 'S') && n->out_w > 0) ? n->out_w : (int)dt->d.width - p->base[DLSS_OUTPUT][0];
+    int oh = (n && n->magic == MAGIC('D', 'L', 'S', 'S') && n->out_h > 0) ? n->out_h : (int)dt->d.height - p->base[DLSS_OUTPUT][1];
+    if (p->base[DLSS_OUTPUT][0] + ow > (int)dt->d.width) ow = (int)dt->d.width - p->base[DLSS_OUTPUT][0];
+    if (p->base[DLSS_OUTPUT][1] + oh > (int)dt->d.height) oh = (int)dt->d.height - p->base[DLSS_OUTPUT][1];
+    if (iw <= 0 || ih <= 0 || ow <= 0 || oh <= 0) return;
+    atomic_store(&g_nvn_dlss_active, 1);
+    p_dlss *o = REC_SNAP(c, OP_DLSS, p_dlss, DLSS_TEXTURES);
+    uint64_t ra = (uint64_t)__builtin_return_address(0);
+    for (int i = 0; i < DLSS_TEXTURES; i++) o->tex[i] = tex_snap(o, SNAP_OFF(p_dlss), i, p->tex[i], ra);
+    o->net = (n && n->magic == MAGIC('D', 'L', 'S', 'S')) ? n->serial : 0;
+    o->iw = iw; o->ih = ih; o->ow = ow; o->oh = oh;
+    memcpy(o->base, p->base, sizeof o->base);
+    o->mv[0] = p->mv_scale[0]; o->mv[1] = p->mv_scale[1];
+    o->jitter[0] = p->jitter[0]; o->jitter[1] = p->jitter[1];
+    o->pre_exposure = p->pre_exposure;
+    o->flags = (n && n->magic == MAGIC('D', 'L', 'S', 'S')) ? (uint32_t)n->flags : 0;
+    o->reset = (uint32_t)(p->history_reset != 0);
+}
+
 // ---------- State objects: packed in place (nvn_obj.h) ----------
 #define ST(T, x) ((T *)(x))
 NVN(nvnBlendStateSetDefaults, void, NVNblendState *s) { *ST(blend_st, s) = (blend_st){0, NVN_BLEND_FUNC_ONE, NVN_BLEND_FUNC_ZERO, NVN_BLEND_FUNC_ONE, NVN_BLEND_FUNC_ZERO, NVN_BLEND_EQUATION_ADD, NVN_BLEND_EQUATION_ADD}; }

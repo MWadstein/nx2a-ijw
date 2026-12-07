@@ -40,8 +40,25 @@ class RateSettings(private val prefs: PrefsStore, private val titleId: String) {
         if (validTurbo(mode)) prefs.put("$base.turbo", mode)
     }
 
+    /** The player's chosen DLSS upscaler mode; null = not chosen (host default remains in effect). */
+    fun loadDlssMode(): String? = prefs.str("$base.dlss_mode").takeIf { validDlssMode(it) }
+
+    fun saveDlssMode(mode: String) {
+        if (validDlssMode(mode)) prefs.put("$base.dlss_mode", mode)
+    }
+
+    /** The player's chosen DLSS sharpness (0..100); null = not chosen (host default 50% remains in effect). */
+    fun loadDlssSharp(): Int? = prefs.str("$base.dlss_sharp").toIntOrNull()?.takeIf { it in 0..100 }
+
+    fun saveDlssSharp(pct: Int) {
+        if (pct in 0..100) prefs.put("$base.dlss_sharp", pct.toString())
+    }
+
     companion object {
         /** Three persistent drawer modes: off / always maximum / when frames drop. */
         fun validTurbo(mode: String) = mode == "0" || mode == "1" || mode == "auto"
+
+        /** Three persistent DLSS upscaler modes: temporal / spatial / bilinear. */
+        fun validDlssMode(mode: String) = mode == "sgsr2" || mode == "sgsr1" || mode == "bilinear"
     }
 }

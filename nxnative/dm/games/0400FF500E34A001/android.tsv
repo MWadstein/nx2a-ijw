@@ -1,0 +1,7 @@
+# Xenoblade Chronicles: Definitive Edition – Nintendo Switch 2 Edition on Android
+status	experimental
+package	org.nx2a.t0400ff500e34a001
+orientation	landscape
+env	DM_NVN_ASYNC=1
+env	DM_PIN_REPLAY=prime
+env	DM_VK_UBWC=7

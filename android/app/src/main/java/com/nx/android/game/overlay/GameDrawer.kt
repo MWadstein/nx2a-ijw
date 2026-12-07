@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Layers
@@ -90,6 +91,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -118,6 +120,7 @@ import kotlinx.coroutines.delay
 /** Drawer tabs (save export and import are in the library page's drawer, not here) */
 enum class DrawerTab(@StringRes val label: Int, val icon: ImageVector) {
     PERF(R.string.drawer_tab_perf, Icons.Filled.Speed),
+    QUALITY(R.string.drawer_tab_quality, Icons.Filled.HighQuality),
     HUD(R.string.drawer_tab_hud, Icons.Filled.QueryStats),
     FRAMEGEN(R.string.drawer_tab_framegen, Icons.Filled.Bolt),
     CONTROLS(R.string.drawer_tab_controls, Icons.Filled.SportsEsports),
@@ -148,6 +151,8 @@ fun GameDrawer(
     settings: FrameGenSettings?,
     onRatePin: (RatePin) -> Unit,
     onGpuTurbo: (String) -> Unit,
+    onDlssMode: (String) -> Unit,
+    onDlssSharp: (Int) -> Unit,
     motion: () -> Int,
     motionHasGyro: Boolean,
     onMotion: (Boolean, Boolean) -> Unit,
@@ -190,7 +195,10 @@ fun GameDrawer(
             enter = slideInHorizontally { -it } + fadeIn(),
             exit = slideOutHorizontally { -it } + fadeOut(),
         ) {
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).clickable { onOpenChange(false) }) {
+            Box(
+                Modifier.fillMaxSize()
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onOpenChange(false) },
+            ) {
                 var status by remember { mutableStateOf("-1 not tried") }
                 var ratePin by remember { mutableStateOf(0) }
                 // Whether the host has a frame-rate tier entry point: old hosts in old packages do not, and calling it throws UnsatisfiedLinkError—
@@ -206,6 +214,11 @@ fun GameDrawer(
                 val turboGet = remember { runCatching { Native.gpuTurboGet() } }
                 val turboSupported = turboGet.isSuccess
                 var turboMode by remember { mutableStateOf(if (turboSupported) GpuTurbo.normalize(turboGet.getOrNull()) else GpuTurbo.OFF) }
+                val dlssGet = remember { runCatching { Native.dlssModeGet() } }
+                val dlssSupported = dlssGet.isSuccess
+                var dlssActive by remember { mutableStateOf(if (dlssSupported) runCatching { Native.dlssActive() }.getOrDefault(false) else false) }
+                var dlssMode by remember { mutableStateOf(if (dlssSupported) DlssQuality.normalizeMode(dlssGet.getOrNull()) else DlssQuality.SGSR2) }
+                var dlssSharp by remember { mutableIntStateOf(if (dlssSupported) DlssQuality.normalizeSharp(runCatching { Native.dlssSharpGet() }.getOrDefault(DlssQuality.DEFAULT_SHARP)) else DlssQuality.DEFAULT_SHARP) }
                 // Output devices currently available to the system: plugging in headphones adds one, so read the list while the drawer is open
                 val context = LocalContext.current
                 var audioDevices by remember { mutableStateOf(emptyList<AudioOutput>()) }
@@ -229,6 +242,11 @@ fun GameDrawer(
                         if (motionSupported) runCatching { motionState = motion() }
                         if (audioSupported) runCatching { audioId = Native.audioGet() }
                         if (turboSupported) runCatching { turboMode = GpuTurbo.normalize(Native.gpuTurboGet()) }
+                        if (dlssSupported) {
+                            runCatching { dlssActive = Native.dlssActive() }
+                            runCatching { dlssMode = DlssQuality.normalizeMode(Native.dlssModeGet()) }
+                            runCatching { dlssSharp = DlssQuality.normalizeSharp(Native.dlssSharpGet()) }
+                        }
                         // Device list: read every two seconds (headphone connections and disconnections must be visible)
                         if (audioSupported && tick % 4 == 0) runCatching { audioDevices = audioOutputDevices(context) }
                         // Controller list: read every time (a newly connected controller must be visible immediately)
@@ -268,6 +286,10 @@ fun GameDrawer(
                                     // Performance page: maximum performance, frame-rate tier, GPU overclocking, and dock mode (all performance trade-offs, unrelated to frame generation)
                                     DrawerTab.PERF -> PerfRows(ratePin, { pin -> ratePin = pin.fps; onRatePin(pin) }, rateSupported,
                                         turboSupported, turboMode, { mode -> turboMode = mode; onGpuTurbo(mode) })
+                                    DrawerTab.QUALITY -> QualityRows(dlssSupported, dlssActive, dlssMode,
+                                        onMode = { mode -> dlssMode = mode; onDlssMode(mode) },
+                                        dlssSharp = dlssSharp,
+                                        onSharp = { pct -> dlssSharp = pct; onDlssSharp(pct) })
                                     DrawerTab.HUD -> HudRows(hudStats, onHudStats, hudDevice, onHudDevice,
                                         hudFields, onHudFields, hudFahrenheit, onHudFahrenheit, driver)
                                     DrawerTab.FRAMEGEN -> if (settings == null) HintRow(stringResource(R.string.drawer_no_framegen))
@@ -499,11 +521,23 @@ internal fun ActionRow(
     }
 }
 
-/** A row: icon + title + a read-only value (nothing to press) */
+/** A row: icon + title + a read-only value (stacked so long values like GPU driver names never crush the title or wrap awkwardly). */
 @Composable
 private fun ValueRow(icon: ImageVector, title: String, value: String) {
-    DrawerRow(icon, title) {
-        Text(value, style = MaterialTheme.typography.bodyMedium, color = NxPalette.Cream, fontWeight = FontWeight.Bold)
+    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                value,
+                style = MaterialTheme.typography.bodySmall,
+                color = NxPalette.Cream,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -591,6 +625,56 @@ private fun PerfRows(pin: Int, onPick: (RatePin) -> Unit, rateSupported: Boolean
     var docked by remember { mutableStateOf(Native.menuGet(4) != 0) }
     ToggleRow(Icons.Filled.Tv, stringResource(R.string.drawer_docked), stringResource(R.string.drawer_docked_hint), docked) {
         docked = it; Native.menuSet(4, if (it) 1.0 else 0.0)
+    }
+}
+
+/**
+ * Quality page: Switch 2 (NVN2) DLSS upscaler mode (SGSR 2.0 / SGSR 1.0 / Bilinear) and sharpness presets.
+ * Changes apply immediately via JNI and are persisted per game.
+ */
+@Composable
+private fun QualityRows(
+    supported: Boolean,
+    active: Boolean,
+    mode: String,
+    onMode: (String) -> Unit,
+    dlssSharp: Int,
+    onSharp: (Int) -> Unit,
+) {
+    GroupLabel(stringResource(R.string.drawer_group_upscaling))
+    if (!supported) {
+        HintRow(stringResource(R.string.drawer_quality_unsupported))
+        return
+    }
+    if (!active) {
+        Text(
+            stringResource(R.string.drawer_dlss_not_supported_game),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.error,
+        )
+        return
+    }
+    val modeLabels = listOf(
+        stringResource(R.string.drawer_dlss_sgsr2),
+        stringResource(R.string.drawer_dlss_sgsr1),
+        stringResource(R.string.drawer_dlss_bilinear),
+    )
+    val currentModeLabel = modeLabels.getOrNull(DlssQuality.MODES.indexOf(DlssQuality.normalizeMode(mode))) ?: modeLabels[0]
+    OptionRow(Icons.Filled.HighQuality, stringResource(R.string.drawer_dlss_mode), modeLabels, currentModeLabel) { picked ->
+        val i = modeLabels.indexOf(picked)
+        onMode(DlssQuality.MODES.getOrNull(i) ?: DlssQuality.SGSR2)
+    }
+    Hint(stringResource(R.string.drawer_dlss_mode_hint))
+    if (mode != DlssQuality.BILINEAR) {
+        Spacer(Modifier.height(4.dp))
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+        val sharpLabels = DlssQuality.SHARP_PRESETS.map { "$it%" }
+        val currentSharpLabel = "${DlssQuality.normalizeSharp(dlssSharp)}%"
+        OptionRow(Icons.Filled.Tune, stringResource(R.string.drawer_dlss_sharp), sharpLabels, currentSharpLabel) { picked ->
+            val i = sharpLabels.indexOf(picked)
+            onSharp(DlssQuality.SHARP_PRESETS.getOrNull(i) ?: DlssQuality.DEFAULT_SHARP)
+        }
+        Hint(stringResource(R.string.drawer_dlss_sharp_hint))
     }
 }
 

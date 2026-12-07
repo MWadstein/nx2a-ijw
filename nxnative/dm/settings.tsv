@@ -276,6 +276,8 @@ DM_VK_CRUMBS	bool		debug	start	gfx_vk_exec.c	for a device lost (GPU hang): each 
 DM_VK_CUBE_WIDEN	bool	0	profile	start	gfx_vk_tex.c	1 = a cube read through fewer than six faces of a cube-compatible image takes the whole cube (Pokemon Sword's reflection probe; otherwise refused and read as zero)
 DM_VK_DBG_DRAW	int		debug	live	gfx_vk_exec.c	bisection aids: skip command kinds; 1 no draw calls, 2 no vertex buffers, 4 no descriptor sets
 DM_VK_DEFER_CLEAR	bool	0	profile	live	gfx_vk_exec.c	opt-in (default 0): on 0-draw deferred clear passes, drop unmodified attachments (loadOp != CLEAR) and forward full-image cleared depth copies as vkCmdClearDepthStencilImage (saves two 1080p attachment load/store round trips per frame on The Great Ace Attorney Chronicles)
+DM_VK_DLSS_MODE	str	sgsr2	profile	live	gfx_vk_exec.c	NVN2 DLSS upscaler backend: sgsr2 (temporal TAAU/SGSR2-style using depth, motion vectors and jitter, default), sgsr1 (Snapdragon GSR 1.0 spatial), or bilinear
+DM_VK_DLSS_SHARP	int	50	profile	live	gfx_vk_exec.c	Sharpening strength for NVN2 DLSS sgsr2/sgsr1 (0..100, default 50)
 DM_VK_DQ_SPIN	bool		debug	start	gfx_vk_dq.c	the two-stage replay's threads wait for each other in sched_yield loops, as before they spun briefly and then slept (A/B)
 DM_VK_DRIVER	str		porter	start	gfx_vk_core.c	the Vulkan driver library in the APK (porter --vulkan-driver, e.g. Turnip)
 DM_VK_DYN_UBO	bool		debug	start	gfx_vk_shader.c	no dynamic uniform-buffer offsets (descriptor reuse drops)
@@ -303,6 +305,7 @@ DM_VK_MEMLOG	int		debug	start	gfx_vk_core.c	every s seconds a `[mem]` line: the 
 DM_VK_MEM_DIAG	bool		debug	start	gfx_vk_core.c	enabled storage-image features (extended formats, formatless reads/writes), each copied buffer's size, allowed memory-type mask, selected type/cache flags and compatible host-visible cached candidate (-1 if none; diagnostic only), and zero-copy failures once per stage, with the API return or errno; 
 DM_VK_MIP_MAX	int		debug	start	gfx_vk_tex.c	caps every sampler's `maxLod` at that level (0: always the base level; a sampler that already stops lower keeps its own, and `minLod` is lowered to it too): tells whether a flat material is the mip choice or the texture / UVs
 DM_VK_MT_REPLAY	bool	0	profile	start	gfx_vk_dq.c	two-stage replay: the vkCmd* calls (40 of them) are copied into a 32 MB ring and a "vk record" thread makes the real calls in order; the calls that end, submit or present a command buffer (and pool resets, waits) wait for the ring to empty first; a call with a pNext the copy does not know runs direc
+DM_VK_NAN_LERP	bool	1	debug	start	gfx_vk_shader.c	0 = disable NaN recovery on fma(t, b - a, a) lerps in fragment shaders (default 1 prevents temporal auto-exposure feedback from latching NaN)
 DM_VK_NAN_MINMAX	str		debug	?	gfx_vk_shader.c	
 DM_VK_NOCULL	str		debug	start	gfx_vk_exec.c	no face culling (test for winding bugs)
 DM_VK_NOPCACHE	str		debug	start	gfx_vk_pipeline_cache.inc	start with an empty Vulkan pipeline cache (the saved one is ignored; app-owned files cannot be deleted over adb)

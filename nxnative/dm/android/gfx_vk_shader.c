@@ -355,6 +355,90 @@ static uint32_t *spv_add_outputs(const uint32_t *w, uint32_t nw, uint32_t mask, 
     memcpy(&o[no], &w[fn], (nw - fn) * 4); no += nw - fn;
     o[3] = bound; *onw = no; return o;
 }
+typedef struct { uint32_t blk, ptr, gen, alias, neg, add_l, add_r, sub_l, sub_r; } lerp_id_t;
+typedef struct { uint32_t blk, val, gen; } lerp_ptr_t;
+static uint32_t lerp_unwrap(const lerp_id_t *ids, uint32_t bound, uint32_t blk, uint32_t x) {
+    for (int hop = 0; hop < 8 && x < bound && ids[x].blk == blk && ids[x].alias; hop++) x = ids[x].alias;
+    return x;
+}
+static int lerp_same(const lerp_id_t *ids, uint32_t bound, uint32_t blk, uint32_t x, uint32_t y) {
+    uint32_t ux = lerp_unwrap(ids, bound, blk, x), uy = lerp_unwrap(ids, bound, blk, y);
+    if (ux == uy) return 1;
+    if (ux < bound && uy < bound && ids[ux].blk == blk && ids[uy].blk == blk &&
+        ids[ux].ptr && ids[ux].ptr == ids[uy].ptr && ids[ux].gen == ids[uy].gen) return 1;
+    return 0;
+}
+static uint32_t lerp_match_diff(const lerp_id_t *ids, uint32_t bound, uint32_t blk, uint32_t cand, uint32_t a) {
+    uint32_t d = lerp_unwrap(ids, bound, blk, cand);
+    if (d >= bound || ids[d].blk != blk) return 0;
+    if (ids[d].sub_l && lerp_same(ids, bound, blk, ids[d].sub_r, a)) return ids[d].sub_l;
+    if (ids[d].add_l) {
+        uint32_t ul = lerp_unwrap(ids, bound, blk, ids[d].add_l);
+        if (ul < bound && ids[ul].blk == blk && ids[ul].neg && lerp_same(ids, bound, blk, ids[ul].neg, a)) return ids[d].add_r;
+        uint32_t ur = lerp_unwrap(ids, bound, blk, ids[d].add_r);
+        if (ur < bound && ids[ur].blk == blk && ids[ur].neg && lerp_same(ids, bound, blk, ids[ur].neg, a)) return ids[d].add_l;
+    }
+    return 0;
+}
+static uint32_t *spv_nan_lerp(const uint32_t *w, uint32_t nw, uint32_t *onw) {
+    uint32_t bound = w[3], fn = nw, glsl = 0, f32 = 0, bty = 0;
+    if (!bound) return NULL;
+    for (uint32_t i = 5; i < nw;) {
+        uint32_t n = w[i] >> 16, op = w[i] & 0xffff; if (!n || i + n > nw) return NULL;
+        if (op == 54) { fn = i; break; }
+        if (op == 11 && n >= 3 && !memcmp(&w[i + 2], "GLSL.std.450", 12)) glsl = w[i + 1];
+        else if (op == 22 && n == 3 && w[i + 2] == 32) f32 = w[i + 1];
+        else if (op == 20 && n == 2) bty = w[i + 1];
+        i += n;
+    }
+    if (!glsl || !f32 || fn == nw) return NULL;
+    uint32_t nfma = 0;
+    for (uint32_t i = fn; i < nw;) {
+        uint32_t n = w[i] >> 16, op = w[i] & 0xffff; if (!n || i + n > nw) return NULL;
+        if (op == 12 && n == 8 && w[i + 1] == f32 && w[i + 3] == glsl && w[i + 4] == 50) nfma++;
+        i += n;
+    }
+    if (!nfma) return NULL;
+    lerp_id_t *ids = calloc(bound, sizeof *ids);
+    lerp_ptr_t *ptrs = calloc(bound, sizeof *ptrs);
+    uint32_t *o = malloc(((size_t)nw + 2 + 10 * (size_t)nfma) * 4);
+    if (!ids || !ptrs || !o) { free(ids); free(ptrs); free(o); return NULL; }
+    uint32_t new_bound = bound, no = 0, blk = 0, hits = 0;
+    memcpy(o, w, (size_t)fn * 4); no = fn;
+    int add_bty = !bty;
+    if (add_bty) { bty = new_bound++; o[no++] = 2u << 16 | 20; o[no++] = bty; }
+    for (uint32_t i = fn; i < nw;) {
+        uint32_t n = w[i] >> 16, op = w[i] & 0xffff;
+        if (op == 248) { blk++; if (!blk) { hits = 0; break; } }
+        else if (op == 61 && n >= 4 && w[i + 1] == f32 && w[i + 2] < bound && w[i + 3] < bound) {
+            uint32_t r = w[i + 2], p = w[i + 3];
+            ids[r] = (lerp_id_t){.blk = blk, .ptr = p, .gen = ptrs[p].blk == blk ? ptrs[p].gen : 0, .alias = ptrs[p].blk == blk ? ptrs[p].val : 0};
+        } else if (op == 62 && n >= 3 && w[i + 1] < bound && w[i + 2] < bound) {
+            uint32_t p = w[i + 1], g = (ptrs[p].blk == blk ? ptrs[p].gen : 0) + 1;
+            ptrs[p] = (lerp_ptr_t){.blk = blk, .val = w[i + 2], .gen = g};
+        } else if (op == 127 && n == 4 && w[i + 1] == f32 && w[i + 2] < bound) {
+            ids[w[i + 2]] = (lerp_id_t){.blk = blk, .neg = w[i + 3]};
+        } else if (op == 129 && n == 5 && w[i + 1] == f32 && w[i + 2] < bound) {
+            ids[w[i + 2]] = (lerp_id_t){.blk = blk, .add_l = w[i + 3], .add_r = w[i + 4]};
+        } else if (op == 131 && n == 5 && w[i + 1] == f32 && w[i + 2] < bound) {
+            ids[w[i + 2]] = (lerp_id_t){.blk = blk, .sub_l = w[i + 3], .sub_r = w[i + 4]};
+        } else if (op == 12 && n == 8 && w[i + 1] == f32 && w[i + 3] == glsl && w[i + 4] == 50) {
+            uint32_t b = lerp_match_diff(ids, bound, blk, w[i + 6], w[i + 7]);
+            if (!b) b = lerp_match_diff(ids, bound, blk, w[i + 5], w[i + 7]);
+            if (b) {
+                uint32_t res = w[i + 2], raw = new_bound++, isnan_id = new_bound++;
+                memcpy(&o[no], &w[i], 8 * 4); o[no + 2] = raw; no += 8;
+                o[no++] = 4u << 16 | 156; o[no++] = bty; o[no++] = isnan_id; o[no++] = raw;          // OpIsNan
+                o[no++] = 6u << 16 | 169; o[no++] = f32; o[no++] = res; o[no++] = isnan_id; o[no++] = b; o[no++] = raw;   // OpSelect
+                hits++; i += n; continue;
+            }
+        }
+        memcpy(&o[no], &w[i], (size_t)n * 4); no += n; i += n;
+    }
+    free(ids); free(ptrs);
+    if (!hits) { free(o); return NULL; }
+    o[3] = new_bound; *onw = no; return o;
+}
 static nvn_hmap g_shaders = {.klen = 16};   // {key, stage} → vkshader_t*
 static pthread_mutex_t g_sh_mu = PTHREAD_MUTEX_INITIALIZER;
 // Shared layouts keep pipeline layouts and descriptor bindings reusable across shaders; g_sh_mu protects this cache too.
@@ -497,6 +581,12 @@ static vkshader_t *vk_shader_q(uint64_t key, int stage, int quiet) {
           else if (op == 12 && n >= 5 && glsl && w[i + 3] == glsl) { uint32_t *x = &w[i + 4];   // OpExtInst: FMin 37 → NMin 79, FMax 40 → NMax 80, FClamp 43 → NClamp 81
               if (*x == 37) *x = 79; else if (*x == 40) *x = 80; else if (*x == 43) *x = 81; }
           i += n; } }
+    // Temporal feedback lerps `fma(t, b - a, a)` (such as Xenoblade Chronicles: Definitive Edition's eye-adaptation shader cd9cefa3ccd18970, which blends
+    // log2(prev) and log2(target) into a 1x1 R16F ping-pong): if `a` ever hits 0 (log2 -> -inf) or NaN, `fma(t, b - a, a)` produces NaN and permanently
+    // latches the feedback target to NaN (crushing the entire 3D scene to black). Guarding each `fma(t, b - a, a)` with `isnan(res) ? b : res` is bit-exact
+    // for all finite inputs and lets a poisoned or zero-initialized feedback target recover immediately to `b`. DM_VK_NAN_LERP=0 (start-up, A/B): off
+    { static int on = -1; if (on < 0) { const char *e = getenv("DM_VK_NAN_LERP"); on = !(e && !strcmp(e, "0")); }
+      if (on && stage == 1) { uint32_t n2 = 0, *w2 = spv_nan_lerp(w, nw, &n2); if (w2) { free(w); w = w2; nw = n2; } } }
     spv_io_locs(w, nw, &s->in_locs, &s->out_locs);
     VkShaderModuleCreateInfo ci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, NULL, 0, (size_t)nw * 4, w};
     VkResult vr = vkCreateShaderModule(V.dev, &ci, NULL, &s->mod); s->spv = w; s->nspv = nw;

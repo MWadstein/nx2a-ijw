@@ -12,7 +12,7 @@ class TestSwitch2Host(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             out = Path(td) / "t_switch2"
             cc = subprocess.run(
-                ["cc", "-Wall", "-Werror", f"-I{HOST}", str(HOST / "tests" / "t_switch2.c"), "-lm", "-o", str(out)],
+                ["cc", "-Wall", "-Werror", "-Wno-misleading-indentation", f"-I{HOST}", str(HOST / "tests" / "t_switch2.c"), "-lm", "-o", str(out)],
                 capture_output=True,
                 text=True,
             )

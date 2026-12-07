@@ -103,10 +103,11 @@ typedef struct { uint32_t width, height, layers, format; uint64_t usage; uint32_
 #define AHARDWAREBUFFER_USAGE_GPU_DATA_BUFFER 16777216
 static uint64_t zc_cpu_usage(void) { return AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN | AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN; }   // outside the copied range; the usage without zc_uncached
 #define POOL_USAGE VK_BUFFER_USAGE_STORAGE_BUFFER_BIT
-typedef struct { VkBuffer buf; VkDeviceMemory mem; AHardwareBuffer *ahb; int zero_copy; uint64_t boff; void *slab; uint32_t slot; uint64_t left; } vkpool_t;
-static struct { VkDevice dev; } V;
+typedef struct { VkBuffer buf; VkDeviceMemory mem; AHardwareBuffer *ahb; int zero_copy; uint64_t boff, bda; void *slab; uint32_t slot; uint64_t left; } vkpool_t;
+static struct { VkDevice dev; int has_bda; } V;
+static uint64_t buf_bda(VkBuffer b) { (void)b; return 0; }
 static int failure, released, closed, destroyed, freed, messages, swaps, anon, moved, allocs, quiet_rc, quiets, fixed_prot = PROT_READ | PROT_WRITE;
-typedef struct slab_t { int fd; uint8_t *map; VkBuffer buf; uint64_t slot_bytes; } slab_t;   // no slab and no kept buffer here: a hardware buffer of its own
+typedef struct slab_t { int fd; uint8_t *map; VkBuffer buf; uint64_t slot_bytes, bda; } slab_t;   // no slab and no kept buffer here: a hardware buffer of its own
 typedef struct { AHardwareBuffer *ahb; VkBuffer buf; VkDeviceMemory mem; } zcfree_t;
 static int slab_take(uint64_t size, slab_t **out, uint32_t *slot) { (void)size; (void)out; (void)slot; return 0; }
 static void slab_give(slab_t *s, uint32_t i, uint64_t fence) { (void)s; (void)i; (void)fence; assert(0); }

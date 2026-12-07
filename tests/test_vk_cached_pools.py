@@ -92,6 +92,7 @@ static VkSemaphore g_timeline;
 enum { NFRING=4 }; static VkFence g_fring[NFRING];
 static VkResult result; static int reads, waits;
 #define die(...) do { assert(!reads); _exit(91); } while (0)
+void vk_crumbs_report(void) {}
 static int mtl_wait(uint64_t f, uint64_t t) { (void)f; (void)t; assert(0); return 0; }
 static VkResult vkWaitSemaphores(VkDevice dev, const VkSemaphoreWaitInfo *wi, uint64_t timeout) {
     (void)dev; assert(wi->semaphoreCount==1 && *wi->pValues==1 && timeout==UINT64_MAX); waits++; return result;
@@ -137,8 +138,9 @@ COMPLETION
 #include <stdint.h>
 #include <stdlib.h>
 #include <unistd.h>
-static struct { VkDevice dev; VkPhysicalDeviceMemoryProperties mem; VkPhysicalDeviceProperties props; int has_xfb; } V;
-typedef struct { VkBuffer buf; VkDeviceMemory mem; uint8_t *shadow; int noncoherent; uint64_t lo, hi; } vkpool_t;
+static struct { VkDevice dev; VkPhysicalDeviceMemoryProperties mem; VkPhysicalDeviceProperties props; int has_xfb, has_bda; } V;
+typedef struct { VkBuffer buf; VkDeviceMemory mem; uint8_t *shadow; int noncoherent; uint64_t lo, hi, bda; } vkpool_t;
+static VkDeviceAddress vkGetBufferDeviceAddress(VkDevice dev, const VkBufferDeviceAddressInfo *ai) { (void)dev; (void)ai; return 0; }
 static int failure, buffers, memories, mapped, creates, allocs, types[8];
 static uint32_t allowed=3;
 static VkResult failure_result=VK_ERROR_OUT_OF_DEVICE_MEMORY;

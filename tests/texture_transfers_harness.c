@@ -91,6 +91,8 @@ static int g_defer_clear, P_cleared;
 static struct { int pass_open; uint32_t pass_w, pass_h; } S;
 static struct { vkimg_t *im; } P_att[9];
 static VkRenderingAttachmentInfo P_da, P_sa;
+static int dlss_mode(void) { return 0; }
+static int dlss_sgsr1(VkCommandBuffer cb, vkimg_t *s, vkimg_t *d, const p_copy_t2t *k, int32_t sw, int32_t sh, int32_t dw, int32_t dh) { (void)cb;(void)s;(void)d;(void)k;(void)sw;(void)sh;(void)dw;(void)dh; return 0; }
 /* FUNCTIONS */
 static p_copy_t2t setup(int fmt,VkFormat sf,VkFormat df) {
     src=(tex_t){.d={.format=fmt}};dst=src;nimages=2;copies=blits=resolves=retired=barriers=same_image=red_calls=0;fail_alloc=dedicated=direct_allocs=pool_calls=pooled_retired=direct_retired=destroyed=0;bound_offset=0;create_calls=0;fail_n=1;

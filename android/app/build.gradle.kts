@@ -35,13 +35,36 @@ val jniLibsDir = cachedDir("jniLibs")
 // release) carries the same signature and installs over the one before it. Android refuses an update whose
 // signature differs (INSTALL_FAILED_UPDATE_INCOMPATIBLE), and the debug keystore of a machine is that machine's:
 // two builds from two machines can never replace each other. The keystore is not in the repository: it lives in
-// ~/.android/nx2a-ijw.keystore (or wherever NX2A_KEYSTORE points), and CI gets it from the secret
-// NX2A_KEYSTORE_B64. The password comes from NX2A_KEYSTORE_PASSWORD (CI: the secret of that name); the key is
-// only used when both the file and the password are there. Without them the build falls back to the machine's
-// debug key, which is good enough for a build nobody installs over another.
+// ~/.android/nx2a-ijw.keystore (or wherever NX2A_KEYSTORE points), with local credentials stored in
+// ~/.android/nx2a-ijw.credentials (or NX2A_KEYSTORE_CREDENTIALS), and CI gets them from the secrets
+// NX2A_KEYSTORE_B64 and NX2A_KEYSTORE_PASSWORD. Both debug and release builds require this key and never fall
+// back to the default Android debug keystore.
 fun envOf(name: String) = System.getenv(name)?.takeIf { it.isNotBlank() }
-val nx2aKeystore = File(envOf("NX2A_KEYSTORE") ?: "${System.getProperty("user.home")}/.android/nx2a-ijw.keystore")
-val nx2aKeystorePassword = envOf("NX2A_KEYSTORE_PASSWORD")
+val nx2aCredentialsFile = File(
+    envOf("NX2A_KEYSTORE_CREDENTIALS")
+        ?: "${System.getProperty("user.home")}/.android/nx2a-ijw.credentials"
+)
+val nx2aCredentials: Map<String, String> = if (nx2aCredentialsFile.isFile) {
+    nx2aCredentialsFile.readLines()
+        .map { it.trim() }
+        .filter { it.isNotEmpty() && !it.startsWith("#") && '=' in it }
+        .associate { line ->
+            val idx = line.indexOf('=')
+            line.substring(0, idx).trim() to line.substring(idx + 1).trim()
+        }
+} else {
+    emptyMap()
+}
+fun credOf(envName: String, credKey: String) =
+    envOf(envName) ?: nx2aCredentials[credKey]?.takeIf { it.isNotBlank() }
+
+val nx2aKeystore = File(
+    credOf("NX2A_KEYSTORE", "keystore")
+        ?: "${System.getProperty("user.home")}/.android/nx2a-ijw.keystore"
+)
+val nx2aKeystorePassword = credOf("NX2A_KEYSTORE_PASSWORD", "store_password")
+val nx2aKeystoreAlias = credOf("NX2A_KEYSTORE_ALIAS", "alias") ?: "nx2a-ijw"
+val nx2aKeyPassword = credOf("NX2A_KEY_PASSWORD", "key_password") ?: nx2aKeystorePassword
 
 // -PnxLsfg=false: the host the app builds on the device is built without the frame generation (the lsfg/ folder):
 // the host is then smaller and the frame generation reports that it is not in this build. The default is the current
@@ -122,8 +145,8 @@ android {
             create("nx2a-ijw") {
                 storeFile = nx2aKeystore
                 storePassword = nx2aKeystorePassword
-                keyAlias = envOf("NX2A_KEYSTORE_ALIAS") ?: "nx2a-ijw"
-                keyPassword = envOf("NX2A_KEY_PASSWORD") ?: nx2aKeystorePassword
+                keyAlias = nx2aKeystoreAlias
+                keyPassword = nx2aKeyPassword
             }
         }
     }
@@ -198,13 +221,12 @@ android {
     }
 
     buildTypes {
-        // The project's own key when it is there (the machine's, or the one CI restores from the secret), the
-        // machine's debug key otherwise: the app is not on Google Play, and a build nobody installs over another
-        // needs no key of its own.
-        getByName("debug") { signingConfig = signingConfigs.findByName("nx2a-ijw") ?: signingConfigs.getByName("debug") }
+        // Always sign both debug and release APKs with the project's nx2a-ijw keystore; never fall back to the
+        // default Android debug keystore. Packaging tasks enforce this via checkSigningConfig below.
+        getByName("debug") { signingConfig = signingConfigs.findByName("nx2a-ijw") }
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.findByName("nx2a-ijw") ?: signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("nx2a-ijw")
         }
     }
 
@@ -306,4 +328,27 @@ tasks.named("check") { dependsOn(checkArchitectureBoundaries) }
 // merge task waits for the copy itself, so the list is in the APK whatever the task graph looks like.
 tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }.configureEach {
     dependsOn(copyGameList)
+}
+
+// Fail fast before packaging any APK if the nx2a-ijw keystore or credentials are missing rather than
+// producing an unsigned APK or falling back to Android's default debug keystore.
+val checkSigningConfig by tasks.registering {
+    group = "verification"
+    description = "Verifies that the nx2a-ijw signing keystore and password are configured before packaging."
+    doLast {
+        if (!nx2aKeystore.isFile || nx2aKeystorePassword == null) {
+            throw org.gradle.api.GradleException(
+                "Missing nx2a-ijw signing credentials (keystore=${nx2aKeystore.path}, exists=${nx2aKeystore.isFile}, " +
+                    "passwordPresent=${nx2aKeystorePassword != null}). Refusing to fall back to the debug keystore. " +
+                    "Configure ${nx2aCredentialsFile.path} or set NX2A_KEYSTORE and NX2A_KEYSTORE_PASSWORD."
+            )
+        }
+    }
+}
+
+tasks.matching {
+    (it.name.startsWith("package") || it.name.startsWith("validateSigning")) &&
+        (it.name.endsWith("Debug") || it.name.endsWith("Release"))
+}.configureEach {
+    dependsOn(checkSigningConfig)
 }

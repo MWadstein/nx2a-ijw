@@ -1748,7 +1748,7 @@ static int nvn_fence_wait(uint64_t f, uint64_t timeout_ns) {
         if (g_tl_n == 300) { LOG("[timeline] per frame: game gap %.1f ms, queue delay %.1f, replay %.1f, GPU tail %.1f; %.1f jobs", g_tl_sum[0] / 3e8, g_tl_sum[1] / 3e8, g_tl_sum[2] / 3e8, g_tl_sum[3] / 3e8, g_tl_jobs / 300.0); memset(g_tl_sum, 0, sizeof g_tl_sum); g_tl_n = 0; g_tl_jobs = 0; } }
     return r;
 }
-// Per-queue event-wait scheduler (DM_NVN_WAIT_EVENT, default on for Switch 2 / Ounce):
+// Per-queue event-wait scheduler (DM_NVN_WAIT_EVENT=1, opt-in for multi-queue games like OoT):
 // Multi-queue games submit consumer queues with WaitEvent before submitting the producer queue (or signaling the CPU event).
 // Deferring any submission with an unsatisfied WaitEvent (and preserving per-queue FIFO order) lets the producer submit and
 // run first. Because Vulkan replays all NVN queues onto a single VkQueue in FIFO order, GPU SignalEvent ops take effect for
@@ -1766,7 +1766,7 @@ static pthread_mutex_t g_ev_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_ev_cv = PTHREAD_COND_INITIALIZER, g_ev_done_cv = PTHREAD_COND_INITIALIZER;
 static int ev_wait_on(void) {
     static int v = -1;
-    if (v < 0) { const char *e = getenv("DM_NVN_WAIT_EVENT"); v = e && *e ? atoi(e) != 0 : dm_sdk_ounce(); }
+    if (v < 0) { const char *e = getenv("DM_NVN_WAIT_EVENT"); v = e && *e ? atoi(e) != 0 : 0; }
     return v;
 }
 static inline int ev_wait_live(void) { const char *e = getenv("DM_NVN_WAIT_LIVE"); return e && *e ? atoi(e) != 0 : ev_wait_on(); }

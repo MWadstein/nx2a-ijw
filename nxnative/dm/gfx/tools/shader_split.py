@@ -269,15 +269,42 @@ def bahs_shaders(d, label):
     out = []
     for a in range(0, region - 16, 4):
         off, z, csz, rel = struct.unpack_from('<IIIi', d, a)
-        if z or not (csz in (0x880, 0x88c) or 0x760 <= csz < 0x880) or off % 0x100: continue   # control length: Mario 0x880 / 0x88c, 3D World's BAHS version 9 0x848
+        if z or off % 0x100: continue
         c = a + rel
         if c < 0 or c + csz > region or d[c:c + 4] != CTL_MAGIC: continue
+        if NVN2_KEY_CTL <= csz <= 0x400 and nvn2_ctl(d[c:c + csz]):
+            ctl = d[c:c + csz]
+            n = struct.unpack_from('<I', ctl, 0x44)[0]
+            if not n or off + n > rsz: continue
+            code = d[region + off:region + off + n]
+            st = nvn2_stage(ctl, code)
+            if not st or check(label, st, ctl, code): continue
+            out.append((f'{label}#BAHS@{a:#x}', st, ctl, code))
+            continue
+        if not (csz in (0x880, 0x88c) or 0x760 <= csz < 0x880): continue   # control length: Mario 0x880 / 0x88c, 3D World's BAHS version 9 0x848
         n = struct.unpack_from('<I', d, c + 0x704)[0]
         if off + n > rsz: continue
         code, ctl = d[region + off:region + off + n], d[c:c + csz]
         st = 'cs' if code[:4] == CS_MAGIC else sph_stage(code) if code[:4] == GFX_MAGIC else None
         if not st or check(label, st, ctl, code): continue
         out.append((f'{label}#BAHS@{a:#x}', st, ctl, code))
+    return out
+
+def ndsr_shaders(d, label):
+    """Switch 2 NDSR shader pack ('NDSR', e.g. agl_ndsr.pck): 16-byte header followed by 16-byte entries
+    (u32 ctl_off, u32 ctl_size<<4|flags, u32 code_off, u32 code_size<<4|flags) for SMAA_For_NDSR graphics shaders."""
+    out = []
+    n = len(d)
+    for off in range(0x10, min(n - 15, 0x1000), 16):
+        co, cm, ko, km = struct.unpack_from('<4I', d, off)
+        csz, ksz = cm >> 4, km >> 4
+        if not (NVN2_KEY_CTL <= csz <= 0x400) or not ksz or co + csz > n or ko + ksz > n: break
+        ctl = d[co:co + csz]
+        if not nvn2_ctl(ctl) or struct.unpack_from('<I', ctl, 0x44)[0] != ksz: break
+        code = d[ko:ko + ksz]
+        st = nvn2_stage(ctl, code)
+        if not st or check(label, st, ctl, code): continue
+        out.append((f'{label}#NDSR@{off:#x}', st, ctl, code))
     return out
 
 def mshd_shaders(d, label):
@@ -2009,6 +2036,7 @@ def scan_blob(d, label, out):
         monolith_shaders(d, label, out)
         return
     if d[:4] == b'BAHS': out.extend(bahs_shaders(d, label)); return
+    if d[:4] == b'NDSR': out.extend(ndsr_shaders(d, label)); return
     if d[:4] == b'MSHD': out.extend(mshd_shaders(d, label)); return
     if d[:8] == DBX: out.extend(dbx_shaders(d, label)); return
     if d[:4] == PGDAT and len(d) >= 0x1c and (mem := pgdat_members(d, label)) is not None:   # PlatinumGames
@@ -2441,7 +2469,7 @@ def scan_file(args):
         import unityfs
         try: unity_shaders(d, '/' + rel, found, trees if not TREES else dict(TREES))
         except unityfs.NoTree: return rel, {}, set(), 'defer'
-    elif not has(d, b'BNSH\0\0\0\0') and not has(d, b'BAHS') and d[:4] != b'MSHD' and not (d[:4] == b'SARC' and has(d, b'Yaz0')) and not has(d, b'\x91\x68\x86\x19') and not has(d, MGFX) and not (d[:4] in (b'HCPS', b'xbc1', b'DRSM', b'DMPA') or d[:8] == b'cmp\0zlib'): return rel, {}, set(), {}   # a SARC may hold Yaz0 members; Monolith loose containers are read by scan_blob
+    elif not has(d, b'BNSH\0\0\0\0') and not has(d, b'BAHS') and not has(d, b'NDSR') and d[:4] != b'MSHD' and not (d[:4] == b'SARC' and has(d, b'Yaz0')) and not has(d, b'\x91\x68\x86\x19') and not has(d, MGFX) and not (d[:4] in (b'HCPS', b'xbc1', b'DRSM', b'DMPA') or d[:8] == b'cmp\0zlib'): return rel, {}, set(), {}   # a SARC may hold Yaz0 members; Monolith loose containers are read by scan_blob
     else:
         scan_blob(d, '/' + rel, found)
         # whole GLSLC outputs in a file no other reader takes (FINAL FANTASY TACTICS - The Ivalice Chronicles: its engine's technique files, resources_nx/…/shader/*.tec, 261 outputs beside

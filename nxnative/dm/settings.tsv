@@ -178,7 +178,7 @@ DM_NVN_VCONV_CPU	str		debug,ios	?	nvn_mtl.m
 DM_NVN_VCONV_RANGE	bool		debug,ios	?	nvn_mtl.m	
 DM_NVN_VIEWPORT_CALLER	str		debug	live	hle_nvn.c	WxH: the same call chain for nvnCommandBufferSetViewports at that width and height, to find which pass draws at a (dynamically scaled) size; re-read every 4096 calls
 DM_NVN_VLOG	str		debug	?	hle_nvn.c	
-DM_NVN_WAIT_EVENT	bool		debug	live	hle_nvn.c	Diagnostic toggle for NVN event waits
+DM_NVN_WAIT_EVENT	bool	0	profile	start	hle_nvn.c	Per-queue NVN WaitEvent scheduler (1 = on for multi-queue games like Ocarina of Time Switch 2)
 DM_NVN_WAIT_INFL	bool		debug	live	hle_nvn.c	Diagnostic toggle for in-flight NVN waits
 DM_NVN_WAIT_LIVE	bool		debug	live	hle_nvn.c	Diagnostic toggle for live NVN waits
 DM_NVN_WAIT_SPLIT	bool		debug	live	hle_nvn.c	Diagnostic toggle for split NVN waits

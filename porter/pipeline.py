@@ -255,7 +255,7 @@ def inspect(folder, keys=None):
     of a dump with neither a ticket nor a [title ID] tag (an untagged cartridge dump) from its NCA headers"""
     p = Path(folder).expanduser()
     if unencrypted.detect(p) is not None:
-        return unencrypted.inspect(p)
+        return unencrypted.inspect(p, keys=keys or config.load().get('keys'))
     base = p if p.is_file() else None
     if base is not None: p = p.parent
     app, fam = nsp.scan_nsps(p, dumps.EXTS, keys or config.load().get('keys'), base)
@@ -518,7 +518,7 @@ class Port:
         o = self.o
         say(f'game folder: {o.folder}' + (f' (game: {o.game.name})' if o.game else ''))
         if getattr(self, 'unenc', None) is not None:
-            self.unenc_meta = unencrypted.scan_source(*self.unenc)
+            self.unenc_meta = unencrypted.scan_source(*self.unenc, keys=o.keys)
             self.app = self.unenc_meta['title_id']
             self.fam = {'base': self.unenc[1], 'updates': [], 'dlc': self.unenc_meta['dlc']}
             say(f'unencrypted {self.unenc[0]} source: {self.unenc[1].name} (no prod.keys needed)')
@@ -584,7 +584,8 @@ class Port:
         The app's mode copies no RomFS into the pack (the pack points at the build folder's own), so there the build's files are the only copy and the room is half.
         When the pack goes to another volume (the app may put it on the removable card), each volume is asked for its own share"""
         if getattr(self, 'unenc_meta', None) is not None:
-            game, temp, dlc = self.unenc_meta['total_bytes'], 0, 0
+            dlc = self.unenc_meta.get('dlc_bytes', 0)
+            game, temp = self.unenc_meta['total_bytes'], 0
         else:
             fam = self.fam
             files = list(dict.fromkeys([fam['base'], *[p for _, p in fam['updates']], *[p for _, _, p in fam['dlc']]]))   # a merged dump is one file in several places: it counts once
@@ -673,9 +674,15 @@ class Port:
         if getattr(self, 'unenc', None) is not None:
             self.dirs = {}
             aoc_out = None
-            for ver in self.versions:
+            ext_dlc = (self.unenc_meta or {}).get('external_dlc') or []
+            ext_updates = (self.unenc_meta or {}).get('external_updates') or {}
+            for i, ver in enumerate(self.versions):
                 PROG.stage(f'extract {ver}')
-                vdir, aoc_dir = unencrypted.extract_version(*self.unenc, self.work, ver, say=say)
+                vdir, aoc_dir = unencrypted.extract_version(
+                    *self.unenc, self.work, ver, say=say,
+                    external_dlc=ext_dlc if i == 0 else None,
+                    external_updates=ext_updates,
+                )
                 self.dirs[ver] = vdir
                 if aoc_dir is not None:
                     aoc_out = aoc_dir
@@ -687,6 +694,40 @@ class Port:
             m = {}
             dkey = ''
             dkf = self.work / 'aoc.dumps.key'
+            enc_ext_dlc = [d for d in ext_dlc if d['source'] == 'encrypted_dump']
+            if enc_ext_dlc:
+                if not o.keys:
+                    names = ', '.join(d['path'].name for d in enc_ext_dlc)
+                    raise BuildError(f'encrypted external DLC ({names}) requires prod.keys: pass -k / --keys or set it in Settings')
+                z_enc = [d['path'] for d in enc_ext_dlc if dumps.compressed(d['path'])]
+                m_enc = self.unpack(z_enc) if z_enc else {}
+                PROG.stage('build nx_extract')
+                nx = nsp.build_nx_extract(NXNATIVE, self.work, self.logs, self.env)
+                PROG.end()
+                PROG.stage('extract DLC')
+                aoc_dir = self.work / 'aoc'
+                aoc_dir.mkdir(parents=True, exist_ok=True)
+                for idx_i, d in enumerate(enc_ext_dlc):
+                    tid = d['title_id']
+                    dlc_idx = d['idx']
+                    src_p = d['path']
+                    use_p = m_enc.get(src_p, src_p)
+                    dst_i = aoc_dir / str(dlc_idx)
+                    st = src_p.stat()
+                    stamp_f = aoc_dir / f'.dlc_{dlc_idx}.stamp'
+                    want_stamp = f'enc:{tid:016X}:{src_p.name}:{st.st_size}:{st.st_mtime_ns}\n'
+                    if dst_i.is_dir() and stamp_f.is_file() and stamp_f.read_text(encoding='utf-8') == want_stamp:
+                        say(f'DLC index {dlc_idx}: {src_p.name} (reused)')
+                        continue
+                    PROG.set(step='extracting', done=idx_i, total=len(enc_ext_dlc), unit='DLC')
+                    say(f'DLC index {dlc_idx}: {src_p.name}')
+                    tmp_i = dst_i.with_name(dst_i.name + '.partial')
+                    nsp.rmtree(tmp_i)
+                    nsp.run([nx, o.keys, '--aoc', use_p, tmp_i, f'{tid:x}'], self.logs / f'aoc_{dlc_idx}.log')
+                    nsp.swap_in(tmp_i, dst_i)
+                    stamp_f.write_text(want_stamp, encoding='utf-8')
+                PROG.end(f'{len(enc_ext_dlc)} DLC')
+                aoc_out = aoc_dir
             self.aoc = aoc_out
         else:
             picks = nsp.pick_nsps(self.fam, self.have, self.versions)

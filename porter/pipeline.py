@@ -551,7 +551,7 @@ class Port:
                       "Give one with --vulkan-driver <libvulkan_freedreno.so>, or porter config turnip <path>")
         builds, need = g.builds(), g.words('shader_versions')
         have = set(self.unenc_meta['versions']) if self.unenc_meta is not None else nsp.nsp_versions(self.fam, builds)
-        self.derived, self.derived_mem, self.lost = '', '', []
+        self.derived, self.derived_mem, self.lost, self.unseeded_shaders = '', '', [], False
         if self.provisional:   # the version the survey saw
             self.pkg_ver = o.version or g.get('package')
             if self.pkg_ver not in builds: raise BuildError(f'the version to pack must be one the provisional profile registers: {", ".join(builds)}')
@@ -765,7 +765,8 @@ class Port:
             except (OSError, fpslocker.Refused): bid = ''
             if bid and bid not in (self.fps_pre or {}):
                 self.fps_pre = dict(self.fps_pre or {}, **fpslocker.prefetch_all(self.g.id, [bid], self.aw / 'fpslock'))
-        nsp.rmtree(self.work / 'profile-mem')   # an earlier run's --alias-headroom copy (mem_profile)
+        nsp.rmtree(self.work / 'profile-mem')      # an earlier run's --alias-headroom copy (mem_profile)
+        nsp.rmtree(self.work / 'profile-tables')   # an earlier run's unseeded-profile copy (tables_profile)
         if self.derived:   # the derived profile (android.tsv included) goes into the build folder, and every tool takes it first
             pdir = self.work / 'profile-derived'   # not profile/: an experimental port's copy there is the profile it derives from
             disp = nsp.derive_profile(g, pdir / g.id, self.pkg_ver, self.game, g.words('modules'))
@@ -782,7 +783,9 @@ class Port:
             for x in self.lost:
                 say(f'[RED] {x}: the port may fail where they are needed; register them for this build (dm/tools/nso_fnmap.py carries addresses over) or port a version the '
                     f'profile registers')
-        else: self.mem_profile()
+        else:
+            self.mem_profile()
+            self.tables_profile()
         if getattr(self, 'unenc', None) is not None:
             pass
         elif dlc_reused:
@@ -822,6 +825,27 @@ class Port:
         self.use_profile_dir(pdir, first=True)
         self.g = game.load(self.g.id); self.ap = android_profile.AndroidProfile(self.g)
         say(f'alias region: mem_alias {grown[0]:#x} → {grown[1]:#x} (+{self.o.alias_headroom} GB, --alias-headroom): {self.g.dir}')
+
+    def tables_profile(self):
+        """A profile that ships game.tsv + android.tsv without pre-built shader tables (e.g. a minimal Switch 2 bring-up profile):
+        copy it into <build folder>/profile-tables/ (unless mem_profile already staged a build-local copy) so split_shaders writes
+        shader_map.tsv / shader_facts.tsv / shader_pairs.tsv there without mutating dm/games or a git checkout."""
+        if self.provisional or self.derived: return
+        names = ('shader_map.tsv', 'shader_facts.tsv', 'shader_pairs.tsv')
+        if all(self.g.table(n).is_file() for n in names): return
+        self.unseeded_shaders = True
+        try:
+            self.g.dir.resolve().relative_to(self.work.resolve())
+            in_work = True
+        except ValueError:
+            in_work = False
+        if not in_work:
+            pdir = self.work / 'profile-tables'
+            d = pdir / self.g.id
+            shutil.copytree(self.g.dir, d, ignore=shutil.ignore_patterns('patches.py', '__pycache__'))
+            self.use_profile_dir(pdir, first=True)
+            self.g = game.load(self.g.id); self.ap = android_profile.AndroidProfile(self.g)
+        say(f'game profile {self.g.id} has no shader tables yet: generating them in {self.g.dir}')
 
     # ---- NSZ / XCZ: decompressed for the stages that read the game files (porter.dumps) into <build folder>/tmp/dumps/, deleted once extracted ----
     def unpack(self, paths):
@@ -1353,7 +1377,7 @@ class Port:
             if getattr(self, 'glslc_why', ''): self.glslc_capture()   # shaders the game compiles at boot with its own GLSLC: the game's own compiler, here on the phone app or on the device
             if getattr(self, "ue_why", ""): self.device_ue()   # Unreal's shader code archives, decoded with the game's own Oodle (on the device, or here on the phone app) into <version dir>/ue_shaders before the split reads them
             with stage('shader split'):
-                nsp.split_shaders(PY, NXNATIVE, [self.dirs[v] / 'RomFS' for v in sv], [self.dirs[v] / 'ExeFS/main' for v in sv], pkg, self.env, self.logs, self.g, bool(self.derived or self.provisional),
+                nsp.split_shaders(PY, NXNATIVE, [self.dirs[v] / 'RomFS' for v in sv], [self.dirs[v] / 'ExeFS/main' for v in sv], pkg, self.env, self.logs, self.g, bool(self.derived or self.provisional or getattr(self, 'unseeded_shaders', False)),
                                    oodle=getattr(self, 'oodle_run', None),   # Oodle-compressed archives: the game's own decoder (on the device, or here on the phone app)
                                    aoc=self.aoc,   # DLC with shaders of its own (Xenoblade Chronicles 3's archives)
                                    jobs=self.split_workers())

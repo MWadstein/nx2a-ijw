@@ -111,7 +111,7 @@ internal fun OnboardingContent(uiState: OnboardingUiState, actions: OnboardingAc
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(stepTitle(uiState.step), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Text(stringResource(R.string.onb_step_of, uiState.step.ordinal + 1, ObStep.entries.size - 1),
+                Text(stringResource(R.string.onb_step_of, uiState.step.ordinal + 1, ObStep.entries.size),
                      style = MaterialTheme.typography.bodySmall,
                      color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

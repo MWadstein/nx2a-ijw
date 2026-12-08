@@ -210,7 +210,7 @@
     <string name="set_rerun_onboarding_hint">The parts that are done (the permission, the environment, the keys) are recognised and shown as done</string>
     <string name="set_run_onboarding">Run</string>
     <string name="oss_notice_title">Free and open source</string>
-    <string name="oss_notice_body">This app (nx2androidX) is free software under GPL-3.0-or-later, and its source is public on GitHub.\n\nAnyone may redistribute it under those terms, with its source; downloading it from the repository costs nothing.\n\nIf you paid for this app, please ask the seller for a refund.</string>
+    <string name="oss_notice_body">This app (nx2a-ijw) is free software under GPL-3.0-or-later, and its source is public on GitHub.\n\nAnyone may redistribute it under those terms, with its source; downloading it from the repository costs nothing.\n\nIf you paid for this app, please ask the seller for a refund.</string>
     <string name="oss_notice_ok">Got it</string>
     <string name="oss_notice_repo">View the repo</string>
     <string name="driver_section">Driver</string>
@@ -398,7 +398,7 @@
     <string name="fw_import">Import zip</string>
     <string name="fw_reimport">Import again</string>
     <string name="fw_pick">Choose the firmware package (zip)</string>
-    <string name="fw_hint">Optional: only a game that reads the console\'s system data needs it (Mario Kart 8 Deluxe\'s Mii heads). Import a firmware zip (the kind an emulator uses) and you are done.</string>
+    <string name="fw_hint">Optional: only a game that reads the console\'s system data needs it (Mario Kart 8 Deluxe\'s Mii heads).</string>
     <string name="fw_imported">%1$s imported (%2$d files)</string>
     <string name="fw_import_failed">The firmware could not be imported: %1$s</string>
     <string name="fw_cleared">The firmware was removed</string>
@@ -751,7 +751,7 @@
     <string name="faq_title">FAQ</string>
     <string name="faq_empty">This page\'s content did not load. Restart the app and try again.</string>
     <string name="app_faq">FAQ</string>
-    <string name="faq_github_name">nx2androidX · GitHub</string>
+    <string name="faq_github_name">nx2a-ijw · GitHub</string>
     <string name="faq_github_hint">The source repository. Open an issue when something does not work, and paste the log into it.</string>
     <string name="faq_github_action">Report an issue</string>
     <!-- The built-in AI assistant -->

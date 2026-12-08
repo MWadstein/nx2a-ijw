@@ -48,7 +48,6 @@ internal fun WelcomeStep(facts: ObFacts, onAskStorage: () -> Unit, onAskBattery:
             )
             if (!facts.storageOk) QuietButton(stringResource(R.string.onb_grant_access), onAskStorage)
         }
-        Hint(stringResource(R.string.onb_grant_access_where))
     }
     Section(stringResource(R.string.onb_disk_space)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -58,7 +57,13 @@ internal fun WelcomeStep(facts: ObFacts, onAskStorage: () -> Unit, onAskBattery:
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
-        Hint(if (facts.freeGB < facts.neededGB) stringResource(R.string.onb_space_short) else stringResource(R.string.onb_space_enough))
+        if (facts.freeGB < facts.neededGB) {
+            Text(
+                stringResource(R.string.onb_space_short),
+                color = NxPalette.Danger,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
     }
     // The battery: a hint, not a gate. The dot is amber, not red - the setup goes on either way, but
     // without the exemption the power saving can stop the unpack or a port halfway.
@@ -73,7 +78,6 @@ internal fun WelcomeStep(facts: ObFacts, onAskStorage: () -> Unit, onAskBattery:
             )
             if (!facts.batteryOk) QuietButton(stringResource(R.string.onb_open_battery_settings), onAskBattery)
         }
-        Hint(stringResource(R.string.onb_battery_hint))
     }
 }
 
@@ -139,7 +143,6 @@ internal fun EnvStep(uiState: OnboardingUiState, onUnpack: () -> Unit) {
             Hint(stringResource(R.string.onb_retry_hint))
         }
     }
-    Hint(stringResource(R.string.onb_unpack_once))
 }
 
 /** Preview: unpacking (spinner + progress bar + current step) */
@@ -203,7 +206,6 @@ internal fun KeysStep(
                 QuietButton(stringResource(R.string.onb_choose_file), onClick = onChooseKeysFile)
             }
         }
-        Hint(stringResource(R.string.onb_keys_common_places))
         // Firmware (optional): one system-wide copy. Only games that read console system data need it; use it if imported, and onboarding can be completed without it
         // No clear button on this row: it has no available action in onboarding; the imported copy is cleared from the settings page
         FirmwareRow(
@@ -262,6 +264,5 @@ internal fun DoneStep() {
                 stringResource(R.string.onb_done_next),
             style = MaterialTheme.typography.bodyMedium,
         )
-        Hint(stringResource(R.string.onb_skipped_steps))
     }
 }

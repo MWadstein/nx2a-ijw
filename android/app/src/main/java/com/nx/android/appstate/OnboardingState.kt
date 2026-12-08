@@ -37,7 +37,11 @@ class OnboardingState @Inject constructor(
     private val envCheck: EnvCheckState,
     private val envBuild: EnvBuildState,
 ) {
-    @Volatile var storageOk: Boolean = false
+    /**
+     * All-files storage access (the system's own setting). It is a Compose state, so the check row
+     * redraws itself the moment the activity reads it again after the player comes back from settings.
+     */
+    var storageOk by mutableStateOf(false)
 
     /**
      * The app is exempt from the power saving (the system's own setting). It is a Compose state, so the

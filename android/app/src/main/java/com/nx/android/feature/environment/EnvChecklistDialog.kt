@@ -236,7 +236,12 @@ fun GameProfilesDialog(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     ProfilesOptionsDialog(
         update = state.packageUpdate,
-        onOnline = { viewModel.updateProfiles { ok -> onUpdated(ok) } },
+        onOnline = {
+            viewModel.updateProfiles { ok ->
+                onUpdated(ok)
+                if (ok) onDismiss()
+            }
+        },
         onLocal = onLocalImport,
         onDismiss = onDismiss,
     )

@@ -1,5 +1,6 @@
 package com.nx.android.app
 
+import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
@@ -110,7 +111,6 @@ import com.nx.android.domain.drivers.DriverRepository
 import com.nx.android.domain.environment.EnvironmentSetup
 import com.nx.android.agent.ui.AgentScreen
 import com.nx.android.feature.builds.BuildsRoute
-import com.nx.android.feature.builds.SupportedGamesOverlay
 import com.nx.android.feature.builds.BuildsViewModel
 import com.nx.android.feature.drivers.DriverRoute
 import com.nx.android.feature.environment.EnvBuildDialog
@@ -121,7 +121,6 @@ import com.nx.android.feature.environment.EnvironmentCheckViewModel
 import com.nx.android.feature.environment.GameProfilesDialog
 import com.nx.android.feature.filepicker.FilePickerScreen
 import com.nx.android.feature.filepicker.PickerMode
-import com.nx.android.domain.UpdatePhase
 import com.nx.android.feature.filepicker.PickerRequest
 import com.nx.android.agent.ui.AgentDrawerHost
 import com.nx.android.agent.ui.AgentConversationState
@@ -135,7 +134,6 @@ import com.nx.android.feature.onboarding.OnboardingScreen
 import com.nx.android.feature.onboarding.OnboardingViewModel
 import com.nx.android.agent.runtime.AgentGate
 import com.nx.android.agent.runtime.AgentSetup
-import com.nx.android.agent.ui.AgentIntroDialog
 import com.nx.android.agent.ui.AgentSettingsSection
 import com.nx.android.feature.settings.SettingsScreen
 import com.nx.android.feature.settings.SettingsSection
@@ -575,9 +573,6 @@ fun MainScreen(
     // Archive handling dialog: online update or local import. "Go import" on the build page wakes it.
     // It covers the whole screen, so it is drawn at this layer (a scrim drawn inside a page only covers the strip below the top bar)
     var profilesOpen by remember { mutableStateOf(false) }
-    // The list of the games the porter knows: a full cover too (the top bar is under it), and the
-    // builds page only reports the intent — a cover drawn in the page covers the strip under the top bar
-    var gameListOpen by remember { mutableStateOf(false) }
     // Gamepad centre: entered from the gamepad button in the top bar, covers the whole screen (like the settings page). Whether it is open lives in the activity
     // (the dispatch layer needs to know too: whether pad keys go to the centre or to the page)
     val padDevices by GamepadScan.devices.collectAsStateWithLifecycle()
@@ -586,7 +581,7 @@ fun MainScreen(
     // Who gamepad navigation belongs to: whoever is on top takes the pad.
     // While the gamepad centre is open, pad keys go to the centre (the activity layer does not dispatch them), and the same while something else is still covering.
     val navHost = when {
-        outerOverlayOpen || padCenterOpen || profilesOpen || gameListOpen -> NavHost.NONE
+        outerOverlayOpen || padCenterOpen || profilesOpen -> NavHost.NONE
         agentFullOpen -> NavHost.AGENT
         // the FAQ can open over the settings page, and it is the one on top then
         faqOpen -> NavHost.FAQ
@@ -655,20 +650,6 @@ fun MainScreen(
             )
             // Dialog when a new version exists: appears only if a new version was found on cold start
             UpdatePopup(updateViewModel)
-            // Assistant onboarding dialog: queued after the update dialog (the two never stack), asked once per version while the assistant is not configured
-            val updateState by updateViewModel.uiState.collectAsStateWithLifecycle()
-            val updateShowing = updateState.phase == UpdatePhase.AVAILABLE && !updateState.later
-            if (!updateShowing && agentSetup.shouldIntroduce && prefs.bool(PrefsStore.OB_COMPLETED)) {
-                AgentIntroDialog(
-                    onInstall = {
-                        agentSetup.markIntroduced()
-                        onInstallAgent()
-                        settingsSection = SettingsSection.AGENT
-                        settingsOpen = true
-                    },
-                    onDismiss = { agentSetup.markIntroduced() },
-                )
-            }
             Box(Modifier.weight(1f)) {
                 when (Tab.entries[tab]) {
                     Tab.LIBRARY -> LibraryRoute(
@@ -688,8 +669,6 @@ fun MainScreen(
                         onLog,
                         // The archive dialog covers the whole screen, so it is drawn at this layer: pages only report intent
                         onOpenProfiles = { profilesOpen = true },
-                        // The list of the games covers the whole screen too: it is drawn here, not in the page
-                        onOpenGameList = { gameListOpen = true },
                     )
                 }
             }
@@ -846,12 +825,6 @@ fun MainScreen(
                 onRunGame = { titleId -> actions.onRunByTitleId(titleId) },
             )
         }
-        // The list of the games the porter knows: a full cover, drawn above the page and the top bar
-        // (the builds page reports the intent, a cover drawn in the page reaches only the strip under
-        // the top bar). Closed with the system back key, the pad's back key, or the close button.
-        if (gameListOpen) {
-            SupportedGamesOverlay(onClose = { gameListOpen = false })
-        }
         // Import explainer: the plus in the top bar opens this first, and its button then picks the folder
         if (importPackHelp) {
             AlertDialog(
@@ -953,7 +926,10 @@ private fun TopBar(
     padCount: Int, onOpenPadCenter: () -> Unit,
     chip: EnvCheck.Chip, onChip: () -> Unit
 ) {
-    var hour24 by remember { mutableStateOf(prefs.bool(PrefsStore.TIME_24_HOUR, true)) }
+    val ctx = LocalContext.current
+    var hour24 by remember {
+        mutableStateOf(prefs.bool(PrefsStore.TIME_24_HOUR, DateFormat.is24HourFormat(ctx)))
+    }
     val now by produceState(initialValue = System.currentTimeMillis()) {
         while (true) {
             value = System.currentTimeMillis()

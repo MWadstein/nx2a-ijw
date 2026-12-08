@@ -155,5 +155,41 @@ int main(void) {
             subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function", str(c), "-o", str(exe)], check=True)
             subprocess.run([str(exe)], check=True)
 
+    def test_sage_shader_blocks_finds_niagara_and_multi_block_materials(self):
+        import struct, sys
+        sys.path.insert(0, str(ROOT / "nxnative/dm/gfx/tools"))
+        import uepak
+
+        def make_block(payloads):
+            out = bytearray(struct.pack("<I", len(payloads)))
+            for i in range(len(payloads)):
+                out += bytes([i & 0xff]) * 20
+            out += struct.pack("<I", len(payloads))
+            for cb, uncomp, freq in payloads:
+                out += struct.pack("<I", len(cb)) + cb + struct.pack("<IB", uncomp, freq)
+            return bytes(out)
+
+        # Oodle-compressed (0x8c) and uncompressed payloads
+        b_global = make_block([(b"\x8c" + b"A" * 31, 64, 0), (b"\xcc" + b"B" * 23, 48, 3)])
+        b_niagara = make_block([(b"\x8c" + b"C" * 39, 80, 5)])
+        b_mat1 = make_block([(b"\x8c" + b"D" * 27, 64, 0)])
+        b_mat2 = make_block([(b"\x8c" + b"E" * 27, 64, 3)])
+
+        # 1. GlobalShaderCache layout
+        d_global = b"HDR" + uepak.SAGE_MARKER + b"\x11" * 20 + b_global + b"TAIL"
+        got_g = list(uepak.sage_shader_blocks(d_global))
+        self.assertEqual([len(e) for _, e in got_g], [2])
+
+        # 2. Niagara chunk (SP_GLSL_SAGE in NameMap, NO SAGE_MARKER)
+        d_niag = b"er_Func_SP_GLSL_SAGESpawnBurst" + b"\x55" * 100 + b_niagara + b"\x99" * 32
+        got_n = list(uepak.sage_shader_blocks(d_niag))
+        self.assertEqual([len(e) for _, e in got_n], [1])
+
+        # 3. Multi-quality-level Material chunk with non-matching +0x43 field and 2 blocks >256KB apart
+        bad_hdr = uepak.SAGE_MARKER + b"\x00" * 0x43 + struct.pack("<I", 0x1ffff) + b"\x22" * 64
+        d_mat = bad_hdr + b_mat1 + b"\x33" * 0x50000 + b_mat2 + b"END"
+        got_m = list(uepak.sage_shader_blocks(d_mat))
+        self.assertEqual([len(e) for _, e in got_m], [1, 1])
+
 if __name__ == "__main__":
     unittest.main()

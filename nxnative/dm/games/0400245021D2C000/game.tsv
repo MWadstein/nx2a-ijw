@@ -1,0 +1,31 @@
+# Yoshi and the Mysterious Book (0400245021D2C000), Switch 2 (NVN2, UE4/SP_GLSL_SAGE), v131072
+
+# ---- Identity ----
+title_id	0400245021D2C000
+program_id	0400245021D2C000
+
+# ---- App ----
+name	Yoshi and the Mysterious Book
+ipa	YoshiAndTheMysteriousBook.ipa
+app_category	public.app-category.games
+
+# ---- Versions ----
+build	v131072	1.0.2	main=893c30e75521afb8b23326eb6aa0e2dc	subsdk2=2f1ad4154aecbb0c128030906af67685	sdk=820cd7d096aac448693f504400cc2375
+package	v131072
+shader_versions	v131072
+
+# ---- Files ----
+modules	main subsdk2 sdk
+romfs_marker	PJ045/Content/Paks/PJ045-Sage.ucas
+zip_store	.mp4:.pak:.png:.txt:.ucas:.utoc:.webm:.metallib
+
+# ---- Memory ----
+mem_reserve	0x1030000000
+mem_alias	0x1008000000
+mem_stack	0x10000000
+app_pool	0xCD500000
+sys_resource	0x1400000
+
+# ---- Shader split ----
+shader_groups	ShaderArchive-Global-=global ShaderArchive-=game
+shader_note	Yoshi and the Mysterious Book shaders

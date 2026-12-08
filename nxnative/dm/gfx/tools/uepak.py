@@ -636,36 +636,20 @@ def _parse_sage_resource_code(d, base):
     return entries, pos
 
 def sage_shader_blocks(d):
-    """Find all inline SP_GLSL_SAGE FShaderMapResourceCode blocks in GlobalShaderCache-SP_GLSL_SAGE.bin or IoStore ExportBundleData chunks.
+    """Find all inline SP_GLSL_SAGE FShaderMapResourceCode blocks in GlobalShaderCache-SP_GLSL_SAGE.bin or IoStore ExportBundleData chunks
+    (including Niagara shader maps without SAGE_MARKER and multi-quality-level material chunks).
     Yields (base_offset, [(comp_bytes, uncomp_size, freq), ...])."""
     import re
-    seen = set()
-    n = len(d)
     zero2 = re.compile(b'(?=\x00\x00)')
-    for m in re.finditer(re.escape(SAGE_MARKER), d):
-        h = m.start()
-        # GlobalShaderCache layout: FString("SP_GLSL_SAGE") + 20-byte ResourceHash + FShaderMapResourceCode
-        base = h + len(SAGE_MARKER) + 20
-        if base not in seen:
-            parsed = _parse_sage_resource_code(d, base)
-            if parsed is not None:
-                seen.add(base)
-                yield base, parsed[0]
-                continue
-        # IoStore ExportBundleData inline material layout: FMaterialShaderMapContent frozen image size at +0x43 after marker, followed by FMemoryImage tables then FShaderMapResourceCode
-        if h + len(SAGE_MARKER) + 0x47 <= n:
-            frozen_sz = struct.unpack_from('<I', d, h + len(SAGE_MARKER) + 0x43)[0]
-            after = h + len(SAGE_MARKER) + 0x47 + frozen_sz
-            if after < n - 24:
-                limit = min(n - 20, after + 0x40000)
-                for zm in zero2.finditer(d, after + 2, limit):
-                    cand = zm.start() - 2
-                    if cand in seen or cand < after: continue
-                    parsed = _parse_sage_resource_code(d, cand)
-                    if parsed is not None:
-                        seen.add(cand)
-                        yield cand, parsed[0]
-                        break
+    end = 0
+    for zm in zero2.finditer(d, 2):
+        cand = zm.start() - 2
+        if cand < end: continue
+        parsed = _parse_sage_resource_code(d, cand)
+        if parsed is not None:
+            entries, end_pos = parsed
+            yield cand, entries
+            end = end_pos
 
 def job(romfs, main_nso, work, decode=None):
     """The shader code archives of every pak under the RomFS into <work>/archives, and one Oodle job (<work>/oodle.job) of every compressed shader in them; <work>/job.json lists them.

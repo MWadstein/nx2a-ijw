@@ -23,7 +23,7 @@
 # --verify checks every file in the container against its size and SHA-256 and writes nothing: the check a build makes as it extracts, done in one read pass,
 # so a damaged container is reported before a build rather than partway through.
 # Usage: pack_nup.py <game.nup> [--version N] [--program N] [--work-dir DIR] [--verify]   (exit 1 on error)
-import argparse, hashlib, io, mmap, os, re, shutil, struct, sys
+import argparse, hashlib, io, mmap, os, re, shutil, struct, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'dm/tools'))
 import nacp as _nacp, npdm as _npdm, romfs_image
@@ -134,9 +134,11 @@ class Nup:
     def __init__(self, path):
         self.path = Path(path)
         self.application, self.aoc_base, self.siblings, self.multi_program = None, None, {}, False   # scan's: the application, its add-on content base ID, the other programs, whether same-family multi-program
-        with open(self.path, 'rb') as f:   # the map keeps its own descriptor
-            try: self.mm = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
-            except ValueError: raise Error(f'{self.path}: empty file') from None
+        self._f = open(self.path, 'rb')
+        try: self.mm = mmap.mmap(self._f.fileno(), 0, access=mmap.ACCESS_READ)
+        except ValueError:
+            self._f.close(); self._f = None
+            raise Error(f'{self.path}: empty file') from None
         try: self._read()
         except BaseException:
             self.close(); raise
@@ -208,7 +210,10 @@ class Nup:
                 if not state[c]: state[c] = 1; stack.append((c, 0))
 
     def close(self):
-        self.mm.close()
+        if getattr(self, 'mm', None) is not None:
+            self.mm.close(); self.mm = None
+        if getattr(self, '_f', None) is not None:
+            self._f.close(); self._f = None
 
     def __enter__(self): return self
     def __exit__(self, *a): self.close()
@@ -229,41 +234,122 @@ class Nup:
 
     READ_CHUNK = 4 << 20
     DECODE_CHUNK = 1 << 20
+    CACHE_DROP_STEP = 64 << 20
+    _MEMFREE_FLOOR_KB = 256 << 10   # 256 MiB: yield briefly so kswapd reclaims Inactive(file) instead of spiking PSI/lmkd on Android FUSE
+
+    @classmethod
+    def _pace_kswapd(cls):
+        if sys.platform != 'linux': return
+        for _ in range(10):
+            free_kb = None
+            try:
+                with open('/proc/meminfo', 'r', encoding='ascii') as mf:
+                    for line in mf:
+                        if line.startswith('MemFree:'):
+                            free_kb = int(line.split()[1])
+                            break
+            except OSError:
+                return
+            if free_kb is None or free_kb >= cls._MEMFREE_FLOOR_KB:
+                return
+            time.sleep(0.05)
+
+    def _drop_in_cache(self, start, end):
+        """Drop already-read pages from kernel page cache where supported."""
+        ps = mmap.PAGESIZE
+        a = ((start + ps - 1) // ps) * ps
+        b = (end // ps) * ps
+        if b <= a: return
+        length = b - a
+        if self._f is not None and hasattr(os, 'posix_fadvise') and hasattr(os, 'POSIX_FADV_DONTNEED'):
+            try: os.posix_fadvise(self._f.fileno(), a, length, os.POSIX_FADV_DONTNEED)
+            except OSError: pass
+
+    @staticmethod
+    def _drop_out_cache(out, out_fd, start, end):
+        if out_fd is None or end <= start: return
+        try:
+            out.flush()
+            if hasattr(os, 'fdatasync'): os.fdatasync(out_fd)
+            elif hasattr(os, 'fsync'): os.fsync(out_fd)
+            if hasattr(os, 'posix_fadvise') and hasattr(os, 'POSIX_FADV_DONTNEED'):
+                os.posix_fadvise(out_fd, start, end - start, os.POSIX_FADV_DONTNEED)
+        except OSError: pass
+
+    def _read_extent(self, offset, length):
+        """Read a chunk without faulting self.mm PTEs (avoids Active(file) bloat on multi-GB Android FUSE files)."""
+        if self._f is not None and hasattr(os, 'pread'):
+            out = bytearray()
+            pos = offset
+            rem = length
+            fd = self._f.fileno()
+            while rem > 0:
+                chunk = os.pread(fd, rem, pos)
+                if not chunk: break
+                if not out and len(chunk) == length:
+                    return chunk
+                out.extend(chunk)
+                pos += len(chunk)
+                rem -= len(chunk)
+            return bytes(out)
+        return bytes(self.mm[offset:offset + length])
 
     def copy(self, i, out):
         """File i's content to out (anything with write), streamed and checked against its size and SHA-256; returns its size"""
         name, size, sha, eoff, esz, codec = self.files[i]
         h, n = hashlib.sha256(), 0
+        out_fd = None
+        if size >= self.CACHE_DROP_STEP and hasattr(out, 'fileno'):
+            try: out_fd = out.fileno()
+            except (OSError, io.UnsupportedOperation): out_fd = None
+        in_dropped, out_dropped = eoff, 0
         def bad():
             raise Error(f'{self.path}: {name.decode(errors="replace")} does not match its size or SHA-256 (damaged file)')
         def put(b):
-            nonlocal n
+            nonlocal n, out_dropped
             if not b: return
             if n + len(b) > size: bad()
             h.update(b); out.write(b); n += len(b)
-        with memoryview(self.mm) as view:
-            if codec == 0:
-                for p in range(eoff, eoff + esz, 8 << 20):
-                    with view[p:min(p + (8 << 20), eoff + esz)] as chunk:
-                        put(chunk)
-            elif size:
-                if zstd is None: raise Error('reading a NUP needs the zstd module: compression.zstd (Python 3.14+) or pip install backports.zstd')
-                d = zstd.ZstdDecompressor()
-                end = eoff + esz
-                try:
-                    for p in range(eoff, end, self.READ_CHUNK):
-                        if d.eof: bad()
-                        step_end = min(p + self.READ_CHUNK, end)
-                        with view[p:step_end] as chunk:
-                            put(d.decompress(chunk, max_length=self.DECODE_CHUNK))
-                        while not d.eof and not d.needs_input:
-                            put(d.decompress(b'', max_length=self.DECODE_CHUNK))
-                        if d.eof and (d.unused_data or step_end < end): bad()
-                except (zstd.ZstdError, EOFError) as e: raise Error(f'{self.path}: {name.decode(errors="replace")}: {e}') from e
-                if not d.eof: bad()
+            if out_fd is not None and n - out_dropped >= self.CACHE_DROP_STEP:
+                self._drop_out_cache(out, out_fd, out_dropped, n)
+                out_dropped = n
+        if codec == 0:
+            end = eoff + esz
+            for p in range(eoff, end, 8 << 20):
+                step_end = min(p + (8 << 20), end)
+                chunk = self._read_extent(p, step_end - p)
+                if len(chunk) != step_end - p: bad()
+                put(chunk)
+                if step_end - in_dropped >= self.CACHE_DROP_STEP:
+                    self._drop_in_cache(in_dropped, step_end)
+                    self._pace_kswapd()
+                    in_dropped = step_end
+        elif size:
+            if zstd is None: raise Error('reading a NUP needs the zstd module: compression.zstd (Python 3.14+) or pip install backports.zstd')
+            d = zstd.ZstdDecompressor()
+            end = eoff + esz
+            try:
+                for p in range(eoff, end, self.READ_CHUNK):
+                    if d.eof: bad()
+                    step_end = min(p + self.READ_CHUNK, end)
+                    chunk = self._read_extent(p, step_end - p)
+                    if len(chunk) != step_end - p: bad()
+                    put(d.decompress(chunk, max_length=self.DECODE_CHUNK))
+                    while not d.eof and not d.needs_input:
+                        put(d.decompress(b'', max_length=self.DECODE_CHUNK))
+                    if d.eof and (d.unused_data or step_end < end): bad()
+                    if step_end - in_dropped >= self.CACHE_DROP_STEP:
+                        self._drop_in_cache(in_dropped, step_end)
+                        self._pace_kswapd()
+                        in_dropped = step_end
+            except (zstd.ZstdError, EOFError) as e: raise Error(f'{self.path}: {name.decode(errors="replace")}: {e}') from e
+            if not d.eof: bad()
+        if esz >= self.CACHE_DROP_STEP and eoff + esz > in_dropped:
+            self._drop_in_cache(in_dropped, eoff + esz)
+        if out_fd is not None and n > out_dropped:
+            self._drop_out_cache(out, out_fd, out_dropped, n)
         if n != size or h.digest() != sha: bad()
         return n
-
     def read(self, i):
         b = io.BytesIO(); self.copy(i, b); return b.getvalue()
 

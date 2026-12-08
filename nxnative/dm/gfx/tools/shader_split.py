@@ -178,6 +178,7 @@ def spill(ctl, code, key):
 def payload_get(p):
     """A payload's bytes"""
     if not isinstance(p, Payload): return p
+    if _SPILL and _SPILL.pid == os.getpid() and _SPILL.path == p.path: _SPILL.flush()
     f = _PAYFILES.get(p.path)
     if f is None: f = _PAYFILES[p.path] = open(p.path, 'rb')
     f.seek(p.off); return f.read(p.n)
@@ -1666,7 +1667,13 @@ def ue_legacy_jobs(files, parts=64, *, archive_paks=()):
             for name in pk.deleted:
                 key = folder, posixpath.normpath(pk.mount + name)
                 if (current := view.get(key)) and current[0] < priority: del view[key]
-            entries = pk.legacy_shader_entries() if pk.version in uepak.LEGACY else ((name, pk.entry(name)) for name in pk.files)
+            if pk.version in uepak.LEGACY:
+                entries = pk.legacy_shader_entries()
+            elif 'Oodle' in pk.methods:
+                # An Oodle v11 inline pak (e.g. Switch 2 UE4 alongside IoStore .ucas) holds thousands of non-shader assets (.res/.png/.svg); only shader caches and cooked .uexp hold shaders
+                entries = ((name, pk.entry(name)) for name in pk.files if name.rsplit('/', 1)[-1].lower().endswith('.uexp') or (name.rsplit('/', 1)[-1].lower().startswith('globalshadercache-') and name.lower().endswith('.bin')))
+            else:
+                entries = ((name, pk.entry(name)) for name in pk.files)
             for name, e in entries: view[(folder, posixpath.normpath(pk.mount + name))] = (priority, p, r, name, e['raw'])
     jobs, cur, size, step = [], collections.defaultdict(list), 0, sum(v[4] for v in view.values()) / parts
     for _, p, r, name, raw in sorted(view.values(), key=lambda x: (x[2], x[3])):
@@ -1695,7 +1702,49 @@ def ue_legacy_shaders(path, rel, names, out):
             # A version 8 pak holds a version 1 shader library (UE 4.22): the library says so, and a file that does not is a red line, not a traceback out of a forked child
             try: out.extend(ue_shaders(d, f'/{rel}#{label}', version=1))
             except ValueError as e: red(f'{label}: {e}: an Unreal version 8 pak holds a version 1 shader library, and this file does not read as one')
-        else: ue_inline_shaders(d, f'/{rel}#{label}', out)
+        else: ue_inline_shaders(d, f'/{rel}#{label}', out, decode=oodle)
+
+UE_IO_INLINE = 'UE IoStore inline'
+_TOCS = {}
+def ue_io_inline_jobs(files, parts=64, *, archive_paks=()):
+    """IoStore containers (.utoc/.ucas) with inline SP_GLSL_SAGE material shaders in ExportBundleData (type 1) chunks, in a cook without shader code archives."""
+    if archive_paks: return [], set()
+    jobs, taken = [], set()
+    for p, r in files:
+        if not p.endswith('.utoc'): continue
+        try:
+            t = uepak.Toc(p, b'\0' * 32)
+        except (OSError, ValueError, struct.error, IndexError):
+            continue
+        if t.version < 4 or t.of_type(uepak.IO_SHADER_LIBRARY): continue
+        t1 = [(i, t.ranges[i][1]) for i, c in enumerate(t.ids) if c[11] == 1 and t.ranges[i][1] > 0]
+        if not t1: continue
+        taken.add(p)
+        ucas = p[:-5] + '.ucas'
+        if os.path.exists(ucas): taken.add(ucas)
+        step = sum(sz for _, sz in t1) / parts or 1
+        cur, size = [], 0
+        for i, sz in t1:
+            cur.append(i); size += sz
+            if size >= step:
+                jobs.append((p, r, (UE_IO_INLINE, tuple(cur))))
+                cur, size = [], 0
+        if cur: jobs.append((p, r, (UE_IO_INLINE, tuple(cur))))
+    return jobs, taken
+
+def ue_io_inline_shaders(path, rel, chunk_indices, out):
+    """Scan a range of IoStore type-1 ExportBundleData chunks for inline SP_GLSL_SAGE material shader maps, prefiltering on block 0 (64 KB) to skip non-shader assets."""
+    toc = _TOCS.get(path) or _TOCS.setdefault(path, uepak.Toc(path))
+    for idx_i, ci in enumerate(chunk_indices):
+        ln = toc.ranges[ci][1]
+        head = toc.read_head(ci, 65536, decode=oodle)
+        if b'SP_GLSL_SAGE' not in head:
+            if (idx_i & 127) == 127: toc.drop_cache()
+            continue
+        data = head if ln <= 65536 else toc.read(ci, decode=oodle)
+        ue_inline_shaders(data, f'/{rel}#{ci}', out, decode=oodle)
+        if (idx_i & 31) == 31: toc.drop_cache()
+    toc.drop_cache()
 
 _UEL_DEC = {}
 def ue_legacy_decoded(path, rel):
@@ -1734,13 +1783,28 @@ def _ue_lz4_starts(d, at):
             break
         length += 255
 
-def ue_inline_shaders(d, label, out):
+def ue_inline_shaders(d, label, out, decode=None):
     """Shaders kept inline in cooked Unreal packages (UE 4.18, DRAGON QUEST XI S: each material's shader map in its .uexp, 38 to 87 shaders in the ones looked at, and the engine's global shaders in
     Engine/GlobalShaderCache-GLSL_SWITCH.bin, 945): each shader's code is a byte array (i32 length, then the bytes) holding one zlib stream, which inflates to an LSLG record as in the shader code
     archives (uepak.lslg). Found by the zlib header and the length in front of it: a stream that inflates whole from exactly that many bytes and starts with LSLG (every such stream in the files
-    looked at). A record stored without compression (LSLG right after its length) is taken too. The engine combines vertex and pixel shaders per draw (separable_pairs)"""
+    looked at). A record stored without compression (LSLG right after its length) is taken too. Switch 2 Unreal (SP_GLSL_SAGE) keeps Oodle-compressed NVN2/Ampere records in FShaderMapResourceCode
+    blocks. The engine combines vertex and pixel shaders per draw (separable_pairs)"""
     import lz4.block
     import zlib
+
+    if b'SP_GLSL_SAGE' in d:
+        for base, entries in uepak.sage_shader_blocks(d):
+            for idx, (cb, uncomp, freq) in enumerate(entries):
+                dec = cb if len(cb) == uncomp else (decode(cb, uncomp) if decode else oodle(cb, uncomp))
+                rec = uepak.sage_record(dec)
+                if not rec: red(f'{label}: SP_GLSL_SAGE shader {idx} @{base:#x} does not match NVN2 layout')
+                ctl, code = rec
+                st = nvn2_stage(ctl, code) or uepak.FREQ.get(freq)
+                if not st: red(f'{label}: SP_GLSL_SAGE shader {idx} @{base:#x} has unknown stage (freq={freq})')
+                why = check(label, st, ctl, code)
+                if why: red(f'{label}: SP_GLSL_SAGE shader {idx} @{base:#x} ({st}): {why}')
+                out.append((f'{label}#UE{base:x}.{idx}', st, ctl, code))
+        return
 
     def take(s, at, frequency=None):
         rec = uepak.lslg(s)
@@ -2057,9 +2121,11 @@ def group(label):
         if k in label: return g
     return 'other'
 
-def ps_inputs(code):
+def ps_inputs(code, ctl=None):
     """Generic attributes a pixel shader reads: SPH words 6–13 are the input map, 8 bits for each of the 32 attributes (Ryujinx ShaderHeader.ImapTypes), non-zero = read; the translated MSL inputs are exactly user(locn<attribute>)"""
-    return {i for i in range(32) if struct.unpack_from('<I', code, 0x30 + 4 * (6 + (i >> 2)))[0] >> ((i & 3) * 8) & 0xff}
+    sph = 0 if (ctl is not None and nvn2_ctl(ctl)) else 0x30
+    if len(code) < sph + 0x38: return set()
+    return {i for i in range(32) if struct.unpack_from('<I', code, sph + 4 * (6 + (i >> 2)))[0] >> ((i & 3) * 8) & 0xff}
 
 SINGLE_STAGE = ('#GLSLC@', '#UE', '#MTSPK@', '#MGFX@', '#NLG', '#PGSO', '#RAW@', '#OCT@', '#SHDR#')   # sources whose every shader is a program of one stage: GLSLC outputs, Unreal's shader records, MT Framework's shader package (BNSH variations, Unity programs, MSHD and SDF pair theirs);
 # MonoGame's effects, whose passes may name no vertex shader and keep the one bound (Celeste: 10 of its 13 effects draw through SpriteBatch's vertex shader, which is in main); Next Level Games'
@@ -2072,7 +2138,7 @@ def separable_pairs(keys):
     All pairs would be 376 × 375 rows; the cover needs a few rows × 376. No single-stage vertex shader, no cover"""
     single = [v for v in keys if keys[v][1] == 'vs' and any(s in keys[v][0] for s in SINGLE_STAGE) and '#var' not in keys[v][0]]   # '#var': a GLSLC output of several stages (glslc_program)
     if not single: return set(), []
-    ins = {k: ps_inputs(payload_get(v[3])) for k, v in keys.items() if v[1] == 'ps'}
+    ins = {k: ps_inputs(payload_get(v[3]), payload_get(v[2])) for k, v in keys.items() if v[1] == 'ps'}
     left, cover = set().union(*ins.values()) if ins else set(), []
     while left:
         k = min(ins, key=lambda k: (-len(ins[k] & left), k)); cover.append(k); left -= ins[k]
@@ -2366,6 +2432,10 @@ def scan_file(args):
             found = mgfx_shaders(data, '/' + rel)
             return rel, uniq_keys(found), var_pairs(found), {}
     if ext in ('.data', '.patch', '.debug', '.nxpc') and os.path.exists(stem + '.dict'): return rel, {}, set(), {}   # read through its Next Level Games index (nlg_shaders)
+    if len(args) > 2 and args[2][0] == UE_IO_INLINE:   # IoStore ExportBundleData chunks with inline SP_GLSL_SAGE shaders (ue_io_inline_jobs)
+        found = []
+        ue_io_inline_shaders(path, rel, args[2][1], found)
+        return rel, uniq_keys(found), var_pairs(found), {}
     with open(path, 'rb') as f: head = f.read(16)
     if ue_modern_pack(path):   # an Unreal modern pak or an IoStore container: its shaders are in the shader code archives (ue_shaders), not in the file — reading it whole finds nothing and fills the device's memory
         print(f'skipped {rel}: {os.path.getsize(path):,} bytes, an Unreal modern pak or an IoStore container (the shaders are in the shader code archives)', flush=True)
@@ -2571,14 +2641,15 @@ def main():
     pak_jobs, paks = kpka_jobs(files)   # Monster Hunter Rise's PAKs: the newest copy of each path, in ranges of entries
     tr_jobs, trp = trpfs_jobs(files)   # Pokémon Legends: Z-A's Trinity packs (data.trpfs and its index data.trpfd), decoded by the game's own Oodle in the Mac host
     ue_jobs, uep = ue_legacy_jobs(files, archive_paks=archive_paks)   # Unreal paks whose cooked packages keep their shaders inline (a legacy pak's LZ5 needs the game's own decoder in the Mac host, DRAGON QUEST XI S)
+    io_jobs, io_tocs = ue_io_inline_jobs(files, archive_paks=archive_paks)   # IoStore containers with inline SP_GLSL_SAGE material shaders (Switch 2 UE4)
     bd_jobs, bdts = bdt_jobs(files)   # Dark Souls Remastered's dvdbnd archives: the entries of each .bdt by its .bhd5 index, in ranges
     arc_jobs, arcs = smash_arc_jobs(files)   # Super Smash Bros. Ultimate's data.arc: its current files, in ranges
     pz_jobs, pkzs = pkz_jobs(files)   # Bayonetta 3's PKZ archives, Oodle Kraken decoded by the game's own decoder in the Mac host
     ar_jobs, ards = arh_jobs(files)   # Monolith's archives (ARH1: Xenoblade 3; ARH2: Xenoblade X)
     cp_jobs, cpks = cpk_jobs(files)   # CRI CPK entries, decoded and scanned recursively (PlatinumGames DATs)
     ls_jobs, lspks = lspk_jobs([(p, r) for p, r in files if p not in paks])   # Divinity: Original Sin 2's Larian packages (and their footerless _N parts)
-    big += cp_jobs + pak_jobs + tr_jobs + ue_jobs + bd_jobs + arc_jobs + pz_jobs + ar_jobs + ls_jobs + ea_jobs
-    files = [(p, r) for p, r in files if not linkdata_jobs(p, r) and p not in paks and p not in trp and p not in uep and p not in bdts and p not in arcs and p not in pkzs and p not in ards and p not in cpks and p not in lspks and p not in ea_archives]
+    big += cp_jobs + pak_jobs + tr_jobs + ue_jobs + io_jobs + bd_jobs + arc_jobs + pz_jobs + ar_jobs + ls_jobs + ea_jobs
+    files = [(p, r) for p, r in files if not linkdata_jobs(p, r) and p not in paks and p not in trp and p not in uep and p not in io_tocs and p not in bdts and p not in arcs and p not in pkzs and p not in ards and p not in cpks and p not in lspks and p not in ea_archives]
     results += pool_map(scan_file, big, J, (common, {}, zdicts)) + pool_map(scan_file, files, J, (common, {}, zdicts), chunksize=16)
     trees, defer = {}, []
     for rel, uniq, pr, extra in results:

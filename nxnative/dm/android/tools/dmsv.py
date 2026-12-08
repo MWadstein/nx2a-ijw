@@ -10,7 +10,8 @@
 #   dmsv.py pack <bundle> <out> [--level N] [--jobs N]  the same shaders in the other form (--level 0: version 1, uncompressed), every module read back and compared
 import argparse, concurrent.futures as cf, contextlib, mmap, os, stat, struct, sys, tempfile
 
-MAGIC, HDR, ENT = b'DMSV', struct.Struct('<4sII'), struct.Struct('<QIIIIII')
+MAGIC, HDR, ENT, ENT3 = b'DMSV', struct.Struct('<4sII'), struct.Struct('<QIIIIII'), struct.Struct('<QIIQQII')
+MAX_V2_OFF = 0xFFFFFFFF
 # zstd level 3, zstd's own default (1 does as well on this SPIR-V, within 1%). Each module on its own, the whole SPIR-V of three bundles (Mac M4 Pro; MB/s: one thread's CPU time):
 #   level        1      3      6      9     16     19
 #   Pokopia    3.52x  3.48x  3.67x  3.69x  4.08x  4.83x   (775 MB: 220, 222, 211, 210, 190, 160 MB)
@@ -37,9 +38,13 @@ def spv_bytes(spv):
     return spv
 
 
+def spv_size_of(spv):
+    return os.path.getsize(spv) if isinstance(spv, os.PathLike) else len(spv)
+
+
 def write(path, entries, level=LEVEL, jobs=None, progress=None, verify=None):
     """entries [(key, stage, spv, refl)] → a bundle at path: version 2 with each module's SPIR-V zstd-compressed at level, in jobs threads (zstd lets go of the GIL: 7x faster
-    on 12 threads), or version 1 with level 0 or in a Python without zstd. spv may
+    on 12 threads), or version 1 with level 0 or in a Python without zstd, or version 3 (64-bit offsets) when the payload can exceed 4 GiB. spv may
     be bytes or a PathLike to an immutable module. Only jobs payloads are queued;
     completed batches are written before loading the next ones.
     Verified in a private sibling directory, then atomically replaces path. A write,
@@ -69,7 +74,12 @@ def write(path, entries, level=LEVEL, jobs=None, progress=None, verify=None):
         with cf.ThreadPoolExecutor(workers) as ex:
             for start in range(0, len(entries), workers):
                 yield from ex.map(pack, (e[2] for e in entries[start:start + workers]))
-    ver, off, table = 2 if z else 1, HDR.size + ENT.size * len(entries), []
+    max_end = HDR.size + ENT.size * len(entries) + sum(spv_size_of(e[2]) + len(e[3]) for e in entries)
+    if max_end > MAX_V2_OFF:
+        ver, ent_st = 3, ENT3
+    else:
+        ver, ent_st = (2 if z else 1), ENT
+    off, table = HDR.size + ent_st.size * len(entries), []
     raw = stored = 0
     # Same filesystem for atomic rename; a unique directory also isolates concurrent
     # exporters. This preserves nxnative's staged-export contract in the DMSV format.
@@ -77,9 +87,13 @@ def write(path, entries, level=LEVEL, jobs=None, progress=None, verify=None):
     with tempfile.TemporaryDirectory(prefix='.dmsv-', dir=os.path.dirname(path)) as scratch:
         tmp = os.path.join(scratch, 'bundle.dmsv')
         with open(tmp, 'wb') as f, contextlib.closing(packed()) as results:
-            f.write(HDR.pack(MAGIC, ver, len(entries)) + bytes(ENT.size * len(entries)))
+            f.write(HDR.pack(MAGIC, ver, len(entries)) + bytes(ent_st.size * len(entries)))
             for i, ((key, st, _, refl), (s, n)) in enumerate(zip(entries, results), 1):
-                table.append(ENT.pack(key, st, off, len(s), off + len(s), len(refl), n)); off += len(s) + len(refl)
+                if ver == 3:
+                    table.append(ENT3.pack(key, st, len(s), off, off + len(s), len(refl), n))
+                else:
+                    table.append(ENT.pack(key, st, off, len(s), off + len(s), len(refl), n))
+                off += len(s) + len(refl)
                 f.write(s); f.write(refl); raw += n or len(s); stored += len(s)
                 if progress: progress(i, len(entries))
             f.seek(HDR.size); f.write(b''.join(table))
@@ -106,9 +120,13 @@ class Bundle:
         try:
             self.m = mmap.mmap(self.f.fileno(), 0, access=mmap.ACCESS_READ) if os.fstat(self.f.fileno()).st_size else b''
             magic, self.version, n = HDR.unpack_from(self.m) if len(self.m) >= HDR.size else (b'', 0, 0)
-            if magic != MAGIC or self.version not in (1, 2): raise ValueError(f'{path}: not a shader bundle of version 1 or 2 ({magic!r}, version {self.version})')
-            if HDR.size + ENT.size * n > len(self.m): raise ValueError(f'{path}: {n} entries run past the file ({len(self.m)} bytes)')
-            self.entries = [ENT.unpack_from(self.m, HDR.size + ENT.size * i) for i in range(n)]
+            if magic != MAGIC or self.version not in (1, 2, 3): raise ValueError(f'{path}: not a shader bundle of version 1, 2 or 3 ({magic!r}, version {self.version})')
+            ent_st = ENT3 if self.version == 3 else ENT
+            if HDR.size + ent_st.size * n > len(self.m): raise ValueError(f'{path}: {n} entries run past the file ({len(self.m)} bytes)')
+            if self.version == 3:
+                self.entries = [(k, st, so, sl, ro, rl, ss) for k, st, sl, so, ro, rl, ss in (ENT3.unpack_from(self.m, HDR.size + ENT3.size * i) for i in range(n))]
+            else:
+                self.entries = [ENT.unpack_from(self.m, HDR.size + ENT.size * i) for i in range(n)]
             bad = [e for e in self.entries if e[2] + e[3] > len(self.m) or e[4] + e[5] > len(self.m)]
             if bad: raise ValueError(f'{path}: {len(bad)} shaders past the end of the file (a partial copy?), the first {bad[0][0]:016x}')
             self.z = None

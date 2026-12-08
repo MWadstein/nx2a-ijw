@@ -43,7 +43,7 @@ static uint64_t tick(void) { return 0; }
 static VkPipeline compute_build(vkshader_t *s, uint64_t u, uint64_t i, uint64_t fm, uint64_t fh) { return (VkPipeline)2; }
 VkPipelineLayout vk_pipeline_layout(VkDescriptorSetLayout a[5], int n) { return (VkPipelineLayout)2; }
 static int mdi_log_now(void) { return 0; }
-typedef struct { int n; uint64_t k[8][3]; } crumb_t;
+typedef struct { int n; uint64_t k[128][3]; uint32_t d[128][4]; } crumb_t;
 static int crumbs_on(void) { return 0; }
 static crumb_t *crumb_cur(void) { abort(); }
 static void crumb_mark(int n) { abort(); }
@@ -51,6 +51,7 @@ void vk_pass_ts(int a, uint32_t b, uint32_t c, uint32_t d, uint32_t e) {}
 int vk_readback_ranges(void) { return 0; }
 void vk_readback_unknown(void) { abort(); }
 void vk_gpu_wrote(uint64_t a, uint64_t n) {}
+const vkfmt_t *vk_fmt(int nvn_format) { return NULL; }
 static void sub_gpu_wrote(uint64_t a, uint64_t n) {}
 uint64_t vk_fence_done(void) { return 0; }
 static uint64_t mem_handle(uint64_t h) { abort(); }
@@ -58,6 +59,7 @@ static void shader_cpu_ready(const vkshader_t *s,int stage) {
     for(int i=0;i<s->nbind;i++) assert(s->b[i].kind!=RK_SBUF_UBO && s->b[i].kind!=RK_TEX_UBO && s->b[i].samp!=RS_UBO);
 }
 static uint32_t ubo_word(int a, int b, int c) { abort(); }
+static uint32_t ubo_tex_word(int a, const dmsv_bind *b, int k) { (void)a; (void)b; (void)k; abort(); }
 static void cbuf_desc(int a, const vkshader_t *s, const dmsv_bind *b, VkDescriptorBufferInfo *d) { abort(); }
 void vk_shader_c1(vkshader_t *s, VkBuffer *b, VkDeviceSize *o, VkDeviceSize *n) { abort(); }
 VkBuffer vk_support_buffer(void) { abort(); }
@@ -74,6 +76,9 @@ VkImageView vk_dummy_view(int a, int b, int c, int d, int e) { abort(); }
 void vk_end_pass(void) { S.pass_open = 0; }
 int vk_sub_open(void) { return 1; }
 VkCommandBuffer vk_cmd(void) { return (VkCommandBuffer)2; }
+static int g_cb_dispatches, g_x_cbdispatches;
+int vk_cmd_parts_left(void) { return 8; }
+void vk_cmd_split(void) {}
 static void wait_fence(uint64_t fence);
 void img_sub_free_(void *p) { abort(); }
 

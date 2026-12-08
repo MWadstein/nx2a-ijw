@@ -49,6 +49,17 @@ static void shader_cpu_ready(const vkshader_t *s, int stage) {
     }
 }
 static void graphics_cpu_ready(void) { for (int st = 0; st < 3; st++) shader_cpu_ready(S.sh[st], st); shader_cpu_ready(S.sh[6], 6); shader_cpu_ready(S.sh[7], 7); }
+static uint32_t ubo_word(int st, int reg, int off);
+static uint32_t ubo_tex_word(int st, const dmsv_bind *b, int k) {
+    uint32_t w0 = ubo_word(st, b->reg, b->off + 8 * k);
+    // When a bindless shader combines separate texture and sampler handles from UBOs (e.g. sampler | texture),
+    // the translator can emit the sampler word as o0 and the texture word as o1. If o0 has tid==0 and o1 has tid!=0, swap.
+    if (b->samp == RS_UBO && !(w0 & 0xfffffu)) {
+        uint32_t w1 = ubo_word(st, b->samp_arg & 0xff, b->samp_arg >> 8);
+        if (w1 & 0xfffffu) w0 = (w1 & 0xfffffu) | (w0 & ~0xfffffu);
+    }
+    return w0;
+}
 static uint32_t ubo_word(int st, int reg, int off) {
     const p_bind_buf *u = reg >= 0 && reg < 16 ? &S.ubo[st][reg] : NULL; uint32_t v = 0;
     if (u && u->addr && off >= 0 && (uint64_t)off + 4 <= (u->size ? u->size : 4) && vk_pool_of(u->addr + off, 4)) vk_ubd_read(u->addr + off, 4, (uint8_t *)&v);   // with the deferred updates
@@ -115,7 +126,7 @@ static VkSampler samp_for(int st, const dmsv_bind *b, uint64_t texh, int nearest
     case RS_TEX: sid = (int)(texh >> 20); seq = g_tex_sseq; break;
     case RS_SLOT: sid = b->samp_arg >= 0 && b->samp_arg < 128 ? (int)(S.samp[st][b->samp_arg] >> 20) : 0; seq = sid ? S.samp_sseq[st][b->samp_arg] : 0; break;
     case RS_ID: sid = b->samp_arg; break;
-    case RS_UBO: sid = (int)(mem_handle(ubo_word(st, b->samp_arg & 0xff, b->samp_arg >> 8) & ~0xfffffull) >> 20); break;
+    case RS_UBO: { uint32_t sw = ubo_word(st, b->samp_arg & 0xff, b->samp_arg >> 8); sid = (int)(mem_handle(sw & ~0xfffffull) >> 20); if (!sid && (texh >> 20)) sid = (int)(texh >> 20); break; }
     default: break;
     }
     VkSampler vk_samp_by_id_nearest(int sid), vk_samp_at(int sid, uint64_t seq, int nearest); uint64_t mtl_samp_seq(void);
@@ -605,7 +616,7 @@ static VkDescriptorSet stage_set(int st, vkshader_t *s, uint32_t *dofs, VkDescri
             if (nii + (uint32_t)cnt > g_ss_ii_cap) die("[RED] [vk] image descriptor array exceeds capacity");
             for (int k = 0; k < cnt; k++) {
                 uint64_t h = b->kind == RK_TEX ? vk_tex_slot_handle(S.tex[st], S.img[st], (unsigned)b->reg) :
-                             b->kind == RK_TEX_UBO ? mem_handle(ubo_word(st, b->reg, b->off + 8 * k)) : (b->off >= 0 ? c2_handle(st, b->off + 8 * k) : 0);
+                             b->kind == RK_TEX_UBO ? mem_handle(ubo_tex_word(st, b, k)) : (b->off >= 0 ? c2_handle(st, b->off + 8 * k) : 0);
                 g_tex_sseq = b->kind == RK_TEX && b->reg >= 0 && b->reg < 256 ? S.tex_sseq[st][b->reg] : 0;
                 int num = tex_desc_for(st, b, h, &ii[nii + k], 0, NULL);
                 if (num && i < 64) { if (num == 1) g_num_um |= 1ull << i; else g_num_im |= 1ull << i; }
@@ -657,6 +668,21 @@ static VkDescriptorSet stage_set(int st, vkshader_t *s, uint32_t *dofs, VkDescri
             nw++; continue;
         }
         case RK_IMG: case RK_IMG_UBO: {
+            if (b->desc == RD_STORAGE_TBUF) {
+                if (nbv >= g_ss_bv_cap) die("[RED] [vk] texel buffer descriptor exceeds capacity");
+                uint64_t h = b->kind == RK_IMG ? (b->reg >= 0 && b->reg < 32 ? S.img[st][b->reg] : 0) : mem_handle(ubo_word(st, b->reg, b->off));
+                const view_t *v; const tex_t *t = NULL; int tid = (int)(h & 0xfffff);
+                bv[nbv] = tid && vk_tex_by_id(tid, &v, &t) && t && t->d.target == NVN_TEXTURE_TARGET_BUFFER ? vk_tbuf_view(t, 1) : VK_NULL_HANDLE;
+                if ((g_tracing && g_x_tracepass >= 0) || (st == 5 && g_x_tracepass == -2)) VKLOG("  storage texel buffer binding %d (kind %d, cbuf %d +%d): handle %#llx → %s format %#x, %u elements at %#llx%s", b->binding, b->kind, b->reg, b->off,
+                    (unsigned long long)h, t ? "texture" : "no texture", t ? t->d.format : 0, t ? t->d.width : 0, t ? (unsigned long long)(uintptr_t)t->mem : 0ull, bv[nbv] ? "" : " (the dummy: zeros)");
+                if (!bv[nbv]) bv[nbv] = vk_dummy_tbuf(1);
+                else {
+                    if (i < 64) { int num = view_num(t, NULL); if (num == 1) g_num_um |= 1ull << i; else if (num == 2) g_num_im |= 1ull << i; }
+                    if (st == 5 && t && t->mem) { const vkfmt_t *tf = vk_fmt(t->d.format); if (tf && tf->bpb) { void vk_gpu_wrote(uint64_t a, uint64_t n); vk_gpu_wrote((uint64_t)(uintptr_t)t->mem, (uint64_t)t->d.width * tf->bpb); } }
+                }
+                wr->pTexelBufferView = &bv[nbv++]; wr->descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER; nw++;
+                continue;
+            }
             if (nii >= g_ss_ii_cap) die("[RED] [vk] storage image descriptor exceeds capacity");
             uint64_t h = b->kind == RK_IMG ? (b->reg >= 0 && b->reg < 32 ? S.img[st][b->reg] : 0) : mem_handle(ubo_word(st, b->reg, b->off));
             int fmode = 0;
@@ -682,7 +708,10 @@ static VkDescriptorSet stage_set(int st, vkshader_t *s, uint32_t *dofs, VkDescri
                         (unsigned long long)key, (int)b->reg, (int)t->d.target); }
             }
             if (!bv[nbv]) bv[nbv] = vk_dummy_tbuf(b->kind == RK_IMG_TBUF);
-            else if (i < 64) { int num = view_num(t, NULL); if (num == 1) g_num_um |= 1ull << i; else if (num == 2) g_num_im |= 1ull << i; }   // texel buffers read and write their words alike (storage ones too: gfx_vk_shader.c spv_int_images)
+            else {
+                if (i < 64) { int num = view_num(t, NULL); if (num == 1) g_num_um |= 1ull << i; else if (num == 2) g_num_im |= 1ull << i; }   // texel buffers read and write their words alike (storage ones too: gfx_vk_shader.c spv_int_images)
+                if (st == 5 && b->kind == RK_IMG_TBUF && t && t->mem) { const vkfmt_t *tf = vk_fmt(t->d.format); if (tf && tf->bpb) { void vk_gpu_wrote(uint64_t a, uint64_t n); vk_gpu_wrote((uint64_t)(uintptr_t)t->mem, (uint64_t)t->d.width * tf->bpb); } }
+            }
             wr->pTexelBufferView = &bv[nbv++]; wr->descriptorType = b->kind == RK_IMG_TBUF ? VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER : VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER; nw++;
             continue; }
         default: {   // unknown: the descriptor type it was declared with, filled with what reads zero

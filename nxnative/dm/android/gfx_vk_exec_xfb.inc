@@ -131,8 +131,8 @@ static void trace_draw(const char *kind, int prim, uint32_t count, uint32_t inst
               im ? im->fmt : 0, t->d.format, t->d.flags, (unsigned long long)t->L.size, (const void *)t->pool, (unsigned long long)t->off); }
     VKLOG("  scissor set %d: %d %d %d %d; depth range %.3f %.3f; viewport count first %.1f %.1f %.1f %.1f", S.sc_set, S.sc.x, S.sc.y, S.sc.w, S.sc.h, S.dnear, S.dfar, S.vp[0][0], S.vp[0][1], S.vp[0][2], S.vp[0][3]);
     vkshader_t *vsh = S.sh[0]; uint32_t in_mask = vsh ? vsh->local[0] : 0;
-    for (int l = 0; l < 16; l++) if (in_mask >> l & 1) { uint32_t a = S.vattr[l]; VKLOG("  location %d: attrib state %#x (stream %u) stride %d divisor %d buffer %#llx +%llu", l, a, (a >> 16) & 0x1f,
-        S.vstream[(a >> 16) & 0xf].stride, S.vstream[(a >> 16) & 0xf].divisor, (unsigned long long)S.vbuf[(a >> 16) & 0xf].address, (unsigned long long)S.vbuf[(a >> 16) & 0xf].size); }
+    for (int l = 0; l < 32; l++) if (in_mask >> l & 1) { uint32_t a = S.vattr[l]; uint32_t strm = (a >> 27) & 0x1f; VKLOG("  location %d: attrib state %#x (stream %u) stride %d divisor %d buffer %#llx +%llu", l, a, strm,
+        strm < 16 ? S.vstream[strm].stride : 0, strm < 16 ? S.vstream[strm].divisor : 0, (unsigned long long)(strm < 16 ? S.vbuf[strm].address : 0), (unsigned long long)(strm < 16 ? S.vbuf[strm].size : 0)); }
 }
 // Vertex fetches past a stream's bound size. NVN binds each stream with a size (BindVertexBuffers), and Maxwell's fetch reads zeros past it; Vulkan's binding carries no
 // size here (robustBufferAccess is off), so Adreno read on into whatever followed the stream in the pool. agl draws full-screen passes past their streams: Super Mario
@@ -269,7 +269,7 @@ typedef struct {
     vkshader_t *vs, *gs;
     p_bind_buf ubo0[16], ubo2[16], ssbo0[16], ssbo2[16];
     uint64_t tex0[16], tex0_sseq[16], c2h0, sseqh0, ssboh0, ssboh2;
-    uint32_t vattr[16];
+    uint32_t vattr[32];
     vs_st vstream[16];
     NVNbufferRange vbuf[16];
     int prim_restart;
@@ -505,7 +505,7 @@ static void gs_batch_flush(void) {
     memcpy(sv_tex0_sseq, S.tex_sseq[0], sizeof sv_tex0_sseq);
     uint64_t sv_c2h0 = g_c2h[0], sv_sseqh0 = g_sseqh[0];
     uint64_t sv_ssboh0 = g_ssboh[0], sv_ssboh2 = g_ssboh[2];
-    uint32_t sv_vattr[16]; vs_st sv_vstream[16]; NVNbufferRange sv_vbuf[16];
+    uint32_t sv_vattr[32]; vs_st sv_vstream[16]; NVNbufferRange sv_vbuf[16];
     memcpy(sv_vattr, S.vattr, sizeof sv_vattr);
     memcpy(sv_vstream, S.vstream, sizeof sv_vstream);
     memcpy(sv_vbuf, S.vbuf, sizeof sv_vbuf);
@@ -721,7 +721,7 @@ static void draw(const p_draw *d) {
     vbuf_bound(cb, (uint32_t)d->first, (uint32_t)d->count, (uint32_t)d->base_instance, inst);
     if (g_bc_slot >= 0) {   // DrawTransformFeedback of a geometry shader's capture: its vertex count is the counter's bytes over the stream's stride
         vkshader_t *vsh = S.sh[0]; uint32_t st = 0;
-        for (int loc = 0; vsh && loc < 16 && !st; loc++) if (vsh->local[0] >> loc & 1) { va_st a; memcpy(&a, &S.vattr[loc], 4); if (a.fmt) st = S.vstream[a.stream].stride; }
+        for (int loc = 0; vsh && loc < 32 && !st; loc++) if (vsh->local[0] >> loc & 1) { va_st a; memcpy(&a, &S.vattr[loc], 4); if (a.fmt && a.stream < 16) st = S.vstream[a.stream].stride; }
         if (!st) { VKRED_ONCE(92, "DrawTransformFeedback of a geometry shader's capture with no vertex stride: nothing drawn"); return; }
         // The particles' update draws last frame's capture this way while capturing this frame's (a sequence of its own): the capture goes around the draw as at any other
         if (!(dbg_draw() & 1) && g_ok) { int xf = xfb_begin(cb); vkCmdDrawIndirectByteCountEXT(cb, inst, (uint32_t)d->base_instance, g_tfc_buf, (VkDeviceSize)g_bc_slot * 16, 0, st);
@@ -1256,7 +1256,13 @@ static void dispatch(const p_dispatch *d) {
     else vkCmdDispatch(cb, (uint32_t)d->x, (uint32_t)d->y, (uint32_t)d->z);
     vk_pass_ts(1, (uint32_t)d->x, (uint32_t)d->y, PT_DISPATCH, (uint32_t)d->z);
     if (!g_x_nodispbar) vk_img_barrier_all(cb);   // DM_VK_X_NODISPBAR=1 (live, a cost measurement that may draw wrong): no barrier after the dispatch
-    if (crumbs_on()) { crumb_t *c = crumb_cur(); if (c->n < 32) { c->k[c->n][0] = 0; c->k[c->n][1] = 0; c->k[c->n][2] = cs->key; c->n++; } crumb_mark(1); }
+    if (crumbs_on()) { crumb_t *c = crumb_cur(); if (c->n < 128) { c->k[c->n][0] = 0; c->k[c->n][1] = 0; c->k[c->n][2] = cs->key; c->d[c->n][0] = (uint32_t)d->x; c->d[c->n][1] = (uint32_t)d->y; c->d[c->n][2] = (uint32_t)d->z; c->d[c->n][3] = d->ind != 0; c->n++; } crumb_mark(1); }
+    // Split long compute-heavy submissions (e.g. UE4 Global Distance Field level-load bursts of 100+ dispatches) so Adreno KGSL hangcheck does not time out a single IB.
+    g_cb_dispatches++;
+    int vk_cmd_parts_left(void);
+    if (g_x_cbdispatches > 0 && g_cb_dispatches >= g_x_cbdispatches && vk_cmd_parts_left() > 4) {
+        void vk_cmd_split(void); vk_cmd_split(); g_cb_dispatches = 0;
+    }
 
     if (g_x_tracepass == -2 || mdi_log_now()) {   // (DM_VK_TRACE_PASS=-2 lists the dispatches too, with their storage buffers: the addresses for a DM_CTL memdump)
         char sb[512]; int o = 0; for (int r = 0; r < 16 && o < (int)sizeof sb - 40; r++) if (S.ssbo[5][r].addr) o += snprintf(sb + o, sizeof sb - (size_t)o, " s%d %#llx+%#llx", r, (unsigned long long)S.ssbo[5][r].addr, (unsigned long long)S.ssbo[5][r].size);

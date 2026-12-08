@@ -131,6 +131,9 @@ struct vkimg {
     int rt_left_out;                 // 1: draws into it while young went to the background threads (DM_VK_SYNC_PIPE_MS); 2: drawn in 3 presents in a row since (logged)
     uint64_t fdz_frame;             // depth images: 1 + the present at which a fragment shader that replaces depth last wrote it (gfx_vk_exec.c fdz)
     int gpu_w;                      // the GPU wrote it: an attachment, a storage image, a copy or clear destination (gfx_vk_exec.c); lin_copy keeps that until the CPU writes its storage
+    uint32_t gpu_w_levels;          // mip levels written by GPU copies/attachments (bits 0..31); preserved across partial-mip CPU re-uploads
+    uint32_t pkg_lv_valid;          // mip levels whose pkg_lv_hash[] was recorded
+    uint64_t pkg_lv_hash[16];       // per-level CPU storage hash at last packaged upload
     uint64_t lin_stamp; const void *lin_span; const uint8_t *lin_mem; size_t lin_len;   // lin_copy: the storage watched since the GPU wrote it
     uint64_t lin_gen;               // linear textures: the upload command buffer (g_up_gen) that last copied it from its pool (vk_tex: lin_copy)
     uint64_t depth_sub;   // the submission (gfx_vk_exec.c g_set_epoch) whose passes last used it as their depth attachment

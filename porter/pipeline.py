@@ -868,9 +868,9 @@ class Port:
         self.gl = gfx == 'gl'
         if self.gl: say(f"{self.app_name} renders with OpenGL ({src['graphics'][1]}): the Android host hands its GL calls to the device's OpenGL ES driver"); return
         if gfx != 'nvn': raise BuildError(f'{self.app_name} renders with {gfx} ({src["graphics"][1]}): the Android host replays NVN or OpenGL ES only so far')
-        # Game Freak's GFPAKs and Trinity packs with Oodle entries: decoded by the game's own decoder on the Android device (device_oodle), or on this machine when the porter
+        # Game Freak's GFPAKs, Trinity packs, and inline Oodle Unreal packs/IoStore containers: decoded by the game's own decoder on the Android device (device_oodle), or on this machine when the porter
         # runs on the phone app (local_oodle); PKZ packs still need the Mac host
-        self.oodle_why = src['oodle_packs'][1] if src['oodle_packs'][0] and ('GFPAK' in src['oodle_packs'][1] or 'Trinity' in src['oodle_packs'][1]) else ''
+        self.oodle_why = src['oodle_packs'][1] if src['oodle_packs'][0] and any(k in src['oodle_packs'][1] for k in ('GFPAK', 'Trinity', 'Unreal inline Oodle')) else ''
         # Unreal paks (version 11) and IoStore containers: their shader code archives are decoded with the game's own Oodle too (device_ue)
         self.ue_why = src['ue_decode'][1] if src['ue_decode'][0] else ''
         # Already decoded UE archives need no device: rebuilding an APK's keyboard or host must also work after the player disconnects adb.

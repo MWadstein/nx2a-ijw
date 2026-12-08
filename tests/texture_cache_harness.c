@@ -11,7 +11,8 @@ typedef int pthread_mutex_t;
 #define PTHREAD_MUTEX_INITIALIZER 0
 #define pthread_mutex_lock(p) ((void)(p))
 #define pthread_mutex_unlock(p) ((void)(p))
-typedef struct { int depth,stencil,vk; } vkfmt_t;
+typedef struct { int depth,stencil,vk,bw,bh,bpb; } vkfmt_t;
+static struct { struct { struct { uint32_t maxImageDimension2D; } limits; } props; } V = { .props.limits.maxImageDimension2D = 16384 };
 typedef struct vkimg {
     uint64_t pool,used,pkg_used,pkg_vgen,pkg_stamp,pkg_seen,pkg_hash;
     int64_t off,size; int flags,looked,packaged,pkg_sparse,pkg_released,gpu_w;

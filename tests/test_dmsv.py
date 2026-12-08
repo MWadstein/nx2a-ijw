@@ -106,9 +106,23 @@ class Bundle(unittest.TestCase):
             self.assertEqual(dmsv.main(['pack', str(v1), str(v2), '--level', '3']), 0); self.assertEqual(dmsv.main(['pack', str(v2), str(back), '--level', '0']), 0)
         self.assertEqual(self.read(v2)[0], 2); self.assertEqual(back.read_bytes(), v1.read_bytes()); self.assertFalse(Path(str(back) + '.partial').exists())
 
+    def test_version3_round_trip(self):   # 64-bit offsets when payload can exceed 4 GiB
+        for level in ([0, 3] if ZSTD else [0]):
+            with self.subTest(level=level), mock.patch.object(dmsv, 'MAX_V2_OFF', 1024):
+                p = self.d / f'v3_l{level}.dmsv'
+                ver, raw, stored = dmsv.write(str(p), ENTRIES, level=level, jobs=2)
+                self.assertEqual((ver, raw), (3, sum(len(e[2]) for e in ENTRIES)))
+                if level:
+                    self.assertLess(stored, raw)
+                else:
+                    self.assertEqual(stored, raw)
+                bver, got, ents = self.read(p)
+                self.assertEqual((bver, got), (3, sorted(ENTRIES)))
+                self.assertEqual([e[0] for e in ents], sorted(e[0] for e in ENTRIES))
+
     def test_refused(self):   # not a bundle, a version this reader does not know, a copy cut short
         good = v1_reference(ENTRIES)
-        for name, data in (('magic', b'NOPE' + good[4:]), ('version', good[:4] + struct.pack('<I', 3) + good[8:]), ('short', good[:-10]), ('table', good[:40])):
+        for name, data in (('magic', b'NOPE' + good[4:]), ('version', good[:4] + struct.pack('<I', 4) + good[8:]), ('short', good[:-10]), ('table', good[:40])):
             p = self.d / f'{name}.dmsv'; p.write_bytes(data)
             with self.assertRaises(ValueError, msg=name): dmsv.Bundle(str(p))
 
@@ -247,8 +261,8 @@ class HostReader(unittest.TestCase):   # native bundle reader and vk_shader_q th
 static void *index_only_mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off) {
     void *p = mmap(addr, len, prot, flags, fd, off);
     if (p != MAP_FAILED && getenv("DMSV_PROTECT_PAYLOAD")) {
-        uint32_t n; memcpy(&n, (uint8_t *)p + 8, 4);
-        size_t page = (size_t)sysconf(_SC_PAGESIZE), end = (12 + 32ull * n + page - 1) / page * page;
+        uint32_t ver, n; memcpy(&ver, (uint8_t *)p + 4, 4); memcpy(&n, (uint8_t *)p + 8, 4);
+        size_t page = (size_t)sysconf(_SC_PAGESIZE), esz = ver == 3 ? 40ull : 32ull, end = (12 + esz * n + page - 1) / page * page;
         if (end >= len || mprotect((uint8_t *)p + end, len - end, PROT_NONE)) exit(4);
     }
     return p;
@@ -271,9 +285,10 @@ int main(int argc, char **argv) {   // each shader: key, stage, words, FNV-1a 64
     (void)argc; setenv("DM_VK_SHADERS", argv[1], 1); bundle_auto(); if (!g_bundle) return 2;
     if (getenv("DMSV_PROTECT_PAYLOAD")) { printf("%u shaders indexed\n", g_nent); return 0; }
     for (uint32_t i = 0; i < g_nent; i++) {
-        uint64_t key = g_ent[i].key; if (find(key) != &g_ent[i]) return 3;
-        vkshader_t *s = vk_shader_q(key, g_ent[i].stage, 0);
-        if (vk_shader_q(key, g_ent[i].stage, 0) != s) return 5;   // cached success or cached absence
+        bent_v ei = ent_read(g_ent, g_ver, i), fe; uint64_t key = ei.key;
+        if (!find(key, &fe) || fe.key != ei.key || fe.spv_off != ei.spv_off) return 3;
+        vkshader_t *s = vk_shader_q(key, ei.stage, 0);
+        if (vk_shader_q(key, ei.stage, 0) != s) return 5;   // cached success or cached absence
         if (!s) { printf("%016llx fail\n", (unsigned long long)key); continue; }
         uint32_t nw = s->nspv, *w = s->spv;
         uint64_t h = 0xcbf29ce484222325ull; const uint8_t *p = (const uint8_t *)w; for (uint64_t k = 0; k < 4ull * nw; k++) h = (h ^ p[k]) * 0x100000001b3ull;
@@ -370,9 +385,17 @@ int main(int argc, char **argv) {   // each shader: key, stage, words, FNV-1a 64
             self.assertIn('0000000000000077 fail', r.stdout, name)
             self.assertEqual(r.stdout.count('fail'), 1, name); self.assertIn('[RED] ', r.stderr)
 
+    def test_version3(self):   # 64-bit offsets read by the native host reader (compressed and uncompressed)
+        for level in (0, 3):
+            with mock.patch.object(dmsv, 'MAX_V2_OFF', 1024):
+                p = self.d / f'v3_l{level}.dmsv'; dmsv.write(str(p), ENTRIES, level=level, jobs=2)
+            r = self.run_host(p)
+            self.assertEqual(r.returncode, 0, r.stderr); self.assertEqual(r.stdout, self.expect(ENTRIES))
+            self.assertIn(f'version 3, 3 shaders ({0 if level == 0 else 2} zstd-compressed)', r.stderr)
+
     def test_refused(self):   # a version this host does not read, a copy cut short: no bundle (nothing drawn) and a [RED] line, never a read past the file
         good = (self.d / 'g.dmsv'); dmsv.write(str(good), ENTRIES, jobs=2); g = good.read_bytes()
-        for name, data in (('version', g[:4] + struct.pack('<I', 3) + g[8:]), ('short', g[:-10]), ('table', g[:40])):
+        for name, data in (('version', g[:4] + struct.pack('<I', 4) + g[8:]), ('short', g[:-10]), ('table', g[:40])):
             p = self.d / f'{name}.dmsv'; p.write_bytes(data); r = self.run_host(p)
             self.assertEqual(r.returncode, 2, name); self.assertIn('[RED] ', r.stderr)
 

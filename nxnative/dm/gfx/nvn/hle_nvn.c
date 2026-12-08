@@ -1270,7 +1270,7 @@ NVN(nvnCommandBufferBindMultisampleState, void, NVNcommandBuffer *c, const NVNmu
 NVN(nvnCommandBufferBindPolygonState, void, NVNcommandBuffer *c, const NVNpolygonState *st) { bind_state(c, 4, st, sizeof(poly_st)); }
 NVN(nvnCommandBufferBindDepthStencilState, void, NVNcommandBuffer *c, const NVNdepthStencilState *st) { bind_state(c, 5, st, sizeof(ds_st)); }
 NVN(nvnCommandBufferBindVertexAttribState, void, NVNcommandBuffer *c, int n, const NVNvertexAttribState *st) {
-    if (n < 0 || n > 16) { LOG("[RED] BindVertexAttribState n=%d", n); return; }
+    if (n < 0 || n > 32) { LOG("[RED] BindVertexAttribState n=%d", n); return; }
     p_bind_vattr *r = RECN(c, OP_BIND_VATTR, p_bind_vattr, st, n); r->first = 0; r->n = n; memcpy(r->st, st, 4 * n);
 }
 NVN(nvnCommandBufferBindVertexStreamState, void, NVNcommandBuffer *c, int n, const NVNvertexStreamState *st) {
@@ -1401,7 +1401,7 @@ typedef struct {
 } dlss_builder_t;
 typedef struct {
     uint32_t magic;
-    int out_w, out_h, method, preset, flags;
+    int out_w, out_h, method, preset, flags, opmode;
     uint64_t serial;
 } dlss_net_t;
 typedef struct {
@@ -1464,13 +1464,14 @@ NVN_NOPROTO(nvnDlssNetworkInitialize, NVNboolean, void *net, const void *b) {
     dlss_net_t *n = (dlss_net_t *)net;
     n->magic = MAGIC('D', 'L', 'S', 'S');
     n->out_w = o->out_w; n->out_h = o->out_h; n->method = o->method; n->preset = o->preset; n->flags = o->flags;
+    n->opmode = dm_opmode();
     n->serial = nvn_new_serial();
     atomic_store(&g_nvn_dlss_active, 1);
     return 1;
 }
 NVN_NOPROTO(nvnDlssNetworkFinalize, void, void *net) { ((dlss_net_t *)net)->magic = 0; }
 NVN_NOPROTO(nvnDlssNetworkResize, NVNboolean, void *net, int w, int h) {
-    dlss_net_t *n = (dlss_net_t *)net; n->out_w = w; n->out_h = h; return 1;
+    dlss_net_t *n = (dlss_net_t *)net; n->out_w = w; n->out_h = h; n->opmode = dm_opmode(); return 1;
 }
 
 NVN_NOPROTO(nvnDlssParametersSetDefaults, void, void *p) {
@@ -1530,8 +1531,9 @@ NVN_NOPROTO(nvnCommandBufferEvaluateDlss, void, NVNcommandBuffer *c, const void 
     const tex_t *st = CTX(p->tex[DLSS_COLOR]), *dt = CTX(p->tex[DLSS_OUTPUT]);
     int iw = p->in_w > 0 ? p->in_w : (int)st->d.width - p->base[DLSS_COLOR][0];
     int ih = p->in_h > 0 ? p->in_h : (int)st->d.height - p->base[DLSS_COLOR][1];
-    int ow = (n && n->magic == MAGIC('D', 'L', 'S', 'S') && n->out_w > 0) ? n->out_w : (int)dt->d.width - p->base[DLSS_OUTPUT][0];
-    int oh = (n && n->magic == MAGIC('D', 'L', 'S', 'S') && n->out_h > 0) ? n->out_h : (int)dt->d.height - p->base[DLSS_OUTPUT][1];
+    int net_ok = n && n->magic == MAGIC('D', 'L', 'S', 'S') && n->opmode == dm_opmode();   // ignore stale network output size after a runtime handheld/docked switch without Resize
+    int ow = (net_ok && n->out_w > 0) ? n->out_w : (int)dt->d.width - p->base[DLSS_OUTPUT][0];
+    int oh = (net_ok && n->out_h > 0) ? n->out_h : (int)dt->d.height - p->base[DLSS_OUTPUT][1];
     if (p->base[DLSS_OUTPUT][0] + ow > (int)dt->d.width) ow = (int)dt->d.width - p->base[DLSS_OUTPUT][0];
     if (p->base[DLSS_OUTPUT][1] + oh > (int)dt->d.height) oh = (int)dt->d.height - p->base[DLSS_OUTPUT][1];
     if (iw <= 0 || ih <= 0 || ow <= 0 || oh <= 0) return;

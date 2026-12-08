@@ -280,6 +280,7 @@ DM_VK_BIND_DUMP	str		debug	start	gfx_vk_exec.c	writes the storage of the texture
 DM_VK_BLEND_COPY	bool	1	debug	live	gfx_vk_exec.c	0 = keep ONE, ZERO + ADD blending enabled instead of drawing unblended (default 1 avoids Adreno ZERO * NaN = NaN surviving overwrites and shares unblended pipelines)
 DM_VK_C2_FAST	bool	1	debug	live	gfx_vk_exec.c	c2 driver segments found by the hash of their slots instead of built and hashed for every draw whose bindings changed (drv_shared; docs/ARCHITECTURE.md, Descriptor cache hashing); 0 = built every time (A/B)
 DM_VK_CAPTURE	str		debug,ios	?	hle_vk.m	
+DM_VK_CB_DISPATCHES	int	8	profile	live	gfx_vk_exec.c	split the frame into command buffers every N compute dispatches (8); `0` = never
 DM_VK_CB_DRAWS	int	128	profile	live	gfx_vk_exec.c	split the frame into command buffers every N draws (128), only before passes with a new depth image; `0` = never
 DM_VK_COMPUTE_WARM_MAX	int	256	profile	start	gfx_vk_exec.c	the most compute shaders a bundle may have for their pipelines (without integer-texel variants) to be made ahead on a background thread at the first submission; a bundle with more gets none (Monster Hunter Rise's 4096 held ~550 MB more and ran a Retroid Pocket 5 out of GPU memory)
 DM_VK_CPU_READY	bool		debug	?	gfx_vk_exec.c	

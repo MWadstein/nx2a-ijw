@@ -434,6 +434,35 @@ class Toc:
         s = off - first * self.block_size
         return b''.join(out)[s:s + ln]
 
+    def read_head(self, i, max_bytes, decode=None):
+        """Read at most max_bytes from the start of chunk i (e.g. block 0 to test for inline shader markers without decoding the whole chunk)."""
+        off, ln = self.ranges[i]
+        want = min(ln, max_bytes)
+        if not want: return b''
+        first = off // self.block_size
+        last = (off + want - 1) // self.block_size
+        out = []
+        for k in range(first, last + 1):
+            at, size, raw, m = self.blocks[k]; f = self.ucas(at // self.part_size); f.seek(at % self.part_size)
+            d = f.read((size + 15) & ~15 if self.encrypted else size)
+            if self.encrypted: d = aes_decrypt(self.key, d)[:size]
+            meth = self.methods[m - 1] if m else ''
+            if not meth: out.append(d[:raw])
+            elif meth == 'Oodle':
+                if not decode: raise ValueError(f'{self.path}: chunk {i} is Oodle-compressed and no decoder was given')
+                out.append(decode(d, raw))
+            elif meth == 'Zlib': import zlib; out.append(zlib.decompress(d))
+            elif meth == 'LZ4': import lz4.block; out.append(lz4.block.decompress(d, uncompressed_size=raw))
+            else: raise ValueError(f'{self.path}: compression method {meth} is not read')
+        s = off - first * self.block_size
+        return b''.join(out)[s:s + want]
+    def drop_cache(self):
+        """Hint the kernel to release cached pages for open .ucas partitions (keeps Android page cache small while scanning multi-GB IoStore containers)."""
+        if hasattr(os, 'posix_fadvise') and hasattr(os, 'POSIX_FADV_DONTNEED'):
+            for f in self.files.values():
+                try: os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+                except OSError: pass
+
 def io_library_name(toc, i, names):
     """A shader library chunk's archive name: Unreal makes its chunk ID from CityHash64 of "<library>-<format>" lowercased, in UTF-16 (FINAL FANTASY RESONANCE: global-sf_glsl_switch-sp_glsl_switch
     → be76feab0415c156, the hash's bytes in memory order), names = the candidate "ShaderArchive-<library>-<format>" names (the RomFS manifests list them); a chunk none matches is named by its ID"""
@@ -486,6 +515,37 @@ def io_shader_tocs(romfs):
             except (OSError, ValueError, struct.error, IndexError): pass   # truncated headers or chunk/block records
     return sorted(out)
 
+def io_inline_shader_tocs(romfs):
+    """IoStore containers with ExportBundleData (type 1) chunks and no UE5 shader library (type 8) chunks, in a cook without shader archives (e.g. Switch 2 UE4 SP_GLSL_SAGE)."""
+    if shader_archive_sources(romfs): return []
+    out = []
+    for dp, _, fs in os.walk(romfs):
+        for f in fs:
+            if not f.endswith('.utoc'): continue
+            try:
+                t = Toc(os.path.join(dp, f), b'\0' * 32)
+                if t.version >= 4 and not t.of_type(IO_SHADER_LIBRARY) and any(c[11] == 1 for c in t.ids):
+                    out.append(os.path.join(dp, f))
+            except (OSError, ValueError, struct.error, IndexError): pass
+    return sorted(out)
+
+def oodle_inline_sources(romfs):
+    """Inline Unreal v11 paks and IoStore containers that use Oodle compression and therefore need the game's own decoder (DM_OODLE_HOST) during shader split."""
+    if shader_archive_sources(romfs): return []
+    out = []
+    for path in unreal_paks(romfs, legacy=False):
+        try: pak = Pak(path)
+        except (OSError, ValueError, struct.error): continue
+        with pak.f:
+            if pak.shader_layout() == 'inline' and 'Oodle' in pak.methods:
+                out.append(path)
+    for path in io_inline_shader_tocs(romfs):
+        try:
+            if 'Oodle' in Toc(path, b'\0' * 32).methods:
+                out.append(path)
+        except (OSError, ValueError, struct.error, IndexError): pass
+    return sorted(out)
+
 def archive_names(romfs):
     """The shader code archive names ("ShaderArchive-<library>-<format>") the RomFS's manifests list (Unreal's Manifest_UFSFiles_<platform>.txt)"""
     import re
@@ -536,6 +596,76 @@ def legacy_decoder_paks(romfs):
         with pk.f:
             if any(e['method'] and e['method'] not in ZLIB for _, e in pk.legacy_shader_entries()): out.append(p)
     return out
+
+NVN2_CTL_MAGIC = bytes.fromhex('34127698c9000000')
+SAGE_MARKER = b'\x0d\x00\x00\x00SP_GLSL_SAGE\x00'
+
+def sage_record(dec):
+    """A decoded Switch 2 Unreal (SP_GLSL_SAGE) shader entry: resource header + shader name + u32 code_len + Ampere/NVN2 code + u32 ctl_len + NVN2 (0xc9) control section + 12-byte tail.
+    → (ctl, code), or None if the layout does not match."""
+    k = dec.find(NVN2_CTL_MAGIC)
+    if k < 8: return None
+    nctl = struct.unpack_from('<I', dec, k - 4)[0]
+    if nctl < 0x48 or k + nctl > len(dec): return None
+    ctl = dec[k:k + nctl]
+    ncode = struct.unpack_from('<I', ctl, 0x44)[0]
+    c = k - 4 - ncode
+    if c < 4 or struct.unpack_from('<I', dec, c - 4)[0] != ncode: return None
+    return ctl, dec[c:c + ncode]
+
+def _parse_sage_resource_code(d, base):
+    """Validate and parse an inline FShaderMapResourceCode at base: u32 nsh + nsh*20 hashes + u32 nent==nsh + nsh*(u32 sz + bytes[sz] + u32 uncomp + u8 freq).
+    → (entries, end_pos), or None."""
+    n = len(d)
+    if base < 0 or base + 12 > n: return None
+    nsh = struct.unpack_from('<I', d, base)[0]
+    if not (1 <= nsh <= 50000): return None
+    pos = base + 4 + 20 * nsh
+    if pos + 4 > n or struct.unpack_from('<I', d, pos)[0] != nsh: return None
+    pos += 4
+    entries = []
+    for _ in range(nsh):
+        if pos + 4 > n: return None
+        sz = struct.unpack_from('<I', d, pos)[0]
+        if not (16 <= sz <= n - pos - 9): return None
+        uncomp, freq = struct.unpack_from('<IB', d, pos + 4 + sz)
+        if not (freq <= 5 and sz <= uncomp <= (16 << 20)): return None
+        if sz < uncomp and d[pos + 4] not in (0x8c, 0xcc): return None
+        entries.append((d[pos + 4:pos + 4 + sz], uncomp, freq))
+        pos += 4 + sz + 5
+    return entries, pos
+
+def sage_shader_blocks(d):
+    """Find all inline SP_GLSL_SAGE FShaderMapResourceCode blocks in GlobalShaderCache-SP_GLSL_SAGE.bin or IoStore ExportBundleData chunks.
+    Yields (base_offset, [(comp_bytes, uncomp_size, freq), ...])."""
+    import re
+    seen = set()
+    n = len(d)
+    zero2 = re.compile(b'(?=\x00\x00)')
+    for m in re.finditer(re.escape(SAGE_MARKER), d):
+        h = m.start()
+        # GlobalShaderCache layout: FString("SP_GLSL_SAGE") + 20-byte ResourceHash + FShaderMapResourceCode
+        base = h + len(SAGE_MARKER) + 20
+        if base not in seen:
+            parsed = _parse_sage_resource_code(d, base)
+            if parsed is not None:
+                seen.add(base)
+                yield base, parsed[0]
+                continue
+        # IoStore ExportBundleData inline material layout: FMaterialShaderMapContent frozen image size at +0x43 after marker, followed by FMemoryImage tables then FShaderMapResourceCode
+        if h + len(SAGE_MARKER) + 0x47 <= n:
+            frozen_sz = struct.unpack_from('<I', d, h + len(SAGE_MARKER) + 0x43)[0]
+            after = h + len(SAGE_MARKER) + 0x47 + frozen_sz
+            if after < n - 24:
+                limit = min(n - 20, after + 0x40000)
+                for zm in zero2.finditer(d, after + 2, limit):
+                    cand = zm.start() - 2
+                    if cand in seen or cand < after: continue
+                    parsed = _parse_sage_resource_code(d, cand)
+                    if parsed is not None:
+                        seen.add(cand)
+                        yield cand, parsed[0]
+                        break
 
 def job(romfs, main_nso, work, decode=None):
     """The shader code archives of every pak under the RomFS into <work>/archives, and one Oodle job (<work>/oodle.job) of every compressed shader in them; <work>/job.json lists them.

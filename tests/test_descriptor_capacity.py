@@ -74,6 +74,11 @@ static uint64_t vk_tex_slot_handle(const uint64_t *t, const uint64_t *i, unsigne
     (void)t; (void)i; (void)n; return 11;
 }
 static uint32_t ubo_word(int st, int r, int o) { (void)st; (void)r; (void)o; return 11; }
+static uint32_t ubo_tex_word(int st, const dmsv_bind *b, int k) { (void)st; (void)b; (void)k; return 11; }
+static int g_tracing, g_x_tracepass;
+typedef struct { int bpb; } vkfmt_t;
+static const vkfmt_t *vk_fmt(int format) { (void)format; return NULL; }
+void vk_gpu_wrote(uint64_t a, uint64_t n) { (void)a; (void)n; }
 static uint64_t mem_handle(uint64_t h) { return h; }
 static uint64_t c2_handle(int st, int o) { (void)st; (void)o; return 11; }
 static int tex_desc_for(int st, const dmsv_bind *b, uint64_t h, VkDescriptorImageInfo *d, int storage, int *fmode_out) {

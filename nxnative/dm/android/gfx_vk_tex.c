@@ -239,7 +239,12 @@ static int ubwc_mode(void) { static int v = -1; if (v < 0) { const char *e = get
 static vkimg_t *img_new(const tex_t *t, const vkfmt_t *f) {
     vkimg_t *im = calloc(1, sizeof *im);
     const nvn_texdesc *d = &t->d;
-    im->w = d->width ? d->width : 1; im->h = d->target == 0 || d->target == 3 ? 1 : (d->height ? d->height : 1);
+    if (d->target == NVN_TEXTURE_TARGET_BUFFER) {
+        uint32_t n = d->width ? d->width : 1;
+        im->w = n > 16384u ? 16384u : n; im->h = (n + 16383u) / 16384u;
+    } else {
+        im->w = d->width ? d->width : 1; im->h = d->target == 0 || d->target == 3 ? 1 : (d->height ? d->height : 1);
+    }
     im->d = d->target == 2 ? (d->depth ? d->depth : 1) : 1; im->layers = layers_of(d);
     im->levels = d->levels ? d->levels : 1; im->samples = d->samples > 1 ? d->samples : 1; im->target = d->target; im->nvn_format = d->format;
     im->fmt = f->vk; im->vtype = vtype_of(d->target); im->aspect = aspect_of(f);
@@ -334,6 +339,7 @@ static void pkg_upload_(vkimg_t *im, const tex_t *t, const vkfmt_t *f, int track
         VKLOG("upload: serial %llu %ux%ux%u nvn format %#x (vk %d) target %d levels %u layers %u flags %#x stride %u size %llu mem %p, tileH*100+pkg_block_h %d%s",
               (unsigned long long)t->serial, t->d.width, t->d.height, t->d.depth, t->d.format, f->vk, t->d.target, im->levels, im->layers, t->d.flags, t->d.stride, (unsigned long long)t->L.size,
               (const void *)t->mem, (int)t->L.tileH * 100 + t->d.pkg_block_h, im->packaged > 1 ? " (again)" : ""); } }
+    int was_packaged = im->packaged > 0;
     if (track_writes && im->packaged < 100) im->packaged++;
     VkCommandBuffer cb = vk_upload_cmd();
     if (im->layout != VK_IMAGE_LAYOUT_GENERAL) vk_tex_prepare(cb, im);
@@ -355,6 +361,14 @@ static void pkg_upload_(vkimg_t *im, const tex_t *t, const vkfmt_t *f, int track
     unsigned bw = f->bw ? f->bw : 1, bh = f->bh ? f->bh : 1, bpb = f->bpb;
     if (!bpb) { free(copy); VKRED_ONCE(12, "packaged texture format %#x has no block size", t->d.format); return; }
     for (unsigned lv = 0; lv < im->levels; lv++) {
+        if (track_writes && !im->pkg_sparse && !linear && im->layers == 1 && lv < 16) {
+            uint64_t o0 = nvn_tex_level_offset(&t->d, lv);
+            uint64_t o1 = lv + 1 < im->levels ? nvn_tex_level_offset(&t->d, lv + 1) : t->L.layer_size;
+            if (o1 > t->L.size) o1 = t->L.size;
+            uint64_t lh = o1 > o0 ? pkg_hash(mem + o0, (size_t)(o1 - o0)) : 0;
+            if (was_packaged && (im->pkg_lv_valid & (1u << lv)) && (im->gpu_w_levels & (1u << lv)) && lh == im->pkg_lv_hash[lv]) continue;
+            im->pkg_lv_hash[lv] = lh; im->pkg_lv_valid |= 1u << lv; im->gpu_w_levels &= ~(1u << lv);
+        }
         uint32_t w = im->w >> lv ? im->w >> lv : 1, h = im->h >> lv ? im->h >> lv : 1, z = im->d >> lv ? im->d >> lv : 1;
         uint32_t bx = (w + bw - 1) / bw, by = (h + bh - 1) / bh; size_t pitch = (size_t)bx * bpb, slab = pitch * by * z;
         for (unsigned ly = 0; ly < im->layers; ly++) {
@@ -429,7 +443,7 @@ static vkimg_t *vk_tex_(const tex_t *t) {
     if (!t || !t->serial || t->magic != MAGIC('T', 'E', 'X', 0)) return NULL;
     const vkfmt_t *f = vk_fmt(t->d.format);
     if (!f) { VKRED_ONCE(14, "texture format %#x has no Vulkan counterpart here (first case %ux%u target %d)", t->d.format, t->d.width, t->d.height, t->d.target); return NULL; }
-    if (t->d.target == NVN_TEXTURE_TARGET_BUFFER) return NULL;   // buffer textures: texel buffer views of the pool (vk_tex_view)
+    if (t->d.target == NVN_TEXTURE_TARGET_BUFFER) { uint32_t n = t->d.width ? t->d.width : 1, w = n > 16384u ? 16384u : n, h = (n + 16383u) / 16384u; if (!t->mem || !t->pool || f->bw > 1 || f->bh > 1 || !f->bpb || f->depth || f->stencil || w > V.props.limits.maxImageDimension2D || h > V.props.limits.maxImageDimension2D) return NULL; }   // buffer textures as 16384-wide 2D rows when sampled by 1D-as-2D shaders
     akey k; memset(&k, 0, sizeof k); k.pool = (uint64_t)(uintptr_t)t->pool; k.off = t->off; k.d = t->d;
     // flags that do not change the storage's layout are not part of the key: on the Switch two textures over the same memory that differ only in them see the
     // same texels. Xenoblade Chronicles 3 renders its shadow maps and depth-stencil buffer through textures with COMPRESSIBLE and samples them through others with
@@ -564,9 +578,11 @@ static int linear_tex(const tex_t *t) { return t->pool && (t->d.flags & (NVN_TEX
 static int linear_storage(const tex_t *t) { return t->pool && (t->d.flags & (NVN_TEXTURE_FLAGS_LINEAR | NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET)); }
 extern uint64_t g_up_gen;
 static int lin_copy(vkimg_t *im, const tex_t *t, const vkfmt_t *f) {   // 1 = the image holds its storage as of this upload buffer
-    if (!linear_storage(t) || im->levels != 1 || im->d != 1 || im->layers != 1 || f->bw > 1 || f->bh > 1 || !f->bpb || im->aspect != VK_IMAGE_ASPECT_COLOR_BIT) return 0;
-    size_t stride = t->d.stride ? t->d.stride : (size_t)im->w * f->bpb; VkBuffer b; VkDeviceSize o;
-    size_t len = stride * (im->h - 1) + (size_t)im->w * f->bpb;
+    int is_buf = t->d.target == NVN_TEXTURE_TARGET_BUFFER;
+    if ((!is_buf && !linear_storage(t)) || im->levels != 1 || im->d != 1 || im->layers != 1 || f->bw > 1 || f->bh > 1 || !f->bpb || im->aspect != VK_IMAGE_ASPECT_COLOR_BIT) return 0;
+    uint32_t nbuf = t->d.width ? t->d.width : 1;
+    size_t stride = is_buf ? (size_t)im->w * f->bpb : (t->d.stride ? t->d.stride : (size_t)im->w * f->bpb); VkBuffer b; VkDeviceSize o;
+    size_t len = is_buf ? (size_t)nbuf * f->bpb : stride * (im->h - 1) + (size_t)im->w * f->bpb;
     // the storage is one buffer's worth: a pool over ZC_CHUNK is made of chunks, each with a buffer of its own, so a texture that runs over a chunk's end has none
     uint64_t span = vk_chunk_span((uint64_t)(uintptr_t)t->mem, (uint64_t)len, &b, &o);
     if (!span && vk_buf_at((uint64_t)(uintptr_t)t->mem, (uint64_t)len, &b, &o)) span = (uint64_t)len;   // a sparse pool's range is in one buffer
@@ -579,8 +595,16 @@ static int lin_copy(vkimg_t *im, const tex_t *t, const vkfmt_t *f) {   // 1 = th
     im->lin_gen = g_up_gen;
     vk_img_barrier_all(cb);   // after the reads of earlier submissions
     if (im->layout != VK_IMAGE_LAYOUT_GENERAL) vk_tex_prepare(cb, im);
-    VkBufferImageCopy r = {o, (uint32_t)(stride / f->bpb), 0, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {0, 0, 0}, {im->w, im->h, 1}};
-    vkCmdCopyBufferToImage(cb, b, im->img, VK_IMAGE_LAYOUT_GENERAL, 1, &r);
+    if (is_buf && im->h > 1) {
+        uint32_t full = nbuf / 16384u, rem = nbuf % 16384u, nr = 0;
+        VkBufferImageCopy r[2];
+        if (full) r[nr++] = (VkBufferImageCopy){o, 16384u, 0, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {0, 0, 0}, {16384u, full, 1}};
+        if (rem) r[nr++] = (VkBufferImageCopy){o + (VkDeviceSize)full * 16384u * f->bpb, rem, 0, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {0, (int32_t)full, 0}, {rem, 1, 1}};
+        vkCmdCopyBufferToImage(cb, b, im->img, VK_IMAGE_LAYOUT_GENERAL, nr, r);
+    } else {
+        VkBufferImageCopy r = {o, (uint32_t)(stride / f->bpb), 0, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {0, 0, 0}, {im->w, im->h, 1}};
+        vkCmdCopyBufferToImage(cb, b, im->img, VK_IMAGE_LAYOUT_GENERAL, 1, &r);
+    }
     return 1;
 }
 // A texture the CPU filled before its first use, as nxnative's tex_cpu_content (nvn_mtl.m) takes it: a sampled block-compressed texture (BC and ASTC are not colour-renderable, so
@@ -754,7 +778,7 @@ static int bc_standin_ok(const vkimg_t *im, const vkfmt_t *cf, const vkfmt_t *vf
 VkImageView vk_tex_view_as(const tex_t *t, const view_t *vw, int dim, int arrayed, int as_attachment, vkimg_t **img_out, VkFormat vfmt) {
     vkimg_t *im = vk_tex(t); if (img_out) *img_out = im;
     if (!im) return VK_NULL_HANDLE;
-    if (as_attachment) { im->wseq = ++g_wseq; im->gpu_w = 1; } else if (im->novl) alias_check(im);
+    if (as_attachment) { im->wseq = ++g_wseq; im->gpu_w = 1; uint32_t alv = vw && vw->set_levels ? vw->base_level : 0; if (alv < 32) im->gpu_w_levels |= 1u << alv; } else if (im->novl) alias_check(im);
     vk_watch(im, as_attachment ? "attachment" : "sampled or image");
     if (!as_attachment) { void vk_texdump_note(vkimg_t *im); vk_texdump_note(im); }
     const vkfmt_t *f = vk_fmt(vw && vw->set_format ? vw->format : t->d.format); if (!f) f = vk_fmt(t->d.format);

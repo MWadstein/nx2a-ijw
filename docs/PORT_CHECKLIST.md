@@ -223,12 +223,12 @@ the author of the commit that introduced them.
 - [ ] Warhammer Survivors · `0100CAA026246000` · 1.0.0
 - [ ] Well Dweller · `0100217023F6C000` · 1.0.0
 - [ ] Xenoblade Chronicles 2 · `0100E95004038000` · 2.1.0
-- [x] Xenoblade Chronicles 2 – Nintendo Switch 2 Edition · `0400E95004038001` · experimental
+- [x] Xenoblade Chronicles 2 – Nintendo Switch 2 Edition · `0400E95004038001` · playable · 3.0.1 AYN Odin 3 (Snapdragon 8 Elite, Adreno 830, Android 15, Turnip 27.0.0) · ported by @MWadstein
 - [x] Xenoblade Chronicles 3 · `010074F013262000` · wip · update 2.2.0 · 30 fps · **work in progress**: some effects and models don't draw yet · ported by @shirai91
 - [x] Xenoblade Chronicles X: Definitive Edition · `0100453019AA8000` · experimental · 1.0.1 Lenovo Legion Y700 TB321FU (Snapdragon 8 Gen 3, Adreno 750, Android 16, Turnip 26.2.3)
 - [x] Xenoblade Chronicles: Definitive Edition · `0100FF500E34A000` · playable · update 2.0.0 · 30 fps · tested on the AYN Odin 2 with a Turnip driver · **tested to Colony 9**, the pause menu and saving: later maps not checked yet · the scene drops to 896x504 in heavy fights · rarely crashes at boot (restart) · ported by @rospec14
 - [x] Xenoblade Chronicles: Definitive Edition – Nintendo Switch 2 Edition · `0400FF500E34A001` · experimental
-- [x] Yoshi and the Mysterious Book · `0400245021D2C000` · playable · ported by @MWadstein
+- [x] Yoshi and the Mysterious Book · `0400245021D2C000` · playable · v0 AYN Odin 3 (Snapdragon 8 Elite, Adreno 830, Android 15) · ported by @MWadstein
 - [ ] Yoshi's Crafted World · `01006000040C2000` · 1.0.1
 - [x] Yu-Gi-Oh! Legacy of the Duelist : Link Evolution · `010022400BE5A000` · experimental · v65536 AYN Odin 2 (Snapdragon 8 Gen 2 QCS8550, Adreno 740, Android 13; Mesa Turnip KIMCHI v26.0.0_R8)
 - [x] ŌKAMI HD · `0100276009872000` · experimental · 1.0.0 AYN Odin 2 (Adreno 740, Android 13, Turnip)

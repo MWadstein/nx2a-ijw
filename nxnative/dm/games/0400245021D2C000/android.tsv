@@ -1,4 +1,5 @@
 # Yoshi and the Mysterious Book on Android
 status	playable
+tested	v0 AYN Odin 3 (Snapdragon 8 Elite, Adreno 830, Android 15)
 package	org.nx2a.t0400245021d2c000
 orientation	landscape

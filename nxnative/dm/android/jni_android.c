@@ -396,47 +396,41 @@ JNIEXPORT jstring JNICALL
 Java_com_nx_android_game_Native_gpuTurboGet(JNIEnv *E, jclass c) {
     (void)c;
     const char *e = getenv("DM_GPU_TURBO");
-    const char *out = !e || atoi(e) <= 0 ? "0" : !strcmp(e, "auto") ? "auto" : "1";
+    const char *out = !e ? "0" : (!strcmp(e, "auto") || !strcmp(e, "need")) ? "auto" : atoi(e) > 0 ? "1" : "0";
     return (*E)->NewStringUTF(E, out);
 }
 
 // The drawer's Quality tab: Switch 2 (NVN2) DLSS upscaler mode ("sgsr2" / "sgsr1" / "bilinear") and sharpness (0..100).
-// gfx_vk_exec_copies.inc reads both environment variables on every evaluation, so changes take effect immediately.
+// Stored in atomics in gfx_vk_exec_copies.inc so UI-thread changes never race with replay-thread reads.
+__attribute__((weak)) void dm_vk_dlss_mode_set(const char *m) { (void)m; }
+__attribute__((weak)) const char *dm_vk_dlss_mode_get(void) { return "sgsr2"; }
+__attribute__((weak)) void dm_vk_dlss_sharp_set(int pct) { (void)pct; }
+__attribute__((weak)) int dm_vk_dlss_sharp_get(void) { return 50; }
+
 JNIEXPORT void JNICALL
 Java_com_nx_android_game_Native_dlssModeSet(JNIEnv *E, jclass c, jstring mode) {
     (void)c;
     if (!mode) return;
     const char *m = (*E)->GetStringUTFChars(E, mode, NULL);
-    if (m) { setenv("DM_VK_DLSS_MODE", m, 1); (*E)->ReleaseStringUTFChars(E, mode, m); }
+    if (m) { dm_vk_dlss_mode_set(m); (*E)->ReleaseStringUTFChars(E, mode, m); }
 }
 
 JNIEXPORT jstring JNICALL
 Java_com_nx_android_game_Native_dlssModeGet(JNIEnv *E, jclass c) {
     (void)c;
-    const char *e = getenv("DM_VK_DLSS_MODE");
-    const char *out = "sgsr2";
-    if (e && *e) {
-        if (!strcmp(e, "bilinear") || !strcmp(e, "0") || !strcmp(e, "off")) out = "bilinear";
-        else if (!strcmp(e, "sgsr1") || !strcmp(e, "1") || !strcmp(e, "on")) out = "sgsr1";
-    }
-    return (*E)->NewStringUTF(E, out);
+    return (*E)->NewStringUTF(E, dm_vk_dlss_mode_get());
 }
 
 JNIEXPORT void JNICALL
 Java_com_nx_android_game_Native_dlssSharpSet(JNIEnv *E, jclass c, jint pct) {
     (void)E; (void)c;
-    int v = pct < 0 ? 0 : pct > 100 ? 100 : (int)pct;
-    char buf[16];
-    snprintf(buf, sizeof buf, "%d", v);
-    setenv("DM_VK_DLSS_SHARP", buf, 1);
+    dm_vk_dlss_sharp_set((int)pct);
 }
 
 JNIEXPORT jint JNICALL
 Java_com_nx_android_game_Native_dlssSharpGet(JNIEnv *E, jclass c) {
     (void)E; (void)c;
-    const char *e = getenv("DM_VK_DLSS_SHARP");
-    int v = e && *e ? atoi(e) : 50;
-    return v < 0 ? 0 : v > 100 ? 100 : v;
+    return (jint)dm_vk_dlss_sharp_get();
 }
 
 __attribute__((weak)) int nvn_dlss_active(void) { return 0; }

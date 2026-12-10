@@ -357,6 +357,7 @@ static void cbuf_desc(int st, const vkshader_t *s, const dmsv_bind *b, VkDescrip
         uint32_t vk_pool_gen(void); uint32_t g = vk_pool_gen() + 1; typeof(pc[0][0]) *e = &pc[st][b->reg];
         if (e->gen == g) for (int k = 0; k < 4; k++) { vkpool_t *c = e->p[k]; if (c && u->addr >= c->lo && u->addr < c->hi && !__atomic_load_n(&c->has_inner, __ATOMIC_ACQUIRE)) { p = c; for (; k > 0; k--) e->p[k] = e->p[k - 1]; e->p[0] = c; break; } }
         if (!p) { p = vk_pool_of(u->addr, 1); if (e->gen != g) { memset(e->p, 0, sizeof e->p); e->gen = g; } if (p) { memmove(&e->p[1], &e->p[0], 3 * sizeof *e->p); e->p[0] = p; } }
+        else if (p->shadow) vk_pool_note_shadow(p);
     }
     if (!p) {
         if (g_ubolog_key && s->key == g_ubolog_key && g_ubolog_n > 0) { g_ubolog_n--; VKLOG("ubo: present %llu pass %d stage %d c%d %#llx +%llu: in no memory pool, zeros bound", (unsigned long long)g_tex_frame, g_sub_pass - 1, st, b->reg, (unsigned long long)(u ? u->addr : 0), (unsigned long long)(u ? u->size : 0)); }

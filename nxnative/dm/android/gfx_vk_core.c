@@ -919,13 +919,25 @@ static int zc_off(void) { static int v = -1; if (v < 0) v = getenv("DM_VK_NO_ZER
 void mtl_pool_add(const void *mem, uint64_t size) {
     vk_init();
     if (!size) return;
-    uint64_t a = (uint64_t)(uintptr_t)mem; int whole = ((a | size) & 0xfff) || zc_over(size);   // copied in one piece
-    uint64_t c = whole ? size : !zc_off() && size >= ZC_CHUNK ? zc_chunk() : ZC_CHUNK; int m = zc_lazy_mode();   // (the probe only where a pool is actually cut: not with zero copy off, nor for pools that never reach ZC_CHUNK)
+    uint64_t a = (uint64_t)(uintptr_t)mem, e = a + size;
+    // Unaligned pools cannot map partial pages into an AHardwareBuffer without replacing adjacent memory;
+    // split out any full 4 KB interior pages for zero-copy and keep only the < 4 KB head/tail copied.
+    uint64_t mid_lo = (a + 0xfff) & ~0xfffull, mid_hi = e & ~0xfffull;
+    int split_unaligned = ((a | size) & 0xfff) && !zc_over(size) && !zc_off() && mid_lo >= a && mid_hi > mid_lo;
+    uint64_t zc_lo = split_unaligned ? mid_lo : a, zc_hi = split_unaligned ? mid_hi : e, zc_sz = zc_hi - zc_lo;
+    int whole = !split_unaligned && (((a | size) & 0xfff) || zc_over(size));   // copied in one piece
+    uint64_t c = whole ? zc_sz : !zc_off() && zc_sz >= ZC_CHUNK ? zc_chunk() : ZC_CHUNK; int m = zc_lazy_mode();   // (the probe only where a pool is actually cut: not with zero copy off, nor for pools that never reach ZC_CHUNK)
     static uint64_t pg; if (!pg) pg = (uint64_t)getpagesize();   // (a 16 KB-page kernel: a pool only 4 KB-aligned is not swapped in place, it is copied as before)
     // (zero copy off: no lazy pools, and no uncached-read check either)
-    int lazy = !whole && !zc_off() && !((a | size) & (pg - 1)) && m && (m >= 2 || (size > c ? m == 1 : zc_uncached())) && nvn_dirty_tracked(mem, size);
-    for (uint64_t o = 0; o < size; o += c) pool_add_one((const uint8_t *)mem + o, size - o < c ? size - o : c, a, a + size, lazy);
-    if (size > c) VKLOG("memory pool %p +%#llx: %llu chunks of at most %#llx", mem, (unsigned long long)size, (unsigned long long)((size + c - 1) / c), c);
+    int lazy = !whole && !zc_off() && !((zc_lo | zc_sz) & (pg - 1)) && m && (m >= 2 || (zc_sz > c ? m == 1 : zc_uncached())) && nvn_dirty_tracked((const void *)(uintptr_t)zc_lo, zc_sz);
+    if (split_unaligned && mid_lo > a) pool_add_one(mem, mid_lo - a, a, e, 0);
+    for (uint64_t o = 0; o < zc_sz; o += c) pool_add_one((const uint8_t *)(uintptr_t)(zc_lo + o), zc_sz - o < c ? zc_sz - o : c, a, e, lazy);
+    if (split_unaligned && e > mid_hi) pool_add_one((const uint8_t *)(uintptr_t)mid_hi, e - mid_hi, a, e, 0);
+    if (zc_sz > c || split_unaligned) {
+        uint64_t nchunks = (zc_sz + c - 1) / c + (split_unaligned && mid_lo > a) + (split_unaligned && e > mid_hi);
+        VKLOG("memory pool %p +%#llx: %llu chunks of at most %#llx%s", mem, (unsigned long long)size, (unsigned long long)nchunks, c,
+              split_unaligned ? " (unaligned head/tail copied)" : "");
+    }
 }
 // The pool line: pools made and dropped with their time on the calling threads and the reuse counts, at most once a second and only for a second in which
 // pools took 20 ms or more (loads): "memory pools in the last 1.0 s: 212 made (148.0 MB, 640.0 ms; 150 from kept buffers), 180 dropped (...)"; with lazy pools
@@ -1108,8 +1120,8 @@ static vkpool_t *pool_find(uint64_t addr, uint64_t len, int back) {
     enum { PC = 512 }; static __thread struct { uint32_t gen; vkpool_t *p[PC], *last[4]; } c;   // gen: g_pool_gen + 1 (0: empty)
     uint32_t g = __atomic_load_n(&g_pool_gen, __ATOMIC_ACQUIRE) + 1; unsigned ck = (unsigned)(((addr >> 12) * 0x9E3779B97F4A7C15ull) >> 55);   // (9 bits)
     if (c.gen == g) {
-        if (g_pool_slots) { vkpool_t *p = c.p[ck]; if (p && addr >= p->lo && addr + len <= p->hi && !__atomic_load_n(&p->has_inner, __ATOMIC_ACQUIRE)) return p; }
-        for (int i = 0; i < 4; i++) { vkpool_t *p = c.last[i]; if (p && addr >= p->lo && addr + len <= p->hi && !__atomic_load_n(&p->has_inner, __ATOMIC_ACQUIRE)) { c.p[ck] = p; return p; } }
+        if (g_pool_slots) { vkpool_t *p = c.p[ck]; if (p && addr >= p->lo && addr + len <= p->hi && !__atomic_load_n(&p->has_inner, __ATOMIC_ACQUIRE)) { if (back && p->shadow) vk_pool_note_shadow(p); return p; } }
+        for (int i = 0; i < 4; i++) { vkpool_t *p = c.last[i]; if (p && addr >= p->lo && addr + len <= p->hi && !__atomic_load_n(&p->has_inner, __ATOMIC_ACQUIRE)) { c.p[ck] = p; if (back && p->shadow) vk_pool_note_shadow(p); return p; } }
     }
     vkpool_t *r; int across, lazy; uint64_t serial;
 again:   // (pool_back found another pool in the entry: the one looked up was removed meanwhile)
@@ -1127,6 +1139,7 @@ again:   // (pool_back found another pool in the entry: the one looked up was re
     if (lazy == 2) r = NULL;   // its buffer could not be made (pool_back said why), for now or for good
     else if (lazy) { int b = pool_back(r, serial); if (b > 0) goto again; if (b) r = NULL; }
     if (r && back && !__atomic_load_n(&r->used, __ATOMIC_RELAXED) && !__atomic_exchange_n(&r->used, 1, __ATOMIC_RELAXED)) __atomic_fetch_add(&g_used_bytes, r->hi - r->lo, __ATOMIC_RELAXED);
+    if (r && back && r->shadow) vk_pool_note_shadow(r);
     if (r) { if (c.gen != g) { memset(&c, 0, sizeof c); c.gen = g; } c.p[ck] = r; memmove(&c.last[1], &c.last[0], 3 * sizeof *c.last); c.last[0] = r; }
     if (!r && across) { static uint64_t n; uint64_t k = ++n; if (!(k & (k - 1))) LOG("[RED] [vk] %llu ranges across two chunks of a memory pool (DM_VK_ZC_CHUNK_MB; this one %#llx +%#llx): no buffer for them", (unsigned long long)k, (unsigned long long)addr, (unsigned long long)len); }
     return r;
@@ -1283,6 +1296,7 @@ void vk_gmem_map_desc(VkDescriptorBufferInfo *out) {
     pthread_mutex_lock(&g_gmem_mu);
     static gmem_ent_t cpu_tbl[DMSH_GMEM_MAP_ENTRIES];
     static uint32_t cpu_gen = ~0u, sub_gen = ~0u;
+    static int cpu_has_shadow;
     static uint64_t sub_fence = ~0ull;
     static VkBuffer sub_buf = VK_NULL_HANDLE;
     static VkDeviceSize sub_off = 0;
@@ -1291,6 +1305,7 @@ void vk_gmem_map_desc(VkDescriptorBufferInfo *out) {
     if (gen != cpu_gen) {
         cpu_tbl[0] = (gmem_ent_t){0, 0, 0, 0, 0};
         uint32_t n = 0, ovl = 0;
+        int has_shadow = 0;
         uint64_t prev_hi = 0;
         pthread_rwlock_rdlock(&g_pool_mu);
         for (int i = 0; i < g_npool; i++) {
@@ -1302,10 +1317,12 @@ void vk_gmem_map_desc(VkDescriptorBufferInfo *out) {
                 break;
             }
             n++;
+            if (p->shadow) has_shadow = 1;
             cpu_tbl[n] = (gmem_ent_t){p->lo, p->hi, p->bda - p->lo, 0, 0};
             prev_hi = p->hi;
         }
         pthread_rwlock_unlock(&g_pool_mu);
+        cpu_has_shadow = has_shadow;
         for (uint32_t i = n + 1; i < DMSH_GMEM_MAP_ENTRIES; i++) cpu_tbl[i] = (gmem_ent_t){~0ull, ~0ull, 0, 0, 0};
         for (uint32_t k = 1; k <= n; k++) {
             uint64_t c0 = (cpu_tbl[k].lo + ((1ull << DMSH_GMEM_HINT_SHIFT) - 1)) >> DMSH_GMEM_HINT_SHIFT;
@@ -1317,6 +1334,7 @@ void vk_gmem_map_desc(VkDescriptorBufferInfo *out) {
         static int logged; static uint32_t last_n;
         if (logged < 8 && n != last_n) { logged++; last_n = n; VKLOG("raw global memory map built: %u backed pools (BDA %s, %u overlapping skipped)", n, V.has_bda ? "yes" : "no", ovl); }
     }
+    if (cpu_has_shadow) vk_pool_note_shadow(NULL);
     if (sub_fence != g_fence || sub_gen != cpu_gen || !sub_buf) {
         void *dst = vk_scratch(sz, 16, &sub_buf, &sub_off);
         memcpy(dst, cpu_tbl, (size_t)sz);
@@ -1438,9 +1456,15 @@ struct vksub {
     dfree_t *df; int ndf, capdf;
     post_op *post; int npost, cappost;
     struct { uint64_t lo, hi; } gw[64]; int ngw, readback_ranges;   // GPU writes into pool memory in this submission (sub_gpu_wrote), for pools_copy_back: nearby ones merged, and once full each joins the nearest
+    int shadow_touched;   // 1 if this submission bound or exposed any copied pool (p->shadow != NULL)
 };
 enum { GW_SUB = 64 };
 static vksub_t g_slot[NSLOT]; static int g_cur = -1; uint64_t g_cmd_gen;   // g_cmd_gen: main command buffers begun (gfx_vk_exec.c bind cache)
+void vk_pool_note_shadow(const vkpool_t *p) {
+    if (p && !p->shadow) return;
+    int c = __atomic_load_n(&g_cur, __ATOMIC_ACQUIRE);
+    if (c >= 0) __atomic_store_n(&g_slot[c].shadow_touched, 1, __ATOMIC_RELEASE);
+}
 static pthread_mutex_t g_df_mu = PTHREAD_MUTEX_INITIALIZER;   // the slots' deferred-free lists (df, ndf, capdf): df_add says why
 static uint64_t pool_merge_back(vkpool_t *p, uint64_t lo, uint64_t hi) {
     int diag = mem_diag_on(); uint64_t t = diag ? mem_diag_ns() : 0;
@@ -1771,8 +1795,30 @@ VkDescriptorSet vk_alloc_set(VkDescriptorSetLayout l) {
 static void post(post_op o) { vksub_t *s = cur(); if (s->npost == s->cappost) { s->cappost = s->cappost ? 2 * s->cappost : 64; s->post = realloc(s->post, s->cappost * sizeof *s->post); } s->post[s->npost++] = o; }
 void mtl_init(void) { vk_init(); }
 static int g_shadow_pools;
+static uint64_t g_shadow_gpu_fence;   // fence of the last submission that touched any copied pool (or BDA table containing one)
+static int shadow_pools_need_sync(int *has_shadow) {
+    enum { BLK = 64 << 10 };
+    int shadow = 0, need = 0;
+    pthread_rwlock_rdlock(&g_pool_mu);
+    for (int i = 0; i < g_npool; i++) {
+        vkpool_t *p = &g_pool[i];
+        if (!p->shadow) continue;
+        shadow = 1;
+        if (need) continue;
+        if (!p->synced || !p->span || !p->baseline) { need = 1; continue; }
+        uint8_t *lo = (uint8_t *)(uintptr_t)p->lo; uint64_t size = p->hi - p->lo;
+        for (uint64_t off = 0; off < size; off += BLK) {
+            uint64_t n = size - off < BLK ? size - off : BLK;
+            if (nvn_dirty_since_span(p->span, lo + off, n, p->stamp0)) { need = 1; break; }
+        }
+    }
+    pthread_rwlock_unlock(&g_pool_mu);
+    if (has_shadow) *has_shadow = shadow;
+    return need;
+}
 static void pools_readback_barrier(VkCommandBuffer cb) {
-    if (!g_shadow_pools) return;
+    int c = __atomic_load_n(&g_cur, __ATOMIC_ACQUIRE);
+    if (!g_shadow_pools || c < 0 || !__atomic_load_n(&g_slot[c].shadow_touched, __ATOMIC_RELAXED)) return;
     // The last part can be dropped after earlier ones were sent; each part must publish its writes for the CPU merge.
     VkMemoryBarrier b = {VK_STRUCTURE_TYPE_MEMORY_BARRIER, NULL, VK_ACCESS_MEMORY_WRITE_BIT, VK_ACCESS_HOST_READ_BIT};
     vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &b, 0, NULL, 0, NULL);
@@ -1782,7 +1828,9 @@ static void begin_segment(int continuing) {
     pthread_mutex_lock(&g_sub_lock);
     // the next slot of the ring (g_cur is -1 between submissions, so it cannot say where the ring is: every submission took slot 0 and waited in slot_recycle
     // for the one before to finish on the GPU, which kept the replay of a frame from overlapping the GPU work of the last)
-    static int next; g_cur = next; next = (next + 1) % NSLOT; vksub_t *s = &g_slot[g_cur];
+    static int next; int cur_slot = next; next = (next + 1) % NSLOT; vksub_t *s = &g_slot[cur_slot];
+    __atomic_store_n(&s->shadow_touched, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_cur, cur_slot, __ATOMIC_RELEASE);
     slot_recycle(s);
     s->npost = 0; s->up_used = 0; s->ngw = 0;
     { const char *e = getenv("DM_VK_POOL_READBACK_RANGES"); s->readback_ranges = e && atoi(e); }
@@ -1790,16 +1838,16 @@ static void begin_segment(int continuing) {
     s->main = s->mains[0]; s->nmain_used = 1; s->cb_err = 0; s->up = s->ups[0]; s->nup_used = 1; s->nmain_sent = 0;
     VKCHK(vkBeginCommandBuffer(s->main, &bi)); g_cmd_gen++;
     // copied pools: what the game wrote before submitting goes into the GPU copy before any part of the submission can reach the GPU (DM_VK_CB_DRAWS sends
-    // parts early; synced at the commit, those parts read the copy as the last submission left it), and only once no earlier submission still reads it
-    pthread_rwlock_rdlock(&g_pool_mu); int shadow = 0; for (int i = 0; i < g_npool; i++) shadow |= g_pool[i].shadow != NULL; pthread_rwlock_unlock(&g_pool_mu);
-    g_shadow_pools = shadow;
-    if (shadow) {
+    // parts early; synced at the commit, those parts read the copy as the last submission left it), and only once no earlier submission still reads it.
+    // Only wait on the last submission that actually touched a copied pool, and skip vk_pools_sync when no copied pool has dirty pages (e.g., an untouched
+    // unaligned tail chunk from zero-copy splitting) so CPU replay overlaps GPU execution of the previous frame.
+    if (g_shadow_gpu_fence > vk_fence_done()) {
         int diag = mem_diag_on(); uint64_t t = diag ? mem_diag_ns() : 0;
-        mtl_wait(g_fence, ~0ull); if (diag) mem_diag_note(0, t, 0);
-        vk_pools_sync(NULL);
-    } else if (vk_quirk(VQ_ZC_FLUSH)) {
-        vk_pools_sync(NULL);
-    }   // (after the completion thread's copy-back of the last submission, not only its GPU work)
+        mtl_wait(g_shadow_gpu_fence, ~0ull); if (diag) mem_diag_note(0, t, 0);
+    }
+    int shadow = 0, need_sync = shadow_pools_need_sync(&shadow);
+    g_shadow_pools = shadow;
+    if (need_sync || vk_quirk(VQ_ZC_FLUSH)) vk_pools_sync(NULL);
     if (g_tsq) { vkCmdResetQueryPool(s->main, g_tsq, 2 * (uint32_t)g_cur, 2); vkCmdWriteTimestamp(s->main, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, g_tsq, 2 * (uint32_t)g_cur); }
     if (g_cq) vkCmdResetQueryPool(s->main, g_cq, (uint32_t)g_cur * CQ, CQ);
     if (g_oq) vkCmdResetQueryPool(s->main, g_oq, (uint32_t)g_cur * OQ, OQ);
@@ -2118,7 +2166,7 @@ void mtl_sub_index(const uint64_t *h, int n) { (void)h; (void)n; }
 void mtl_exec_rest(const uint64_t *h, int n) { (void)h; (void)n; }
 
 // completion: a queue of committed submissions, each with its CPU-visible effects
-typedef struct cpend { uint64_t fence, frame; post_op *ops; int n; int slot, rslot; int npass; pass_meta pmeta[PASSQ]; struct cpend *next; } cpend;
+typedef struct cpend { uint64_t fence, frame; post_op *ops; int n; int slot, rslot, shadow_touched; int npass; pass_meta pmeta[PASSQ]; struct cpend *next; } cpend;
 static cpend *g_ch, *g_ct; static pthread_mutex_t g_cmu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g_ccv = PTHREAD_COND_INITIALIZER;
 uint64_t guest_ns(void);
 static uint64_t gpu_ticks(void) { uint64_t g = guest_ns(); if (!g) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); g = (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec; } return dm_sdk_ounce() ? g : g * DM_GAME_GPU_TICK_NUM / 625; }   // NVN2 (Switch 2): nanoseconds; Switch 1: profile gpu_tick_rate (19.2 MHz or 614.4 MHz)
@@ -2156,7 +2204,7 @@ static void *completion_main(void *a) {
         while (!g_ch) pthread_cond_wait(&g_ccv, &g_cmu);
         cpend *c = g_ch; pthread_mutex_unlock(&g_cmu);
         if (V.has_timeline) wait_fence(c->fence); else { VkResult r = vkWaitForFences(V.dev, 1, &g_fring[c->fence % NFRING], VK_TRUE, UINT64_MAX); if (r != VK_SUCCESS) die("[vk] GPU fence wait did not complete: %d", r); }
-        if (g_shadow_pools && c->rslot >= 0) pools_copy_back(&g_slot[c->rslot]);
+        if (c->shadow_touched && c->rslot >= 0) pools_copy_back(&g_slot[c->rslot]);
         if (g_tsq && c->slot >= 0) { uint64_t t[2]; if (vkGetQueryPoolResults(V.dev, g_tsq, 2 * (uint32_t)c->slot, 2, sizeof t, t, 8, VK_QUERY_RESULT_64_BIT) == VK_SUCCESS && t[1] > t[0])
             { uint64_t ns = (uint64_t)((double)(t[1] - t[0]) * V.props.limits.timestampPeriod); atomic_fetch_add_explicit(&g_gpu_ns, ns, memory_order_relaxed); int k = (int)(c->frame % 64);
               if (g_frame_gpu_of[k] != c->frame + 1) { g_frame_gpu[k] = 0; g_frame_gpu_of[k] = c->frame + 1; } g_frame_gpu[k] += ns; } }
@@ -2288,11 +2336,13 @@ uint64_t mtl_sub_commit(void) {
     struct timespec t0, t1; clock_gettime(CLOCK_MONOTONIC, &t0); pthread_mutex_lock(&g_vk_queue_mu); VkResult r = vkQueueSubmit(V.q, 1, &si, fe); pthread_mutex_unlock(&g_vk_queue_mu); clock_gettime(CLOCK_MONOTONIC, &t1); g_ns_submit += (uint64_t)((t1.tv_sec - t0.tv_sec) * 1000000000ll + (t1.tv_nsec - t0.tv_nsec));
     if (r) { void vk_crumbs_report(void); vk_crumbs_report(); die("[vk] vkQueueSubmit: %d (device lost?)", r); }
     s->fence = f;
-    cpend *c = calloc(1, sizeof *c); c->fence = f; c->frame = __atomic_load_n(&g_cur_frame, __ATOMIC_RELAXED); c->n = s->npost; c->rslot = g_cur; c->slot = s->no_ts ? -1 : g_cur; s->no_ts = 0;
+    int st = __atomic_load_n(&s->shadow_touched, __ATOMIC_ACQUIRE);
+    if (st) g_shadow_gpu_fence = f;
+    cpend *c = calloc(1, sizeof *c); c->fence = f; c->frame = __atomic_load_n(&g_cur_frame, __ATOMIC_RELAXED); c->n = s->npost; c->rslot = g_cur; c->slot = s->no_ts ? -1 : g_cur; c->shadow_touched = st; s->no_ts = 0;
     c->npass = g_npass[g_cur]; memcpy(c->pmeta, g_pmeta[g_cur], sizeof(pass_meta) * (size_t)c->npass);
     if (s->npost) { c->ops = malloc(s->npost * sizeof *c->ops); memcpy(c->ops, s->post, s->npost * sizeof *c->ops); }
     pthread_mutex_lock(&g_cmu); if (g_ct) g_ct->next = c; else g_ch = c; g_ct = c; pthread_cond_signal(&g_ccv); pthread_mutex_unlock(&g_cmu);
-    s->npost = 0; g_cur = -1;
+    s->npost = 0; __atomic_store_n(&g_cur, -1, __ATOMIC_RELEASE);
     pthread_mutex_unlock(&g_sub_lock);
     return f;
 }

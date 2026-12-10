@@ -95,6 +95,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.PopupProperties
 import com.nx.android.R
 import com.nx.android.data.AppLog
 import com.nx.android.data.FrameGenKnobs
@@ -1039,10 +1040,13 @@ internal fun OptionRow(icon: ImageVector, label: String, options: List<String>, 
             QuietButton(current, onClick = { open = !open },
                 modifier = Modifier.width(width),
                 trailing = { Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.size(18.dp)) })
+            // Non-focusable popup: a focusable PopupWindow steals window focus from GameActivity,
+            // firing onWindowFocusChanged(false) -> oe focus state 2 and pausing the game mid-frame.
             DropdownMenu(
                 expanded = open,
                 onDismissRequest = { open = false },
                 modifier = Modifier.width(width),
+                properties = PopupProperties(focusable = false),
             ) {
                 for (o in options.distinct()) {
                     DropdownMenuItem(

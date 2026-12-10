@@ -206,18 +206,38 @@ static struct {
     VkDescriptorSetLayout dsl; VkPipelineLayout layout; VkSampler samp;
     VkFormat pfmt[8]; VkPipeline pipe[8]; int np; int bad;
 } g_dsr;
-static int dlss_mode(void) {
-    const char *e = getenv("DM_VK_DLSS_MODE");
+static _Atomic int g_dlss_mode = -1, g_dlss_sharp = -1;
+static int dlss_parse_mode(const char *e) {
     if (!e || !*e || !strcmp(e, "sgsr2") || !strcmp(e, "taau") || !strcmp(e, "2")) return 2;
     if (!strcmp(e, "sgsr1") || !strcmp(e, "1") || !strcmp(e, "on")) return 1;
     if (!strcmp(e, "bilinear") || !strcmp(e, "0") || !strcmp(e, "off")) return 0;
     return 2;
 }
-static int dlss_sharp_pct(void) {
-    const char *e = getenv("DM_VK_DLSS_SHARP");
-    int v = e && *e ? atoi(e) : 50;
-    return v < 0 ? 0 : v > 100 ? 100 : v;
+static int dlss_clamp_sharp(int v) { return v < 0 ? 0 : v > 100 ? 100 : v; }
+static int dlss_mode(void) {
+    int m = atomic_load(&g_dlss_mode);
+    if (m < 0) {
+        int v = dlss_parse_mode(getenv("DM_VK_DLSS_MODE")), exp = -1;
+        if (atomic_compare_exchange_strong(&g_dlss_mode, &exp, v)) m = v; else m = exp;
+    }
+    return m;
 }
+static int dlss_sharp_pct(void) {
+    int v = atomic_load(&g_dlss_sharp);
+    if (v < 0) {
+        const char *e = getenv("DM_VK_DLSS_SHARP");
+        int d = dlss_clamp_sharp(e && *e ? atoi(e) : 50), exp = -1;
+        if (atomic_compare_exchange_strong(&g_dlss_sharp, &exp, d)) v = d; else v = exp;
+    }
+    return v;
+}
+void dm_vk_dlss_mode_set(const char *m) { atomic_store(&g_dlss_mode, dlss_parse_mode(m)); }
+const char *dm_vk_dlss_mode_get(void) {
+    int m = dlss_mode();
+    return m == 0 ? "bilinear" : m == 1 ? "sgsr1" : "sgsr2";
+}
+void dm_vk_dlss_sharp_set(int pct) { atomic_store(&g_dlss_sharp, dlss_clamp_sharp(pct)); }
+int dm_vk_dlss_sharp_get(void) { return dlss_sharp_pct(); }
 static VkPipeline dlss_sgsr1_pipe(VkFormat fmt) {
     if (g_dsr.bad) return VK_NULL_HANDLE;
     if (!g_dsr.dsl) {

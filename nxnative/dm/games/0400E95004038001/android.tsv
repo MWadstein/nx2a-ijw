@@ -1,0 +1,11 @@
+# Xenoblade Chronicles 2 – Nintendo Switch 2 Edition on Android
+# Odin 3 (Snapdragon 8 Elite / Adreno 830, Turnip Mesa 27.0.0-devel): ~2,165 draws / 325 passes per frame.
+# Sync replay (6.7-7.3 ms) drops to 40 fps; DM_NVN_ASYNC=1 + DM_PIN_REPLAY=prime cuts replay to ~3.9-4.1 ms,
+# and with DM_GPU_TURBO=need (1100 MHz) holds 60 fps continuously (~14.9 ms GPU).
+status	experimental
+package	org.nx2a.t0400e95004038001
+orientation	landscape
+env	DM_NVN_ASYNC=1
+env	DM_PIN_REPLAY=prime
+env	DM_GPU_TURBO=need
+env	DM_VK_UBWC=7

@@ -25,7 +25,8 @@ class CopyBack(unittest.TestCase):
 #include <vulkan/vulkan_core.h>
 #include <assert.h>
 #include <stddef.h>
-static int g_shadow_pools, calls;
+static int g_shadow_pools, g_cur, calls;
+static struct { int shadow_touched; } g_slot[1];
 static void vkCmdPipelineBarrier(VkCommandBuffer cb, VkPipelineStageFlags src, VkPipelineStageFlags dst, VkDependencyFlags flags,
     uint32_t nm, const VkMemoryBarrier *m, uint32_t nb, const VkBufferMemoryBarrier *b, uint32_t ni, const VkImageMemoryBarrier *i) {
     assert(cb && !flags && nm==1 && !nb && !b && !ni && !i);
@@ -38,9 +39,12 @@ static void vkCmdPipelineBarrier(VkCommandBuffer cb, VkPipelineStageFlags src, V
 FUNCTION
 int main(void) {
     VkCommandBuffer cb = (VkCommandBuffer)(uintptr_t)1;
+    g_cur = 0; g_slot[0].shadow_touched = 1;
     pools_readback_barrier(cb); assert(calls==0); // zero-copy: no new synchronization
     g_shadow_pools=1; pools_readback_barrier(cb); pools_readback_barrier(cb); assert(calls==2);
-    g_shadow_pools=0; pools_readback_barrier(cb); assert(calls==2);
+    g_slot[0].shadow_touched=0; pools_readback_barrier(cb); assert(calls==2); // shadow pool untouched: skip barrier
+    g_cur=-1; g_slot[0].shadow_touched=1; pools_readback_barrier(cb); assert(calls==2); // no open submission: skip barrier
+    g_cur=0; g_shadow_pools=0; pools_readback_barrier(cb); assert(calls==2);
 }
 '''.replace('FUNCTION', function)
         with tempfile.TemporaryDirectory(prefix='nx2a-readback-') as tmp:

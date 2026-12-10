@@ -1441,7 +1441,8 @@ NVN_NOPROTO(nvnDlssNetworkBuilderSetTextureIDs, void, void *b, const NVNtextureP
 }
 NVN_NOPROTO(nvnDlssNetworkBuilderGetTexturePool, const NVNtexturePool *, const void *b) { return ((const dlss_builder_t *)b)->tex_pool; }
 NVN_NOPROTO(nvnDlssNetworkBuilderGetTextureIDs, void, const void *b, int *base, int *cnt) {
-    if (base) *base = ((const dlss_builder_t *)b)->tex_id_base; if (cnt) *cnt = ((const dlss_builder_t *)b)->tex_id_cnt;
+    if (base) *base = ((const dlss_builder_t *)b)->tex_id_base;
+    if (cnt) *cnt = ((const dlss_builder_t *)b)->tex_id_cnt;
 }
 NVN_NOPROTO(nvnDlssNetworkBuilderGetOptimalSettings, NVNboolean, const void *b,
             int *opt_w, int *opt_h, int *min_w, int *min_h, int *max_w, int *max_h, float *sharpness) {

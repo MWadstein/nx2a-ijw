@@ -935,7 +935,7 @@ void mtl_pool_add(const void *mem, uint64_t size) {
     if (split_unaligned && e > mid_hi) pool_add_one((const uint8_t *)(uintptr_t)mid_hi, e - mid_hi, a, e, 0);
     if (zc_sz > c || split_unaligned) {
         uint64_t nchunks = (zc_sz + c - 1) / c + (split_unaligned && mid_lo > a) + (split_unaligned && e > mid_hi);
-        VKLOG("memory pool %p +%#llx: %llu chunks of at most %#llx%s", mem, (unsigned long long)size, (unsigned long long)nchunks, c,
+        VKLOG("memory pool %p +%#llx: %llu chunks of at most %#llx%s", mem, (unsigned long long)size, (unsigned long long)nchunks, (unsigned long long)c,
               split_unaligned ? " (unaligned head/tail copied)" : "");
     }
 }
